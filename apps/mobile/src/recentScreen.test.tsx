@@ -20,9 +20,6 @@ beforeEach(async () => {
   await pairedStorage();
   // A tall list, so FlashList draws every row (it draws only what is near the view).
   (measureParentSize as jest.Mock).mockReturnValue({ x: 0, y: 0, width: 400, height: 5000 });
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
   auth.authenticateAsync.mockClear();
 });
 afterEach(() => jest.restoreAllMocks());

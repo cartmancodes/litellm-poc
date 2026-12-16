@@ -4,13 +4,6 @@ import { confirmBiometric } from "./auth";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
-beforeEach(() => {
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
-  auth.authenticateAsync.mockClear();
-});
-
 describe("confirmBiometric", () => {
   it("is ok when the user passes, and shows the reason", async () => {
     expect(await confirmBiometric("Allow: Run tests")).toBe("ok");

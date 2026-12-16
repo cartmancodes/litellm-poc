@@ -21,9 +21,6 @@ const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
 beforeEach(async () => {
   await pairedStorage();
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
   auth.authenticateAsync.mockClear();
 });
 afterEach(() => {

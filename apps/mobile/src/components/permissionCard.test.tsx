@@ -31,9 +31,6 @@ beforeEach(async () => {
   jest.useFakeTimers();
   await AsyncStorage.clear();
   await saveSettings({ faceId: false });
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
   jest.mocked(Haptics.notificationAsync).mockClear();
   auth.authenticateAsync.mockClear();
 });

@@ -102,9 +102,6 @@ beforeEach(async () => {
   await saveSettings({ faceId: false });
   octetStore.getState().reset();
   resetTextSize();
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
   auth.authenticateAsync.mockClear();
 });
 afterEach(() => {

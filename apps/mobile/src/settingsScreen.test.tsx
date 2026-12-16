@@ -36,9 +36,6 @@ const notifications = Notifications as jest.Mocked<typeof Notifications>;
 
 beforeEach(async () => {
   await pairedStorage();
-  auth.hasHardwareAsync.mockResolvedValue(true);
-  auth.isEnrolledAsync.mockResolvedValue(true);
-  auth.authenticateAsync.mockResolvedValue({ success: true });
   auth.authenticateAsync.mockClear();
 });
 afterEach(() => {
