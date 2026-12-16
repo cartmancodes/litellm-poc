@@ -494,6 +494,29 @@ describe("the relay", () => {
     expect(k.kept.has(tokenKeyOf("m00000001"))).toBe(false);
   });
 
+  it("a pairing dropped at load whose key will not delete is forgotten at the next launch", async () => {
+    const k = stubKeychain();
+    k.kept.set(tokenKeyOf("m00000001"), TOKEN);
+    // A relay that is not one a link gives: the pairing is dropped at load.
+    await saveSettings({ pairings: [{ ...saved("m00000001", "studio"), relay: "https://studio.example.test/" }] });
+    // At this launch the keychain will not let go of its key, however often it is asked.
+    let stuck = true;
+    const keychain: Keychain = {
+      ...k.keychain,
+      delete: (key) => (stuck ? Promise.reject(new Error("keychain: delete")) : k.keychain.delete(key)),
+    };
+    await rig(keychain).fleet.init();
+    const first = await loadSettings();
+    expect(first.pairings).toEqual([]);
+    expect(first.forget).toEqual(["m00000001"]);
+    expect(k.kept.has(tokenKeyOf("m00000001"))).toBe(true);
+    // The next launch deletes it, and forgets it then.
+    stuck = false;
+    await rig(keychain).fleet.init();
+    expect((await loadSettings()).forget).toEqual([]);
+    expect(k.kept.has(tokenKeyOf("m00000001"))).toBe(false);
+  });
+
   it("a relay address saved as ws:// is taken only by a development build", async () => {
     const plain = { ...saved("m00000001", "studio"), relay: "ws://127.0.0.1:9000/" };
     const dev = globalThis as { __DEV__?: boolean };

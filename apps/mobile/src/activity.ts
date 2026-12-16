@@ -577,28 +577,21 @@ export class LiveActivity {
     const body = activityRegistration(this.tokens);
     if (body === null) return;
     const said = JSON.stringify(body);
-    const macs = (this.owner === null ? [] : [this.owner]).filter((mac) => {
-      const client = this.fleet.links.client(mac);
-      return client !== null && this.told.get(client) !== said && this.telling.get(client) !== said && this.handedOver.get(client) !== said;
-    });
-    if (macs.length === 0) return;
-    for (const mac of macs) {
-      const client = this.fleet.links.client(mac);
-      if (!client) continue;
-      this.telling.set(client, said);
-      this.handedOver.set(client, said);
-    }
+    const mac = this.owner;
+    const client = mac === null ? null : this.fleet.links.client(mac);
+    if (mac === null || client === null) return;
+    if (this.told.get(client) === said || this.telling.get(client) === said || this.handedOver.get(client) === said) return;
+    this.telling.set(client, said);
+    this.handedOver.set(client, said);
     this.handing += 1;
     void this.fleet
-      .sendInBackground(macs, body)
-      .then((acked) => {
-        for (const mac of macs) {
-          const client = this.fleet.links.client(mac);
-          if (!client || this.telling.get(client) !== said) continue;
-          this.telling.delete(client);
-          if (acked.includes(mac)) this.told.set(client, said);
-          else this.sync(mac); // back in the foreground meanwhile: over the link
-        }
+      .sendInBackground(mac, body)
+      .then((result) => {
+        const now = this.fleet.links.client(mac);
+        if (!now || this.telling.get(now) !== said) return;
+        this.telling.delete(now);
+        if (result === "acked") this.told.set(now, said);
+        else this.sync(mac); // back in the foreground meanwhile: over the link
       })
       .finally(() => {
         this.handing -= 1;

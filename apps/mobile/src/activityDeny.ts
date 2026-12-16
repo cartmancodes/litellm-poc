@@ -20,9 +20,9 @@ export interface DenyFleet {
   snapshot(): { status: string };
   readonly links: Links;
   keyFor(channel: string | null, raw: string): string | null;
-  /** Sends `body` to Macs `macs` over background connections of their own; resolves to the Macs
-   * that acked. */
-  sendInBackground(macs: readonly string[], body: RequestBody): Promise<string[]>;
+  /** Sends `body` to Mac `mac` over a background connection of its own: `refused` when the Mac
+   * answered no, `lost` when no answer is known. */
+  sendInBackground(mac: string, body: RequestBody): Promise<"acked" | "refused" | "lost">;
 }
 
 export interface DenyOptions {
@@ -49,7 +49,8 @@ interface HeldDeny {
  * before the relay, or nothing) sends nothing.
  * In front it goes over the Mac's link, or waits for it. In the background, when every link is
  * closed, it goes at once over a background connection to that Mac (hello `background: true`, the
- * answer, closed on the ack or after 10 s); if that gets no ack it waits for the link. At most 16
+ * answer, closed on the ack or after 10 s); if no answer is known it waits for the link, and one
+ * the Mac refused is not sent again. At most 16
  * wait, for at most 10 minutes. Not sent for a session its Mac has listed as over, or as waiting on
  * nothing. Each tap is settled once (`settled`) whatever came of it, so the native side can let the
  * widget's Deny return and iOS suspend the app.
@@ -129,10 +130,11 @@ export class IslandDenies {
     }
     if (!this.o.inFront()) {
       const body: RequestBody = { type: "answer", session: raw, approval: held.approval, allow: false };
+      // A Deny the Mac refused would be refused again: only one with no answer waits for the link.
       void this.o.fleet
-        .sendInBackground([mac], body)
-        .then((acked) => {
-          if (!acked.includes(mac)) this.hold(held);
+        .sendInBackground(mac, body)
+        .then((result) => {
+          if (result === "lost") this.hold(held);
         })
         .finally(done);
       return;

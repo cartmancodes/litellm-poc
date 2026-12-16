@@ -604,6 +604,28 @@ describe("Deny from the Island", () => {
     expect(r.socketOf(STUDIO_NAME).commandsOf("answer")).toEqual([expect.objectContaining({ session: A, approval: 5, allow: false })]);
   });
 
+  it("a background Deny the Mac refuses is not sent again", async () => {
+    const r = await rig({ macs: [STUDIO_NAME] });
+    r.fleet.setForeground(false);
+    r.live.setForeground(false);
+    await settle();
+    const before = r.sockets.all.length;
+    r.api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "5" });
+    await settle();
+    const [studio] = r.sockets.all.slice(before);
+    studio?.open();
+    studio?.receive({ type: "welcome", device: "iPhone" });
+    await settle();
+    studio?.receive({ type: "refused", req: studio.commandsOf("answer")[0]?.req, code: "invalid", reason: "No such approval" });
+    await settle();
+    r.fleet.setForeground(true);
+    r.live.setForeground(true);
+    await settle();
+    await r.ready(STUDIO_NAME);
+    const answers = r.sockets.all.filter((s) => s.url === urlOf(STUDIO_NAME)).flatMap((s) => s.commandsOf("answer"));
+    expect(answers).toEqual([expect.objectContaining({ session: A, approval: 5, allow: false })]);
+  });
+
   it("a Deny while the Mac is out of reach goes on its next connection", async () => {
     const r = await rig({ macs: [STUDIO_NAME] });
     r.socketOf(STUDIO_NAME).drop();

@@ -3,10 +3,12 @@
 // where the pairings come from, how pairing and unpairing keep them, and what the app's lifecycle
 // does to every link. No JSX here; `app/_layout.tsx` provides the Fleet to screens.
 //
-// The parts are in src/fleet/: the keychain (`keychain.ts`), one link (`macLink.ts`), the Fleet
-// (`fleet.ts`) and the hooks (`hooks.ts`). This module names them all, as it always has.
+// The parts are in src/fleet/: the keychain (`keychain.ts`), one link (`macLink.ts`), push
+// registration (`push.ts`), the Fleet (`fleet.ts`) and the hooks (`hooks.ts`). This module names
+// them all, as it always has.
 export { TOKEN_KEY, tokenKey, tokenKeyOf, type Keychain, type KeyStore } from "./fleet/keychain";
-export { MacLink, type MacInfo, type PushResult } from "./fleet/macLink";
+export { MacLink, type MacInfo } from "./fleet/macLink";
+export type { PushResult } from "./fleet/push";
 export {
   APPROVE_WAIT_MS,
   Fleet,

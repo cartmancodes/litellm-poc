@@ -35,4 +35,17 @@ describe("settleOnce", () => {
     await settleOnce(clock.schedule, 1_000, 0, (f) => (f(7), () => undefined));
     expect(clock.pending).toBe(0);
   });
+
+  it("an arm that throws leaves no timer, and the promise rejects with its error", async () => {
+    const clock = new FakeClock();
+    let finish: (v: number) => void = () => undefined;
+    const done = settleOnce(clock.schedule, 1_000, 0, (f) => {
+      finish = f; // what arm attached before it threw
+      throw new Error("arm failed");
+    });
+    await expect(done).rejects.toThrow("arm failed");
+    expect(clock.pending).toBe(0);
+    finish(7); // a listener left behind finishes nothing
+    expect(clock.pending).toBe(0);
+  });
 });
