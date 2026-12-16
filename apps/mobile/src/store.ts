@@ -9,7 +9,7 @@
 // client (`feed.ts`), the streamed views (`views.ts`) and the hooks (`hooks.ts`). This module names
 // them all, as it always has.
 export type { ListedSession } from "./store/rows";
-export { MAX_SENT, bestHub, createOctetStore, hasEnded, type OctetState, type OctetStore } from "./store/core";
+export { MAX_SENT, createOctetStore, hasEnded, type OctetState, type OctetStore } from "./store/core";
 export { ENDED_KEPT_MS, connectStore, type ConnectOptions } from "./store/feed";
 export { MAX_VIEWS, releaseSession, unwatch, watch } from "./store/views";
 export {
@@ -22,7 +22,6 @@ export {
   useConnecting,
   useDraft,
   useEntries,
-  useFrontApproval,
   useHub,
   useJournals,
   useListed,
@@ -30,7 +29,6 @@ export {
   useReadyMacs,
   useReplying,
   useSent,
-  useSession,
   useSessionHead,
   useSessionInfo,
   useSessionState,

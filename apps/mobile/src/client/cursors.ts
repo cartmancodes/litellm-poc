@@ -68,11 +68,6 @@ export class Cursors {
     return cursor ? { journal: cursor.journal, seq: cursor.seq } : null;
   }
 
-  /** How many journals are remembered for the session. */
-  size(session: string): number {
-    return this.tracks.get(session)?.marks.size ?? 0;
-  }
-
   forget(session: string): void {
     this.tracks.delete(session);
   }

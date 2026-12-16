@@ -22,7 +22,7 @@ import { Button, Card } from "../src/ui";
 
 const TURN_OFF_REASON = "Turn off Face ID for allowing";
 /** Under "+ Pair another machine" when it is off. */
-export const MACS_FULL = "4 Macs is the most";
+const MACS_FULL = `${MAX_MACS} Macs is the most`;
 
 /** The footer's words, after the app's name and version. */
 const FOOTER = "reaches your Macs through a relay, end-to-end encrypted.";

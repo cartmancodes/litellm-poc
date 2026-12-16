@@ -63,11 +63,6 @@ function rebuild(entries: readonly Entry[], head: number): CallIndex {
   return index;
 }
 
-/** How many call ids the transcript's index holds (for tests: it is bounded by the calls held). */
-export function callIndexSize(t: Transcript): number {
-  return (INDEX.get(t) ?? rebuild(t.entries, 0)).size;
-}
-
 /** A tools entry closes, and a reply is trimmed back to, this many bytes. */
 export const BLOCK_BYTES = 64 * 1024;
 /** How far a streaming reply may outgrow `BLOCK_BYTES` before its start is dropped. */

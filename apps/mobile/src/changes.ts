@@ -107,6 +107,10 @@ export function branchLines(c: { branch?: string | null; upstream?: string | nul
 export const CLIPPED_NOTE = "The rest of this diff is on the Mac.";
 /** A binary file's diff. */
 export const BINARY_NOTE = "binary file";
+/** Under a file opened while the listing failed: no diff can be asked for until one is in. */
+export const ASK_AGAIN = "Ask for the changes again";
+/** Under a file whose diff has been asked for and has not come. */
+export const LOADING_DIFF = "Loading the diff…";
 /** The most lines of a diff drawn: what the hub sends at most. */
 export const MAX_DIFF_LINES = 2_000;
 

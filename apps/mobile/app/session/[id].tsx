@@ -45,7 +45,7 @@ const typeOf = (entry: Entry): string => entry.kind;
 const KEEP_POSITION = { startRenderingFromBottom: true } as const;
 const NO_OPEN: ReadonlySet<string> = new Set();
 /** Over the controls while the Mac can't be reached. */
-export const WAITING = "Waiting for your Mac…";
+const WAITING = "Waiting for your Mac…";
 
 /**
  * One session: its header, Task strip and transcript. Shown, it streams the session (`watch`);

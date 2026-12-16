@@ -14,6 +14,7 @@ import { createOctetStore } from "./store";
 import { M, newM } from "./testing/keys";
 import { TOKEN } from "./testing/builders";
 import { settle } from "./testing/async";
+import { turnOffNotifications } from "./testing/push";
 
 let mockProject: string | undefined = "11111111-2222-3333-4444-555555555555";
 jest.mock("expo-constants", () => ({
@@ -853,7 +854,7 @@ describe("turning notifications on and off", () => {
   it("off: sends an explicit null token, then saves it off", async () => {
     const r = await readyWithPush();
     answer(r);
-    const done = r.hub.turnOffNotifications();
+    const done = turnOffNotifications(r.hub);
     await settle(30);
     const off = registrations(r).at(-1);
     expect(off).toMatchObject({ type: "register_push", token: null });
@@ -869,7 +870,7 @@ describe("turning notifications on and off", () => {
     LocalAuthentication.authenticateAsync.mockClear();
     const r = await readyWithPush();
     answer(r);
-    const done = r.hub.turnOffNotifications();
+    const done = turnOffNotifications(r.hub);
     await settle(30);
     answer(r, "Notifications off");
     await done;
@@ -880,7 +881,7 @@ describe("turning notifications on and off", () => {
     const r = await readyWithPush();
     answer(r);
     r.sockets.last.drop();
-    const done = r.hub.turnOffNotifications();
+    const done = turnOffNotifications(r.hub);
     await settle(30);
     r.clock.advance(8_000);
     await expect(done).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
@@ -891,7 +892,7 @@ describe("turning notifications on and off", () => {
     const r = rig();
     await r.hub.init();
     await expect(r.hub.turnOnNotifications()).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
-    await expect(r.hub.turnOffNotifications()).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
+    await expect(turnOffNotifications(r.hub)).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
   });
 });
 
@@ -1211,7 +1212,7 @@ describe("push operations run one at a time", () => {
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
     await settle(30); // the registration waits for its token
-    const off = r.hub.turnOffNotifications();
+    const off = turnOffNotifications(r.hub);
     await settle(30);
     expect(registrations(r)).toHaveLength(0); // nothing went out of turn
     giveToken({ type: "expo", data: PUSH });
@@ -1263,7 +1264,7 @@ describe("a push token that never comes", () => {
     n.getExpoPushTokenAsync.mockReturnValueOnce(new Promise(() => {}) as never);
     const r = await readyWithPush();
     let result: unknown;
-    void r.hub.turnOffNotifications().then((value) => (result = value));
+    void turnOffNotifications(r.hub).then((value) => (result = value));
     await settle(30);
     expect(registrations(r)).toHaveLength(0); // waiting its turn behind the hung fetch
     await jest.advanceTimersByTimeAsync(15_000);

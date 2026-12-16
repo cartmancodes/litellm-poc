@@ -7,6 +7,7 @@ import * as SecureStore from "expo-secure-store";
 import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo, phoneUrlOf, type FakeSocket } from "./testing/fakes";
 import { TOKEN, info } from "./testing/builders";
 import { settle } from "./testing/async";
+import { turnOffNotifications } from "./testing/push";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from "./hub";
@@ -988,7 +989,7 @@ describe("push across Macs", () => {
     await saveSettings({ notifications: true });
     const { r, studio, laptop } = await two();
     laptop.drop();
-    const done = r.fleet.turnOffNotifications();
+    const done = turnOffNotifications(r.fleet);
     await settle(30);
     answerLast(studio, "Notifications off");
     await settle(30);

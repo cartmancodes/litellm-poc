@@ -10,8 +10,8 @@ import * as inboxWords from "./inbox";
 import * as navigation from "./navigation";
 import type { SessionInfo } from "./protocol";
 import { saveSettings } from "./persist";
-import { bestHub, octetStore } from "./store";
-import { k } from "./testing/keys";
+import { octetStore } from "./store";
+import { M, k } from "./testing/keys";
 import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { gist, info, waiting } from "./testing/builders";
 import { disabled, flush } from "./testing/ui";
@@ -757,7 +757,7 @@ describe("the Inbox", () => {
       const rig = await launch("/", ROUTES, [info("a")]);
       const first = rig.sockets.last;
       const states: string[] = [];
-      const off = octetStore.subscribe((s) => states.push(bestHub(s)));
+      const off = octetStore.subscribe((s) => states.push(s.hubs.get(M) ?? "offline"));
       await act(async () => {
         list().props.refreshControl.props.onRefresh();
       });

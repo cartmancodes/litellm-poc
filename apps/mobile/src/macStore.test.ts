@@ -2,11 +2,12 @@
 // the same raw id (`{pid}-{started}`) never share a row, a view or an answer.
 import { FakeClock, Sockets, identityOf, type FakeSocket } from "./testing/fakes";
 import { info } from "./testing/builders";
+import { applyFor } from "./testing/keys";
 import { HubClient, Refusal } from "./client/HubClient";
 import { sendVia } from "./components/send";
 import type { Links } from "./macs";
 import * as model from "./model/session";
-import { MAX_VIEWS, bestHub, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";
+import { MAX_VIEWS, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";
 
 
 const GIST = { action: "Run tests", files: [], scope: "once" };
@@ -264,10 +265,10 @@ describe("the view budget", () => {
     const links: Links = { client: (mac) => (mac === "m3" ? client : null), macs: () => ["m3"] };
     const forget = jest.spyOn(client, "forget");
     const ids = ["a", "b", "c", "d", "e"];
-    store.getState().applyBatch("m3", [{ v: 1, type: "sessions", sessions: ids.map((id) => info(`m3/${id}`)) }]);
+    applyFor(store, "m3", [{ v: 1, type: "sessions", sessions: ids.map((id) => info(`m3/${id}`)) }]);
     for (const id of ids) {
       watch(store, links, `m3/${id}`);
-      store.getState().applyBatch("m3", [
+      applyFor(store, "m3", [
         { v: 1, type: "subscribed", session: `m3/${id}`, from: "start", journals: ["j1"] },
         { v: 1, ...user(`m3/${id}`, 1, `hi ${id}`) } as never,
       ]);
@@ -326,24 +327,24 @@ describe("reset of one Mac", () => {
     expect([...s.drafts.keys()]).toEqual(["m2/a"]);
     expect([...s.sent.keys()]).toEqual(["m2/a"]);
     expect(s.replyTo).toBeNull();
-    expect(bestHub(s)).toBe("ready");
+    expect(s.hubs.get("m2")).toBe("ready");
 
     // No argument: everything goes.
     store.getState().reset();
     expect(store.getState().sessions).toEqual([]);
     expect(store.getState().bySession.size).toBe(0);
     expect(store.getState().hubs.size).toBe(0);
-    expect(bestHub(store.getState())).toBe("offline");
   });
 });
 
 describe("link state per Mac", () => {
-  it("is kept for each Mac, and the best of them is the app's", () => {
+  it("is kept for each Mac", () => {
     store.getState().setHub("m1", "connecting");
     store.getState().setHub("m2", "offline");
-    expect(bestHub(store.getState())).toBe("connecting");
+    expect(store.getState().hubs.get("m1")).toBe("connecting");
+    expect(store.getState().hubs.get("m2")).toBe("offline");
     store.getState().setHub("m2", "ready");
-    expect(bestHub(store.getState())).toBe("ready");
+    expect(store.getState().hubs.get("m2")).toBe("ready");
     expect(store.getState().hubs.get("m1")).toBe("connecting");
   });
 
@@ -378,8 +379,8 @@ describe("link state per Mac", () => {
   });
 
   it("a ready link forgets only its own Mac's answered questions", () => {
-    store.getState().applyBatch("m1", [{ v: 1, type: "sessions", sessions: [info("m1/a", { question: true })] }]);
-    store.getState().applyBatch("m2", [{ v: 1, type: "sessions", sessions: [info("m2/a", { question: true })] }]);
+    applyFor(store, "m1", [{ v: 1, type: "sessions", sessions: [info("m1/a", { question: true })] }]);
+    applyFor(store, "m2", [{ v: 1, type: "sessions", sessions: [info("m2/a", { question: true })] }]);
     store.getState().markAnswered("m1/a");
     store.getState().markAnswered("m2/a");
     store.getState().setHub("m1", "connecting");

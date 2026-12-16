@@ -9,7 +9,7 @@ import { closeDrawer } from "./drawer";
 import type { SessionInfo } from "./protocol";
 import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { hideToast, toastStore } from "./toast";
-import { k, sessionPath } from "./testing/keys";
+import { applyFor, k, sessionPath } from "./testing/keys";
 import { gist, info, waiting } from "./testing/builders";
 import { flush } from "./testing/ui";
 import { keyOf } from "./macs";
@@ -199,7 +199,7 @@ describe("the approval toast", () => {
     /** The other Mac's list, keyed as its feed keys it. */
     const listOther = (rows: SessionInfo[]) =>
       act(async () => {
-        octetStore.getState().applyBatch(OTHER, [{ v: 1, type: "sessions", sessions: rows.map((r) => ({ ...r, id: keyOf(OTHER, r.id) })) }]);
+        applyFor(octetStore, OTHER, [{ v: 1, type: "sessions", sessions: rows.map((r) => ({ ...r, id: keyOf(OTHER, r.id) })) }]);
       });
 
     it("its first list is its own baseline: an approval already waiting there is not news", async () => {

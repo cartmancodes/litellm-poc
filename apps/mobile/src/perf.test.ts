@@ -1,7 +1,7 @@
 // Performance counts: the hub's busiest hour, applied through the real reducer and store. What
-// must stay bounded (entries, bytes, calls, the call index) is held here; how long the work takes
+// must stay bounded (entries, bytes, calls) is held here; how long the work takes
 // is held by `perf.timing.ts`, run alone by `npm run perf`.
-import { MAX_BYTES, MAX_CALLS, MAX_ENTRIES, callIndexSize } from "./model/transcript";
+import { MAX_BYTES, MAX_CALLS, MAX_ENTRIES } from "./model/transcript";
 import { createOctetStore } from "./store";
 import { BATCH, OTHER, SESSION, TEXT_EVENTS, TOOL_EVENTS, applyInBatches, callTurn, event, pairTurn, stream } from "./testing/frames";
 import { applyM, k } from "./testing/keys";
@@ -54,11 +54,13 @@ describe("performance counts", () => {
     for (const e of toolsOf(store)) expect(e.calls.length).toBeLessThanOrEqual(MAX_CALLS);
   });
 
-  it(`keeps the call index of a turn of ${PAIRS} text and call pairs inside MAX_ENTRIES`, () => {
+  it(`keeps the entries and the calls of a turn of ${PAIRS} text and call pairs inside MAX_ENTRIES`, () => {
     const store = createOctetStore();
     applyInBatches(store, pairTurn(PAIRS), 200);
     const transcript = store.getState().bySession.get(k(SESSION))?.transcript;
-    expect(transcript ? callIndexSize(transcript) : -1).toBeLessThanOrEqual(MAX_ENTRIES);
+    expect(transcript?.entries.length).toBeLessThanOrEqual(MAX_ENTRIES);
+    // A call to each pair, so the calls held are the ids the transcript can still pair an end with.
+    expect(toolsOf(store).reduce((n, e) => n + e.calls.length, 0)).toBeLessThanOrEqual(MAX_ENTRIES);
   });
 
   it("keeps a session's transcript inside its limits however much streams", () => {

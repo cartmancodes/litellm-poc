@@ -6,10 +6,10 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { StyleSheet } from "react-native";
 
-import Changes, { ASK_AGAIN, LOADING_DIFF } from "../app/changes";
+import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
-import { BINARY_NOTE, CLIPPED_NOTE, NO_TESTS } from "./changes";
+import { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS } from "./changes";
 import type { BatchItem } from "./client/HubClient";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
 import type { FileChange, SessionInfo, ToolData } from "./protocol";

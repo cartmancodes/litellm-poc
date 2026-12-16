@@ -130,14 +130,6 @@ export interface Links {
   macs(): string[];
 }
 
-/** The links of the clients in `clients`, by Mac id, in its order. */
-export function linksOf(clients: ReadonlyMap<string, HubClient>): Links {
-  return {
-    client: (mac) => clients.get(mac) ?? null,
-    macs: () => [...clients.keys()],
-  };
-}
-
 /** The longest name a Mac is given. */
 export const MAC_NAME_CHARS = 40;
 

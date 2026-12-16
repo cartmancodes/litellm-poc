@@ -24,7 +24,6 @@ export interface Keychain {
 
 /** One pairing's private key, as hex. */
 export interface KeyStore {
-  load(): Promise<string | null>;
   save(hex: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -42,7 +41,6 @@ export const secureStore: Keychain = {
 };
 
 export const keyStore = (keychain: Keychain, id: string): KeyStore => ({
-  load: () => keychain.get(tokenKeyOf(id)),
   save: (hex) => keychain.set(tokenKeyOf(id), hex),
   clear: () => keychain.delete(tokenKeyOf(id)),
 });

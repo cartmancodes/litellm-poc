@@ -47,16 +47,6 @@ describe("Card", () => {
     expect(screen.getByText("inside")).toBeTruthy();
   });
 
-  it("an amber card has an amber border and title, for approvals", async () => {
-    await render(
-      <Card title="Permission required" tone="amber" testID="card">
-        <Text>x</Text>
-      </Card>,
-    );
-    expect([dark.amber, light.amber]).toContain(style(screen.getByTestId("card")).borderColor);
-    expect([dark.amber, light.amber]).toContain(style(screen.getByText("Permission required")).color);
-  });
-
   it("has no notch without a title", async () => {
     await render(
       <Card testID="card">

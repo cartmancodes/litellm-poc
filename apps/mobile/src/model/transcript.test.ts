@@ -10,7 +10,6 @@ import {
   MAX_ENTRIES,
   apply,
   applyAll,
-  callIndexSize,
   entrySize,
   type Entry,
   type Transcript,
@@ -177,11 +176,17 @@ describe("grouping tools", () => {
       t = applyAll(t, batch);
     }
     expect(t.entries.length).toBeLessThanOrEqual(MAX_ENTRIES);
-    const held = t.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
-    expect(callIndexSize(t)).toBe(held);
-    // An end of a call still held pairs; one of a trimmed call is a call of its own.
+    const held = (x: typeof t) => x.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
+    const heldBefore = held(t);
+    expect(t.entries.some((e) => e.kind === "tools" && e.calls.some((c) => c.id === "call-0"))).toBe(false);
+    // An end of a call still held pairs: no call is added.
     const done = applyAll(t, [tool("call-4999", "R", "", "done", "ok")]);
     expect(tools(last(done)).calls.find((c) => c.id === "call-4999")?.phase).toBe("done");
+    expect(held(done)).toBe(heldBefore);
+    // One of a trimmed call finds nothing to pair with, and is a call of its own.
+    const late = applyAll(t, [tool("call-0", "R", "", "done", "ok")]);
+    expect(tools(last(late)).calls.filter((c) => c.id === "call-0")).toMatchObject([{ phase: "done" }]);
+    expect(held(late)).toBe(heldBefore + 1);
   });
 
   it("is pure: applying to an older transcript again gives what it gave the first time", () => {

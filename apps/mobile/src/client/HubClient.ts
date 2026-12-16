@@ -87,12 +87,10 @@ export interface HubClientOptions {
   url: string;
   /** The hub's channel id at the relay: 64 lowercase hex digits. */
   channel: string;
-  /** The hub's static public key, pinned from the pairing link. */
-  hubKey: Uint8Array;
   /** This phone's key pair for the pairing; null for a pairing the hub has forgotten. */
   key: KeyPair | null;
-  /** Makes sockets that carry whole frames: in the app, encrypted ones made with `key` for
-   * `hubKey` (secureSocket.ts), given `<url>v1/phone/<channel>`. */
+  /** Makes sockets that carry whole frames: in the app, encrypted ones, made for the hub's
+   * key and this `key` (secureSocket.ts), given `<url>v1/phone/<channel>`. */
   factory: SocketFactory;
   now?: () => number;
   /** Runs `fn` after `ms`; returns the function that cancels it. */
@@ -101,9 +99,6 @@ export interface HubClientOptions {
   random?: () => number;
   /** Cursors saved by the store, to resume from. */
   cursors?: Record<string, Cursor>;
-  /** A session's cursor moved (or, null, was cleared): the store saves it. Called after the
-   * frames up to that cursor were handed to the batch listeners, at most once per session per batch. */
-  onCursor?: (session: string, cursor: Cursor | null) => void;
   /** A connection the app makes from the background (to hand a Live Activity token over, or to
    * send a Deny): its hello says `background: true`, so the hub doesn't take it for the app in
    * front. Any other client sends no such field. */
@@ -200,13 +195,10 @@ export class HubClient {
   readonly url: string;
   /** The hub's channel id at the relay. */
   readonly channel: string;
-  /** The hub's static public key. */
-  readonly hubKey: Uint8Array;
   private keyValue: KeyPair | null;
   private readonly factory: SocketFactory;
   private readonly now: () => number;
   private readonly schedule: Schedule;
-  private readonly onCursor?: (session: string, cursor: Cursor | null) => void;
   private readonly background: boolean;
   private readonly backoff: Backoff;
   private readonly cursors: Cursors;
@@ -244,26 +236,20 @@ export class HubClient {
   private readonly pairings = new Set<() => void>();
 
   private buffer: BatchItem[] = [];
-  private readonly dirty = new Set<string>();
   private cancelFlush: (() => void) | null = null;
   private lastFlush = Number.NEGATIVE_INFINITY;
 
   private readonly batchListeners = new Set<(frames: BatchItem[]) => void>();
   private readonly stateListeners = new Set<(state: HubState) => void>();
 
-  private garbage = 0;
-  private duplicates = 0;
-
   constructor(opts: HubClientOptions) {
     this.url = opts.url;
     this.channel = opts.channel;
-    this.hubKey = opts.hubKey;
     this.keyValue = opts.key;
     this.background = opts.background === true;
     this.factory = opts.factory;
     this.now = opts.now ?? Date.now;
     this.schedule = opts.schedule ?? timeoutSchedule;
-    this.onCursor = opts.onCursor;
     this.backoff = new Backoff(opts.random);
     this.cursors = new Cursors(opts.cursors);
     this.stateValue = opts.key === null ? "unpaired" : "offline";
@@ -292,16 +278,6 @@ export class HubClient {
   /** The address of the phone's sockets: the relay's phone path for the hub's channel. */
   private get socketUrl(): string {
     return `${this.url}v1/phone/${this.channel}`;
-  }
-
-  /** Frames dropped for being too big, not JSON, of an unknown type or version, or malformed. */
-  get garbageFrames(): number {
-    return this.garbage;
-  }
-
-  /** Events dropped as duplicates of one already taken. */
-  get duplicateEvents(): number {
-    return this.duplicates;
   }
 
   /**
@@ -356,7 +332,7 @@ export class HubClient {
       socket.onmessage = (text) => {
         const frame = parseFrame(text);
         if (!frame) {
-          this.garbage += 1;
+          // Not a frame: dropped.
         } else if (frame.type === "pair_code" && frame.req === req) {
           try {
             onCode(frame.code);
@@ -453,7 +429,6 @@ export class HubClient {
   subscribe(session: string, fresh = false): void {
     if (fresh) {
       this.cursors.forget(session);
-      this.dirty.add(session);
     }
     this.wanted.add(session);
     if (this.stateValue !== "ready") return;
@@ -478,7 +453,6 @@ export class HubClient {
   forget(session: string): void {
     this.unsubscribe(session);
     this.cursors.forget(session);
-    this.dirty.add(session);
   }
 
   /** Called when a subscribe is refused for good: at once for most codes, and for
@@ -653,10 +627,7 @@ export class HubClient {
   private handle(text: string): void {
     this.lastHeard = this.now();
     const frame = parseFrame(text);
-    if (!frame) {
-      this.garbage += 1;
-      return;
-    }
+    if (!frame) return;
     switch (frame.type) {
       case "welcome":
         this.cancelHandshake?.();
@@ -701,18 +672,12 @@ export class HubClient {
         return;
       case "event":
         if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
-        if (this.cursors.accept(frame.session, frame.journal, frame.seq)) {
-          this.dirty.add(frame.session);
-          this.queue(frame);
-        } else {
-          this.duplicates += 1;
-        }
+        if (this.cursors.accept(frame.session, frame.journal, frame.seq)) this.queue(frame);
         return;
       case "subscribed":
         if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
         this.retries.delete(frame.session);
         this.cursors.apply(frame.session, frame.from, frame.journals);
-        this.dirty.add(frame.session);
         this.queue(frame);
         return;
       default:
@@ -825,30 +790,19 @@ export class HubClient {
     }, wait);
   }
 
-  /** Hands the buffered frames to the listeners, then reports the cursors they advanced. */
+  /** Hands the buffered frames to the listeners. */
   private flush(): void {
     this.cancelFlush?.();
     this.cancelFlush = null;
-    if (this.buffer.length === 0 && this.dirty.size === 0) return;
+    if (this.buffer.length === 0) return;
     const frames = this.buffer;
     this.buffer = [];
-    const sessions = [...this.dirty];
-    this.dirty.clear();
     this.lastFlush = this.now();
-    if (frames.length > 0) {
-      for (const fn of [...this.batchListeners]) {
-        try {
-          fn(frames);
-        } catch {
-          // One listener's failure is not the connection's.
-        }
-      }
-    }
-    for (const session of sessions) {
+    for (const fn of [...this.batchListeners]) {
       try {
-        this.onCursor?.(session, this.cursors.cursor(session));
+        fn(frames);
       } catch {
-        // The store's failure to save is not the connection's.
+        // One listener's failure is not the connection's.
       }
     }
   }

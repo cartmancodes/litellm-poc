@@ -20,7 +20,6 @@ interface ChipProps {
   /** A screen reader's way to what a gesture does. Must be stable, with its handler. */
   accessibilityActions?: readonly AccessibilityActionInfo[];
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
-  disabled?: boolean;
 }
 
 /** A rounded choice that cycles its value on a tap: at least 44 pt high. */
@@ -35,7 +34,6 @@ export const Chip = memo(function Chip({
   accessibilityHint,
   accessibilityActions,
   onAccessibilityAction,
-  disabled = false,
 }: ChipProps) {
   const theme = useTheme();
   return (
@@ -45,11 +43,9 @@ export const Chip = memo(function Chip({
       accessibilityHint={accessibilityHint}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={[styles.chip, { borderColor: theme.edge }, disabled ? styles.off : null]}
+      style={[styles.chip, { borderColor: theme.edge }]}
     >
       {dot ? <Text style={[type.body, { color: dotColor ?? theme.muted }]}>{dot}</Text> : null}
       <Text numberOfLines={1} style={[type.body, { color: color ?? theme.fg }]}>
@@ -70,5 +66,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 22,
   },
-  off: { opacity: 0.4 },
 });

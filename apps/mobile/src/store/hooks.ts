@@ -6,9 +6,9 @@ import { useStore } from "zustand";
 import type { HubState } from "../client/HubClient";
 import { EMPTY_VIEW, type PendingApproval, type SessionState, type SessionView, type TurnEnd } from "../model/session";
 import type { Entry } from "../model/transcript";
-import type { ApprovalInfo, CatalogInfo } from "../protocol";
+import type { CatalogInfo } from "../protocol";
 import type { SessionHead } from "../session";
-import { NO_SENT, bestHub, createOctetStore, type OctetStore } from "./core";
+import { NO_SENT, createOctetStore, type OctetStore } from "./core";
 import type { ListedSession } from "./rows";
 
 const NO_APPROVALS: PendingApproval[] = [];
@@ -45,8 +45,6 @@ function readyKey(hubs: ReadonlyMap<string, HubState>): string {
 /** Hooks over `store`: each selects the smallest part a screen needs. */
 export function bindHooks(store: OctetStore) {
   return {
-    /** Everything the phone knows of a session; the same object until it changes. */
-    useSession: (id: string): SessionView => useStore(store, (s) => s.bySession.get(id) ?? EMPTY_VIEW),
     /** The listed sessions of every Mac; the same array until the list changes. */
     useSessions: (): ListedSession[] => useStore(store, useShallow((s) => s.sessions)),
     useSessionInfo: (id: string): ListedSession | undefined => useStore(store, (s) => s.sessions.find((x) => x.id === id)),
@@ -89,10 +87,6 @@ export function bindHooks(store: OctetStore) {
     useReplying: (id: string): boolean => useStore(store, (s) => s.replyTo === id),
     /** The Task strip's open state, shared by every session's screen. */
     useTaskOpen: (): boolean => useStore(store, (s) => s.taskOpen),
-    /** The first approval waiting in a session, from the hub's sessions row, so a session that is
-     * not open can still be answered; null when none waits. The same object until it changes. */
-    useFrontApproval: (id: string): ApprovalInfo | null =>
-      useStore(store, (s) => s.sessions.find((x) => x.id === id)?.approval ?? null),
     useApprovals: (id: string): PendingApproval[] =>
       useStore(store, (s) => s.bySession.get(id)?.approvals ?? NO_APPROVALS),
     /** The modes and models a session offers, with the current ones marked; null until the Mac
@@ -113,8 +107,8 @@ export function bindHooks(store: OctetStore) {
           return catalogs;
         }),
       ),
-    /** The link to `mac`; with none, the best link of every Mac's (`bestHub`). */
-    useHub: (mac?: string): HubState => useStore(store, (s) => (mac === undefined ? bestHub(s) : (s.hubs.get(mac) ?? "offline"))),
+    /** The link to `mac`. */
+    useHub: (mac: string): HubState => useStore(store, (s) => s.hubs.get(mac) ?? "offline"),
     /** Whether Mac `mac`'s link has ended an attempt of its run (see `OctetState.tried`). */
     useTried: (mac: string): boolean => useStore(store, (s) => s.tried.has(mac)),
     /** Some Mac's link is connecting (or saying hello). */
@@ -143,7 +137,6 @@ export function bindHooks(store: OctetStore) {
 /** The app's store, and its hooks. */
 export const octetStore = createOctetStore();
 export const {
-  useSession,
   useSessions,
   useSessionInfo,
   useSessionHead,
@@ -156,7 +149,6 @@ export const {
   useReplying,
   useDraft,
   useSent,
-  useFrontApproval,
   useApprovals,
   useCatalog,
   useCatalogs,

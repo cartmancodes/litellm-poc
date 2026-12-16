@@ -1,13 +1,13 @@
 import { act, renderHook } from "@testing-library/react-native";
 
-import { FakeClock, Sockets, identityOf } from "./testing/fakes";
+import { FakeClock, Sockets, identityOf, linksOf } from "./testing/fakes";
 import { HubClient } from "./client/HubClient";
 import { MAX_SESSION_ROWS, type CatalogInfo, type JournalEvent, type SessionInfo, type StateInfo, type ToPhone } from "./protocol";
 import { entrySize } from "./model/transcript";
 import type { BatchItem } from "./client/HubClient";
-import { linksOf, type Links } from "./macs";
-import { MAX_VIEWS, bestHub, bindHooks, connectStore, createOctetStore, hasEnded, releaseSession, unwatch, watch, type OctetStore } from "./store";
-import { M, k, keyed } from "./testing/keys";
+import type { Links } from "./macs";
+import { MAX_VIEWS, bindHooks, connectStore, createOctetStore, hasEnded, releaseSession, unwatch, watch, type OctetStore } from "./store";
+import { M, applyFor, k, keyed } from "./testing/keys";
 import { info } from "./testing/builders";
 
 const sessions = (...list: SessionInfo[]): ToPhone => ({ v: 1, type: "sessions", sessions: list });
@@ -33,7 +33,7 @@ const catalogFrame = (session: string): ToPhone => {
 
 let store: OctetStore;
 /** Mac M's frames, applied as its feed applies them. */
-const applyM = (frames: readonly BatchItem[]): string[] => store.getState().applyBatch(M, keyed(frames));
+const applyM = (frames: readonly BatchItem[]): string[] => applyFor(store, M, keyed(frames));
 /** The links of the client a `rig` made. */
 let links: Links = linksOf(new Map());
 beforeEach(() => {
@@ -53,7 +53,7 @@ describe("reset", () => {
     store.getState().reset();
     expect(store.getState().sessions).toEqual([]);
     expect(store.getState().bySession.size).toBe(0);
-    expect(bestHub(store.getState())).toBe("offline");
+    expect(store.getState().hubs.size).toBe(0);
     applyM([sessions(info("b"))]);
     expect(store.getState().sessions.map((s) => s.id)).toEqual([k("b")]);
   });
@@ -226,7 +226,7 @@ describe("several sessions frames of a Mac in one batch", () => {
     const last = { n: 0 };
     // Keyed already, as the feed hands them over (a spread would read every field).
     const frames = (n: number, reads: { n: number }) => sessions(...Array.from({ length: 50 }, (_, i) => counted(k(`s${i}`), reads, { now: `step ${n}` })));
-    store.getState().applyBatch(M, [frames(1, early), frames(2, early), stateFrame(k("s0")), frames(3, last)]);
+    applyFor(store, M, [frames(1, early), frames(2, early), stateFrame(k("s0")), frames(3, last)]);
     expect(early.n).toBe(0);
     expect(last.n).toBeGreaterThan(0);
     expect(store.getState().sessions).toHaveLength(50);
@@ -598,58 +598,43 @@ describe("hasEnded", () => {
 });
 
 describe("a session's front approval", () => {
+  /** The first approval waiting in session `a`'s row, which is what the Inbox answers; null when none. */
+  const front = () => store.getState().sessions.find((x) => x.id === k("a"))?.approval ?? null;
   const summary = { action: "Run Bash", command: "ls", files: [], scope: "this call" };
 
-  it("comes with the sessions row, through useFrontApproval", async () => {
-    const hooks = bindHooks(store);
-    const front = await renderHook(() => hooks.useFrontApproval(k("a")));
-    expect(front.result.current).toBeNull();
-    await act(async () => applyM([sessions(info("a", { approvals: 2, approval: { id: 4, summary } }))]));
-    expect(front.result.current).toEqual({ id: 4, summary });
-    await act(async () => applyM([sessions(info("a"))]));
-    expect(front.result.current).toBeNull();
-    expect(bindHooks(store).useFrontApproval).toBeDefined();
-  });
-
   it("is the same object while the row's approval does not change", async () => {
-    const hooks = bindHooks(store);
-    const front = await renderHook(() => hooks.useFrontApproval(k("a")));
     const row = () => info("a", { approvals: 1, approval: { id: 4, summary: { ...summary, files: [...summary.files] } } });
     await act(async () => applyM([sessions(row())]));
-    const first = front.result.current;
+    const first = front();
     expect(first).not.toBeNull();
     const before = store.getState().sessions;
     await act(async () => applyM([sessions(row())]));
-    expect(front.result.current).toBe(first);
+    expect(front()).toBe(first);
     expect(store.getState().sessions).toBe(before);
     await act(async () => applyM([sessions({ ...row(), approval: { id: 5, summary } })]));
-    expect(front.result.current).not.toBe(first);
-    expect(front.result.current?.id).toBe(5);
+    expect(front()).not.toBe(first);
+    expect(front()?.id).toBe(5);
   });
 
   it("is cleaned as a state approval is: control characters out, long text cut", async () => {
-    const hooks = bindHooks(store);
-    const front = await renderHook(() => hooks.useFrontApproval(k("a")));
     const hostile = { action: "Run\u202E Bash\u0007", command: "ls\u202E", files: ["a\u0000b"], scope: "x".repeat(5000) };
     await act(async () => applyM([sessions(info("a", { approvals: 1, approval: { id: 1, summary: hostile } }))]));
     applyM([stateFrame("b", { approvals: [{ id: 1, summary: hostile }] })]);
     const fromState = view("b").approvals[0]?.summary;
-    expect(front.result.current?.summary).toEqual(fromState);
-    expect(front.result.current?.summary.action).not.toMatch(/[\u202E\u0007]/);
-    expect(front.result.current?.summary.scope.length).toBeLessThan(5000);
+    expect(front()?.summary).toEqual(fromState);
+    expect(front()?.summary.action).not.toMatch(/[\u202E\u0007]/);
+    expect(front()?.summary.scope.length).toBeLessThan(5000);
   });
 
   it("is dropped when the row's approval is not one", async () => {
-    const hooks = bindHooks(store);
-    const front = await renderHook(() => hooks.useFrontApproval(k("a")));
     const bad = [null, "x", { id: "1", summary }, { id: 1.5, summary }, { summary }];
     for (const approval of bad) {
       await act(async () => applyM([sessions(info("a", { approval } as unknown as Partial<SessionInfo>))]));
-      expect(front.result.current).toBeNull();
+      expect(front()).toBeNull();
     }
     // A summary that is not an object still gives an approval, with an empty summary.
     await act(async () => applyM([sessions(info("a", { approval: { id: 2, summary: "x" } } as unknown as Partial<SessionInfo>))]));
-    expect(front.result.current).toEqual({ id: 2, summary: { action: "", files: [], scope: "" } });
+    expect(front()).toEqual({ id: 2, summary: { action: "", files: [], scope: "" } });
   });
 });
 
@@ -757,11 +742,6 @@ describe("ids the hub chooses", () => {
     expect(Object.prototype.hasOwnProperty.call(Object.prototype, "entries")).toBe(false);
   });
 
-  it("a hook for a session never seen is the empty view, even for constructor", async () => {
-    const hooks = bindHooks(store);
-    const h = await renderHook(() => hooks.useSession(k("constructor")));
-    expect(h.result.current.transcript.entries).toEqual([]);
-  });
 });
 
 describe("enums and numbers in the sessions list", () => {
@@ -783,9 +763,9 @@ describe("enums and numbers in the sessions list", () => {
 
 describe("hub state and failures", () => {
   it("keeps the hub state", () => {
-    expect(bestHub(store.getState())).toBe("offline");
+    expect(store.getState().hubs.get(M)).toBeUndefined();
     store.getState().setHub(M, "ready");
-    expect(bestHub(store.getState())).toBe("ready");
+    expect(store.getState().hubs.get(M)).toBe("ready");
   });
 
   it("clears a failure when the session is listed again, and keeps one still unlisted or listed all along", () => {
@@ -824,7 +804,7 @@ describe("with a client", () => {
 
   it("follows the client's state", () => {
     const { client, off } = rig();
-    expect(bestHub(store.getState())).toBe("ready");
+    expect(store.getState().hubs.get(M)).toBe("ready");
     expect(client.state).toBe("ready");
     off();
   });
@@ -1142,11 +1122,11 @@ describe("selectors", () => {
     let rendersB = 0;
     const a = await renderHook(() => {
       rendersA++;
-      return hooks.useSession(k("a"));
+      return hooks.useEntries(k("a"));
     });
     const b = await renderHook(() => {
       rendersB++;
-      return hooks.useSession(k("b"));
+      return hooks.useEntries(k("b"));
     });
     const [baseA, baseB] = [rendersA, rendersB];
     await act(() => {
@@ -1154,8 +1134,8 @@ describe("selectors", () => {
     });
     expect(rendersA).toBeGreaterThan(baseA);
     expect(rendersB).toBe(baseB);
-    expect(a.result.current.transcript.entries).toHaveLength(2);
-    expect(b.result.current.transcript.entries).toHaveLength(1);
+    expect(a.result.current).toHaveLength(2);
+    expect(b.result.current).toHaveLength(1);
   });
 
   it("useSessions ignores a frame that changed nothing, and an event stream", async () => {
@@ -1177,22 +1157,11 @@ describe("selectors", () => {
     expect(renders).toBeGreaterThan(base);
   });
 
-  it("useSession gives a stable empty view for a session not seen", async () => {
-    const hooks = bindHooks(store);
-    const h = await renderHook(() => hooks.useSession(k("nope")));
-    const first = h.result.current;
-    await act(() => {
-      applyM([user("other", "x")]);
-    });
-    expect(h.result.current).toBe(first);
-    expect(first.transcript.entries).toEqual([]);
-  });
-
   it("useApprovals and useHub select their parts", async () => {
     const hooks = bindHooks(store);
     applyM([stateFrame("a", { approvals: [{ id: 1, summary: { action: "x", files: [], scope: "s" } }] })]);
     const approvals = await renderHook(() => hooks.useApprovals(k("a")));
-    const hub = await renderHook(() => hooks.useHub());
+    const hub = await renderHook(() => hooks.useHub(M));
     expect(approvals.result.current.map((x) => x.id)).toEqual([1]);
     expect(hub.result.current).toBe("offline");
     await act(() => {

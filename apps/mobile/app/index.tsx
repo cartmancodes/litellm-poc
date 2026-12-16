@@ -28,7 +28,7 @@ const MASCOT = 59;
 /** The pull-to-refresh spinner stops by itself if the Mac does not answer. */
 const REFRESH_MAX_MS = 8_000;
 /** On a live link the list is pushed as it changes: a pull only waits this long for a sessions frame. */
-export const LIVE_PULL_MS = 1_000;
+const LIVE_PULL_MS = 1_000;
 /** Allow all shows from this many approvals the Inbox can answer. */
 const ALL_FROM = 2;
 

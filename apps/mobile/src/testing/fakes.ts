@@ -3,8 +3,8 @@
 // the app.
 import { sha256 } from "@noble/hashes/sha2.js";
 
-import type { Pairing } from "../macs";
-import type { HubClientOptions, Socket, SocketFactory } from "../client/HubClient";
+import type { Links, Pairing } from "../macs";
+import type { HubClient, HubClientOptions, Socket, SocketFactory } from "../client/HubClient";
 import { toHex } from "../client/link";
 import { newKeyPair, type KeyPair } from "../client/noise";
 
@@ -149,11 +149,16 @@ export function hubKeyOf(host: string): string {
 /** A device key pair made from `seed`: the same at every call. */
 export const testKey = (seed = 7): KeyPair => newKeyPair(() => new Uint8Array(32).fill(seed));
 
+/** The links of the clients in `clients`, by Mac id, in its order. */
+export const linksOf = (clients: ReadonlyMap<string, HubClient>): Links => ({
+  client: (mac) => clients.get(mac) ?? null,
+  macs: () => [...clients.keys()],
+});
+
 /** What a `HubClient` needs to reach the Mac on `host` through `TEST_RELAY`, as device `key`. */
-export const identityOf = (host: string, key: KeyPair | null = testKey()): Pick<HubClientOptions, "url" | "channel" | "hubKey" | "key"> => ({
+export const identityOf = (host: string, key: KeyPair | null = testKey()): Pick<HubClientOptions, "url" | "channel" | "key"> => ({
   url: TEST_RELAY,
   channel: channelOf(host),
-  hubKey: Uint8Array.from(Buffer.from(hubKeyOf(host), "hex")),
   key,
 });
 

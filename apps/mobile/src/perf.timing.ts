@@ -4,10 +4,9 @@
 // train. What the work keeps (entries, bytes, calls) is held by `perf.test.ts`. Run alone, by
 // `npm run perf`.
 import type { BatchItem } from "./client/HubClient";
-import { callIndexSize } from "./model/transcript";
 import { createOctetStore } from "./store";
-import { BATCH, OTHER, SESSION, TEXT_EVENTS, TOOL_EVENTS, callTurn, event, pairTurn, stream } from "./testing/frames";
-import { applyM, k } from "./testing/keys";
+import { BATCH, OTHER, TEXT_EVENTS, TOOL_EVENTS, callTurn, event, pairTurn, stream } from "./testing/frames";
+import { applyM } from "./testing/keys";
 
 // Times on a Mac: alone, beside the other suites, and beside them on a busy machine. Budgets
 // leave room for the last (a CI runner is no faster) and still fail what the code did before.
@@ -79,9 +78,7 @@ describe("performance budgets", () => {
   it(`takes a turn of ${PAIRS} text and call pairs in under ${PAIRS_BUDGET_MS} ms, no batch over ${PAIRS_BATCH_MS} ms`, () => {
     const store = createOctetStore();
     const { took, worst } = timedBatches(store, pairTurn(PAIRS), 200);
-    const transcript = store.getState().bySession.get(k(SESSION))?.transcript;
-    const size = transcript ? callIndexSize(transcript) : -1;
-    console.log(`perf: ${PAIRS} text and call pairs took ${took.toFixed(0)} ms, worst batch ${worst.toFixed(1)} ms, ${size} ids kept`);
+    console.log(`perf: ${PAIRS} text and call pairs took ${took.toFixed(0)} ms, worst batch ${worst.toFixed(1)} ms`);
     expect(took).toBeLessThan(PAIRS_BUDGET_MS);
     expect(worst).toBeLessThan(PAIRS_BATCH_MS);
   });

@@ -24,8 +24,13 @@ export function keyed(frames: readonly BatchItem[]): BatchItem[] {
   });
 }
 
+/** Mac `mac`'s frames, their sessions already keyed by it, applied as its feed applies them: the
+ * sessions that just ended. */
+export const applyFor = (store: OctetStore, mac: string, frames: readonly BatchItem[]): string[] =>
+  store.getState().applyBatches([{ mac, frames }])[0] ?? [];
+
 /** The one Mac's frames, with hub ids, applied as its feed applies them. */
-export const applyM = (store: OctetStore, frames: readonly BatchItem[]): string[] => store.getState().applyBatch(M, keyed(frames));
+export const applyM = (store: OctetStore, frames: readonly BatchItem[]): string[] => applyFor(store, M, keyed(frames));
 
 /** The Conversation's path for hub id `id` on the one Mac, the key encoded in one segment. */
 export const sessionPath = (id: string): string => `/session/${encodeURIComponent(k(id))}`;

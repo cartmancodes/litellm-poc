@@ -1,3 +1,4 @@
+import { MAX_JOURNALS } from "../model/session";
 import { Cursors } from "./cursors";
 
 describe("Cursors", () => {
@@ -68,14 +69,15 @@ describe("Cursors", () => {
     cursors.apply("s", "cursor", ["b", "c"]);
     expect(cursors.cursor("s")).toEqual({ journal: "b", seq: 2 });
     expect(cursors.accept("s", "b", 2)).toBe(false);
-    expect(cursors.size("s")).toBe(1);
+    expect(cursors.accept("s", "a", 3)).toBe(true); // "a" is no longer remembered
   });
 
   it("holds a bounded number of journals per session", () => {
     const cursors = new Cursors();
     for (let i = 0; i < 500; i++) cursors.accept("s", `j${i}`, 1);
-    expect(cursors.size("s")).toBeLessThanOrEqual(64);
     expect(cursors.cursor("s")).toEqual({ journal: "j499", seq: 1 });
+    expect(cursors.accept("s", `j${500 - MAX_JOURNALS}`, 1)).toBe(false); // the oldest still held
+    expect(cursors.accept("s", `j${499 - MAX_JOURNALS}`, 1)).toBe(true); // the newest let go
   });
 
   it("forgets a session", () => {

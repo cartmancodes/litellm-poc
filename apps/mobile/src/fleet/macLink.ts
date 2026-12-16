@@ -9,7 +9,6 @@ import { connectStore, type OctetStore } from "../store";
 import type { Schedule } from "../util/schedule";
 import { settleOnce } from "../util/settle";
 import { UNREACHABLE, WRONG } from "../words";
-import type { KeyStore } from "./keychain";
 
 /** One paired Mac, as screens show it. Its link's state is the store's (`useHub`, `useTried`):
  * kept in one place, so no screen can read two that disagree. */
@@ -75,7 +74,6 @@ export class MacLink {
     private readonly host: LinkHost,
     public pairing: Pairing,
     readonly client: HubClient,
-    readonly keys: KeyStore,
   ) {
     this.shown = this.describe();
   }

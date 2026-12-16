@@ -20,7 +20,7 @@ export interface OctetState {
   /** What the phone knows of each session it has heard of, by key. A Map: the keys hold the
    * hub's ids. */
   bySession: ReadonlyMap<string, SessionView>;
-  /** The link to each Mac. `bestHub` gives the app's. The one place a link's state is kept:
+  /** The link to each Mac. The one place a link's state is kept:
    * the Fleet's `MacInfo` holds only a Mac's name, channel id and relay. */
   hubs: ReadonlyMap<string, HubState>;
   /** The Macs whose link has ended an attempt (ready, refused, or failed) of its run, the run
@@ -34,15 +34,13 @@ export interface OctetState {
    * A Mac's list from before (its link dropped, or the app was in the background) stays in
    * `sessions` but is not current until the next one comes: an approve link waits for it. */
   current: ReadonlySet<string>;
-  /** Applies one Mac's frames, their sessions already keyed by it, in order, in one commit. Each
-   * sessions frame is the Mac's whole list, so only the last in the batch is reconciled. Returns the sessions that just ended (they were listed before and are not now): their views
-   * stay, marked `ended`, until the caller releases them. A frame naming another Mac's session
-   * is left out, and so is a listed row of another Mac's: a frame of one Mac never makes or
-   * changes another's keys. */
-  applyBatch(mac: string, frames: readonly BatchItem[]): string[];
-  /** `applyBatch` for several Macs at once, in one commit; the ended sessions of each, in order.
-   * A batch that cannot be applied (a fault in the store) is reported and left out whole, and
-   * is null here; the others still apply. */
+  /** Applies each Mac's frames, their sessions already keyed by it, in order, in one commit. Each
+   * sessions frame is the Mac's whole list, so only the last of a Mac's in its batch is
+   * reconciled. Returns, for each batch, the sessions that just ended (they were listed before and
+   * are not now): their views stay, marked `ended`, until the caller releases them. A frame naming
+   * another Mac's session is left out, and so is a listed row of another Mac's: a frame of one Mac
+   * never makes or changes another's keys. A batch that cannot be applied (a fault in the store)
+   * is reported and left out whole, and is null here; the others still apply. */
   applyBatches(batches: readonly Batch[]): (string[] | null)[];
   /** Drops the view of an ended session, or of a failed one the hub does not list. False for
    * any other. */
@@ -140,22 +138,6 @@ function without<V>(map: ReadonlyMap<string, V>, drop: (key: string) => boolean)
   let next: Map<string, V> | null = null;
   for (const key of map.keys()) if (drop(key)) (next ??= new Map(map)).delete(key);
   return next ?? map;
-}
-
-/** How good each link state is, for `bestHub`. */
-const RANK: Record<HubState, number> = { ready: 4, authenticating: 3, connecting: 2, offline: 1, unpaired: 0 };
-
-/** The best link of every Mac's: `ready` when any is, and `offline` with none. */
-export function bestHub(state: Pick<OctetState, "hubs">): HubState {
-  let best: HubState = "offline";
-  let rank = -1;
-  for (const hub of state.hubs.values()) {
-    if (RANK[hub] > rank) {
-      best = hub;
-      rank = RANK[hub];
-    }
-  }
-  return best;
 }
 
 export function createOctetStore(): OctetStore {
@@ -274,10 +256,6 @@ export function createOctetStore(): OctetStore {
 
     setTaskOpen(taskOpen) {
       if (get().taskOpen !== taskOpen) set({ taskOpen });
-    },
-
-    applyBatch(mac, frames) {
-      return get().applyBatches([{ mac, frames }])[0] ?? [];
     },
 
     applyBatches(batches) {

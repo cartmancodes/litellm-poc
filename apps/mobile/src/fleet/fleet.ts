@@ -19,7 +19,7 @@ import type { PushKinds } from "../protocol";
 import { hasEnded, octetStore, type OctetStore } from "../store";
 import { timeoutSchedule, type Schedule } from "../util/schedule";
 import { settleOnce } from "../util/settle";
-import { TOKEN_KEY, keepKey, keyPairOf, keyStore, secureStore, tokenKeyOf, type Keychain, type KeyStore } from "./keychain";
+import { TOKEN_KEY, keepKey, keyPairOf, keyStore, secureStore, tokenKeyOf, type Keychain } from "./keychain";
 import { MacLink, UNREACHABLE, macInfoOf, type LinkHost, type MacInfo, type PushResult } from "./macLink";
 
 export { NOT_A_LINK };
@@ -231,7 +231,7 @@ export class Fleet {
         dropped.push(pairing.id);
       } else {
         kept.push(pairing);
-        links.push(new MacLink(this.host, pairing, this.clientFor(pairing, key), keyStore(this.keychain, pairing.id)));
+        links.push(new MacLink(this.host, pairing, this.clientFor(pairing, key)));
       }
     });
     if (dropped.length > 0) {
@@ -278,7 +278,6 @@ export class Fleet {
       ...extra,
       url: pairing.relay,
       channel: pairing.channel,
-      hubKey,
       key,
       factory: this.factory({ hubKey, device: key }),
     });
@@ -372,7 +371,7 @@ export class Fleet {
       // The notifications step, unless they are on already (the new Mac is sent them at ready), or
       // the user cancelled while it saved: nothing shows for a pairing they left.
       const offer = !this.cancelled && projectId() !== null && !notifications;
-      this.adopt(pairing, this.clientFor(pairing, key, { cursors }), keys, offer);
+      this.adopt(pairing, this.clientFor(pairing, key, { cursors }), offer);
       return { ok: true, macName };
     } catch (error) {
       if (this.cancelled) return CANCELLED;
@@ -516,8 +515,8 @@ export class Fleet {
 
   /** Makes `client` Mac `pairing.id`'s link, feeding the store, and connects it if in the
    * foreground. `offer` holds Pair for the notifications step. */
-  private adopt(pairing: Pairing, client: HubClient, keys: KeyStore, offer: boolean): void {
-    const link = new MacLink(this.host, pairing, client, keys);
+  private adopt(pairing: Pairing, client: HubClient, offer: boolean): void {
+    const link = new MacLink(this.host, pairing, client);
     const order = (l: MacLink) => this.pairings.findIndex((p) => p.id === l.id);
     this.all = [...this.all, link].sort((a, b) => order(a) - order(b));
     link.attach();
@@ -539,14 +538,6 @@ export class Fleet {
       const saved = (await loadSettings()).pushKinds;
       return this.pushAll(got.token, anyKind(saved) ? saved : DEFAULT_PUSH_KINDS);
     });
-  }
-
-  /** Turns notifications off: each Mac is told first (a null token), then the setting is saved.
-   * With no Mac in reach it stays on, since they would go on pushing; one out of reach while
-   * another answered is named in `notices`, and told on its next ready. */
-  async turnOffNotifications(): Promise<PushResult> {
-    if (this.all.length === 0) return { ok: false, message: UNREACHABLE };
-    return this.inTurn(() => this.pushAll(null, null));
   }
 
   /**

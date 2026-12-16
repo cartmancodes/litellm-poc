@@ -151,7 +151,6 @@ function clientRig() {
   const client = new HubClient({
     url: "wss://relay.example/",
     channel: "ab".repeat(32),
-    hubKey: hub.publicKey,
     key: device,
     factory: secureSocketFactory({ hubKey: hub.publicKey, device }, (url) => {
       const raw = new FakeRaw(url);

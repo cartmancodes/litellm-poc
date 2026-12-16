@@ -31,13 +31,13 @@ import { radius, spacing, type, useTheme } from "../src/theme";
 import { Button, Card } from "../src/ui";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
-export const NO_USAGE = "No usage reported yet";
+const NO_USAGE = "No usage reported yet";
 /** The most characters of a workspace the route can carry. */
 const ROUTE_CHARS = 512;
 /** Said for WORKSPACE when the session is not in the list and the route did not say. */
-export const NOT_LISTED = "Not listed";
+const NOT_LISTED = "Not listed";
 /** Said for JOURNAL before the hub has listed one. */
-export const NO_JOURNAL = "None yet";
+const NO_JOURNAL = "None yet";
 
 /** Today's lines: the sessions that report usage, the most recently active first. A session with
  * no recorded activity goes last; ties keep the list's order. */

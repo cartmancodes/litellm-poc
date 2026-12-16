@@ -1,4 +1,4 @@
-import { linksOf } from "../macs";
+import { linksOf } from "../testing/fakes";
 import { sendTo } from "./send";
 
 describe("sendTo", () => {

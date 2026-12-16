@@ -25,13 +25,11 @@ interface Rig {
   clock: FakeClock;
   states: HubState[];
   batches: BatchItem[][];
-  cursors: [string, Cursor | null][];
 }
 
 function rig(opts: { key?: KeyPair | null; cursors?: Record<string, Cursor>; random?: () => number; background?: boolean } = {}): Rig {
   const sockets = new Sockets();
   const clock = new FakeClock();
-  const cursors: [string, Cursor | null][] = [];
   const client = new HubClient({
     ...identityOf("mac", opts.key === undefined ? KEY : opts.key),
     factory: sockets.factory,
@@ -39,14 +37,13 @@ function rig(opts: { key?: KeyPair | null; cursors?: Record<string, Cursor>; ran
     schedule: clock.schedule,
     random: opts.random ?? (() => 1),
     cursors: opts.cursors,
-    onCursor: (session, cursor) => cursors.push([session, cursor]),
     ...(opts.background === undefined ? {} : { background: opts.background }),
   });
   const states: HubState[] = [];
   const batches: BatchItem[][] = [];
   client.onState((s) => states.push(s));
   client.onBatch((frames) => batches.push(frames));
-  return { client, sockets, clock, states, batches, cursors };
+  return { client, sockets, clock, states, batches };
 }
 
 /** Starts the client and walks it through hello to ready. */
@@ -733,7 +730,7 @@ describe("reconnecting", () => {
     expect(eventSeqs(delivered(r))).toEqual([]);
     r.client.stop();
     expect(eventSeqs(delivered(r))).toEqual(["a:1"]);
-    expect(r.cursors.at(-1)).toEqual(["s1", { journal: "a", seq: 1 }]);
+    expect(r.client.cursorsNow()).toEqual({ s1: { journal: "a", seq: 1 } });
   });
 
   it("a stale socket's late close does not disturb the new connection", () => {
@@ -873,29 +870,17 @@ describe("reconnecting", () => {
       "b:1",
       "a:1",
     ]);
-    expect(r.cursors.at(-1)).toEqual(["s1", { journal: "a", seq: 1 }]);
+    expect(r.client.cursorsNow()).toEqual({ s1: { journal: "a", seq: 1 } });
 
     // The cursor was cleared, not carried over: a reset with no events leaves none.
     next.receive({ type: "subscribed", session: "s1", from: "start", journals: ["b"] });
     deliverBatch(r);
-    expect(r.cursors.at(-1)).toEqual(["s1", null]);
+    expect(r.client.cursorsNow()).toEqual({});
     next.drop();
     r.clock.advance(r.clock.delays[0] ?? 0); // the reconnect wait
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
     expect(r.sockets.last.commandsOf("subscribe")[0]?.after).toBeUndefined();
-  });
-
-  it("reports cursors to the store at most once per session per batch", () => {
-    const r = rig();
-    ready(r);
-    r.client.subscribe("s1");
-    r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
-    for (let seq = 1; seq <= 5; seq++) r.sockets.last.receive(event("s1", "a", seq));
-    deliverBatch(r);
-    expect(r.cursors).toEqual([["s1", { journal: "a", seq: 5 }]]);
-    deliverBatch(r);
-    expect(r.cursors).toHaveLength(1);
   });
 });
 
@@ -1166,27 +1151,6 @@ describe("unpairing", () => {
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
-  it("a throwing onCursor callback does not break stop or unpair", () => {
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const client = new HubClient({
-      ...identityOf("mac"),
-      factory: sockets.factory,
-      now: clock.now,
-      schedule: clock.schedule,
-      onCursor: () => {
-        throw new Error("disk full");
-      },
-    });
-    client.start();
-    sockets.last.open();
-    sockets.last.receive({ type: "welcome", device: "p" });
-    client.subscribe("s");
-    sockets.last.receive({ type: "subscribed", session: "s", from: "start", journals: ["a"] });
-    sockets.last.receive(event("s", "a", 1));
-    expect(() => client.stop()).not.toThrow();
-    expect(client.state).toBe("offline");
-  });
 });
 
 describe("subscribing again on a live connection", () => {
@@ -1406,7 +1370,6 @@ describe("hostile input", () => {
     ready(r);
     r.client.subscribe("s1");
     const socket = r.sockets.last;
-    expect(r.client.garbageFrames).toBe(0);
 
     const garbage: string[] = [
       "not json",
@@ -1439,14 +1402,16 @@ describe("hostile input", () => {
       JSON.stringify({ v: 1, ...event("s1", "a", 1, "é".repeat(131_072)) }), // under 256K characters, over 256 KB of UTF-8
     ];
     for (const text of garbage) expect(() => socket.receive(text)).not.toThrow();
-    expect(r.client.garbageFrames).toBe(garbage.length);
     expect(r.states.at(-1)).toBe("ready");
+    // None of it got through: nothing was handed on, and the stream has not moved.
+    deliverBatch(r);
+    expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
+    expect(r.client.cursorsNow()).toEqual({});
 
     // Still works, and nothing garbage got through.
     socket.receive(event("s1", "a", 1));
     deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions", "event"]);
-    expect(r.client.garbageFrames).toBe(garbage.length);
   });
 
   it("takes whole the largest sessions frame the hub sends: MAX_SESSION_ROWS rows of 3-byte text, within MAX_MESSAGE", () => {
@@ -1474,7 +1439,6 @@ describe("hostile input", () => {
     deliverBatch(r);
     const sessions = delivered(r).filter((f) => f.type === "sessions").at(-1);
     expect(sessions?.type === "sessions" ? sessions.sessions.length : -1).toBe(MAX_SESSION_ROWS);
-    expect(r.client.garbageFrames).toBe(0);
   });
 
   it("a frame of exactly 256 KB is accepted", () => {
@@ -1487,7 +1451,6 @@ describe("hostile input", () => {
     r.sockets.last.receive(text);
     deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:1"]);
-    expect(r.client.garbageFrames).toBe(0);
   });
 
   it("hostile keys and values do not reach the client's own state", () => {

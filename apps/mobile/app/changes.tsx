@@ -5,8 +5,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  ASK_AGAIN,
   BINARY_NOTE,
   CLIPPED_NOTE,
+  LOADING_DIFF,
   NO_TESTS,
   branchLines,
   changeSummary,
@@ -38,19 +40,16 @@ import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
  * (`not_a_repository`, crates/octet-hub/src/git.rs): the screen's empty state, not a failure. */
-export const NOT_A_REPOSITORY = "This folder isn't a git repository";
+const NOT_A_REPOSITORY = "This folder isn't a git repository";
 const NOT_A_REPOSITORY_CODE = "unavailable";
-/** Under a file opened while the listing failed: no diff can be asked for until one is in. */
-export const ASK_AGAIN = "Ask for the changes again";
-export const LOADING = "Loading changes…";
-export const LOADING_DIFF = "Loading the diff…";
-export const NO_CHANGES = "Nothing changed since the last commit";
+const LOADING = "Loading changes…";
+const NO_CHANGES = "Nothing changed since the last commit";
 const BAD_ANSWER: Failure = { text: WRONG, retry: true };
 /** Diffs out at once, at most: the hub runs two git calls at a time and refuses a third as busy. */
-export const DIFFS_AT_ONCE = 2;
+const DIFFS_AT_ONCE = 2;
 /** A diff the Mac was too busy for is asked for again at most this many times, after this pause. */
-export const BUSY_RETRIES = 3;
-export const BUSY_RETRY_MS = 500;
+const BUSY_RETRIES = 3;
+const BUSY_RETRY_MS = 500;
 
 /** What a diff was of: the listed file's lines and status when it was asked for. */
 type Stamp = Pick<FileChange, "add" | "del" | "status">;
