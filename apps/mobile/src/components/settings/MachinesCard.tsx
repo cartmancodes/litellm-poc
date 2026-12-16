@@ -28,12 +28,12 @@ interface MachinesCardProps {
 export const MachinesCard = memo(function MachinesCard({ macs, phone }: MachinesCardProps) {
   const theme = useTheme();
   const router = useRouter();
-  const hub = useFleet();
+  const fleet = useFleet();
 
-  const rename = useCallback((mac: string, name: string) => hub.rename(mac, name), [hub]);
+  const rename = useCallback((mac: string, name: string) => fleet.rename(mac, name), [fleet]);
   // Only that Mac goes: its sessions, views, drafts and toasts leave the phone, and the screens
   // showing them go back to the Inbox. The last one going shows Pair.
-  const unpair = useCallback((mac: MacInfo) => confirmUnpair(mac.macName, () => void hub.unpair(mac.id)), [hub]);
+  const unpair = useCallback((mac: MacInfo) => confirmUnpair(mac.macName, () => void fleet.unpair(mac.id)), [fleet]);
   const full = macs.length >= MAX_MACS;
   const addMac = useCallback(() => {
     if (!full) router.push({ pathname: "/pair", params: { add: "1" } });

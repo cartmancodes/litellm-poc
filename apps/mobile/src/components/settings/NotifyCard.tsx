@@ -22,7 +22,7 @@ interface NotifyCardProps {
  * its ack; meanwhile every switch waits and the line under them says what is being done, and a
  * refusal leaves its words there. */
 export const NotifyCard = memo(function NotifyCard({ notifications, kinds, notice }: NotifyCardProps) {
-  const hub = useFleet();
+  const fleet = useFleet();
   const alive = useAlive();
   const [pushError, setPushError] = useState<string | null>(null);
   /** The switch is being worked on: "on" or "off"; null when idle. */
@@ -34,14 +34,14 @@ export const NotifyCard = memo(function NotifyCard({ notifications, kinds, notic
       try {
         setPushError(null);
         setWorking(on ? "on" : "off");
-        const result = await hub.setPushKind(kind, on);
+        const result = await fleet.setPushKind(kind, on);
         if (!alive()) return;
         if (!result.ok) setPushError(result.message);
       } finally {
         if (alive()) setWorking(null);
       }
     },
-    [alive, hub],
+    [alive, fleet],
   );
   const pushKind = useOneAtATime(changeKind);
 

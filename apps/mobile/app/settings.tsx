@@ -29,7 +29,7 @@ const FOOTER = "reaches your Macs through a relay, end-to-end encrypted.";
 export default function Settings() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const hub = useFleet();
+  const fleet = useFleet();
   const alive = useAlive();
   // What is saved: null until read, then redrawn by every write (this screen's and any other's). A
   // read that failed holds nothing, so until one succeeds the screen draws the defaults `loadSettings`
@@ -57,7 +57,7 @@ export default function Settings() {
       <ScreenHeader title="Settings" left="menu" onLeft={openMenu} />
       <DevBuildBanner inset />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
-        <MachinesCard macs={macs} phone={saved.deviceName ?? hub.initialName()} />
+        <MachinesCard macs={macs} phone={saved.deviceName ?? fleet.initialName()} />
         <NotifyCard notifications={saved.notifications} kinds={saved.pushKinds} notice={pushNotice} />
         {live !== null ? <LiveActivityCard live={live} on={saved.liveActivity} /> : null}
         <FaceIdCard on={saved.faceId} />

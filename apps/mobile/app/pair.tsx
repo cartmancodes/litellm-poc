@@ -34,7 +34,7 @@ const CORNER_LINE = 3;
 export default function Pair() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const hub = useFleet();
+  const fleet = useFleet();
   const notice = useNotice();
   const offer = useOffer();
   const macs = useMacs();
@@ -43,7 +43,7 @@ export default function Pair() {
   const adding = add === "1" && status === "paired";
   const [permission, requestPermission] = useCameraPermissions();
   const { link, name, parsed, problem, error, busy, code, entering, setLink, setName, onScan, enter, pair, cancel } = usePairing(
-    hub,
+    fleet,
     typeof opened === "string" ? opened : undefined,
   );
 
@@ -133,7 +133,7 @@ export default function Pair() {
               <Text style={[type.body, { color: theme.muted }]}>No Mac yet</Text>
             </View>
           ) : (
-            macs.map((m) => <PairedRow key={m.id} mac={m} hub={hub} unpairable={status === "unpaired"} />)
+            macs.map((m) => <PairedRow key={m.id} mac={m} fleet={fleet} unpairable={status === "unpaired"} />)
           )}
 
           {notice !== null && (
@@ -213,15 +213,15 @@ export default function Pair() {
 
 interface PairedRowProps {
   mac: MacInfo;
-  hub: Fleet;
+  fleet: Fleet;
   /** No Mac is linked: the row offers Unpair. */
   unpairable: boolean;
 }
 
 /** One paired Mac under PAIRED: its name, and, while no Mac is linked, Unpair (asked first). */
-const PairedRow = memo(function PairedRow({ mac, hub, unpairable }: PairedRowProps) {
+const PairedRow = memo(function PairedRow({ mac, fleet, unpairable }: PairedRowProps) {
   const theme = useTheme();
-  const unpair = useCallback(() => confirmUnpair(mac.macName, () => void hub.unpair(mac.id)), [hub, mac.id, mac.macName]);
+  const unpair = useCallback(() => confirmUnpair(mac.macName, () => void fleet.unpair(mac.id)), [fleet, mac.id, mac.macName]);
   const online = useLinkState(mac.id) === "ready";
   return (
     <View style={[styles.mac, styles.macRow]}>

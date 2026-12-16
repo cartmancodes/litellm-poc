@@ -9,7 +9,7 @@ import { useLinks } from "./fleet";
 import { splitKey, type Links } from "./macs";
 import { UNREACHABLE, WRONG } from "./words";
 
-export const CHOOSE_MAC = "Choose a Mac";
+const CHOOSE_MAC = "Choose a Mac";
 
 export type { Send };
 

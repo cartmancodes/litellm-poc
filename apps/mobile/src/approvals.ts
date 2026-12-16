@@ -33,7 +33,7 @@ export const approvalKey = (session: string, approval: ApprovalInfo): string =>
  * counts from when it can be seen and answered: its arrival, the link coming back, or a sheet over
  * it closing. Unreachable, it is dead.
  */
-export function useArm(key: string, reachable: boolean): boolean {
+function useArm(key: string, reachable: boolean): boolean {
   const [armedFor, setArmedFor] = useState<string | null>(null);
   if (!reachable && armedFor !== null) setArmedFor(null);
   useEffect(() => {
@@ -228,7 +228,7 @@ export function useApprovalAnswer(
 }
 
 /** How Allow all ended: the batch was answered, or Face ID did not pass. */
-export type AllowAllResult = "ok" | Exclude<BiometricResult, "ok">;
+type AllowAllResult = "ok" | Exclude<BiometricResult, "ok">;
 
 /**
  * Allow all: one Face ID pass (when the setting is on) for the whole batch, then `answerOnce` for

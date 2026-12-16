@@ -14,22 +14,22 @@ import { Button } from "../ui";
 export function NotificationsStep() {
   const theme = useTheme();
   const router = useRouter();
-  const hub = useFleet();
+  const fleet = useFleet();
   const alive = useAlive();
   const [error, setError] = useState<string | null>(null);
 
   const leave = useCallback(() => {
-    hub.finishOffer();
+    fleet.finishOffer();
     router.replace("/");
-  }, [hub, router]);
+  }, [fleet, router]);
 
   const turnOn = useCallback(async () => {
     setError(null);
-    const result = await hub.turnOnNotifications();
+    const result = await fleet.turnOnNotifications();
     if (!alive()) return;
     if (result.ok) leave();
     else setError(result.message);
-  }, [alive, hub, leave]);
+  }, [alive, fleet, leave]);
   const { busy, go: onTurnOn } = useSingleFlight(turnOn);
 
   return (

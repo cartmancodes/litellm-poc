@@ -35,14 +35,14 @@ const OWN_EDGE = { gestureEnabled: false, fullScreenGestureEnabled: false } as c
  */
 export default function RootLayout() {
   const theme = useTheme();
-  const hub = useFleet();
+  const fleet = useFleet();
   // Two primitives, not the snapshot: a link's state changing does not render the shell.
   const status = useFleetStatus();
   const offer = useOffer();
   const pathname = usePathname();
   // The Live Activity, driven from the same store and Macs as the screens (src/activity.ts).
   const liveApi = useContext(LiveApiContext);
-  const live = useMemo(() => new LiveActivity({ api: liveApi, fleet: hub, store: hub.store }), [liveApi, hub]);
+  const live = useMemo(() => new LiveActivity({ api: liveApi, fleet, store: fleet.store }), [liveApi, fleet]);
   useEffect(() => {
     live.start();
     return () => live.stop();
@@ -64,28 +64,28 @@ export default function RootLayout() {
     // state yet counts as foreground. Back in the app, the notifications in the tray are old
     // news: the screens show the live state.
     const foreground = AppState.currentState !== "background";
-    hub.setForeground(foreground);
+    fleet.setForeground(foreground);
     live.setForeground(foreground);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        hub.setForeground(true);
+        fleet.setForeground(true);
         live.setForeground(true);
         void clearDelivered();
       } else if (state === "background") {
-        hub.setForeground(false);
+        fleet.setForeground(false);
         live.setForeground(false);
       }
     });
-    void hub.init();
+    void fleet.init();
     void loadTextSize();
     // Nothing shows while the app is open; Android gets its channels.
     void configureNotifications();
     return () => subscription.remove();
-  }, [hub, live]);
+  }, [fleet, live]);
 
   // Notification taps and the Island's Allow, held while the pairings load or the notifications
   // step is up (src/incoming.ts).
-  useIncoming(hub, { status, offer });
+  useIncoming(fleet, { status, offer });
 
   // The splash lifts once the saved pairing is known.
   useEffect(() => {

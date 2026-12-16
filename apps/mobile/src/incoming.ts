@@ -11,7 +11,7 @@ import { watchTaps } from "./notifications";
 
 /** What comes in from outside the app: a tap on a notification, or an approve link
  * (`octet://approve/...`) the system opened. */
-export type Incoming = { kind: "tap"; tap: Tap } | { kind: "approve"; url: string };
+type Incoming = { kind: "tap"; tap: Tap } | { kind: "approve"; url: string };
 
 /** What waits for the gate: the newest of each kind. */
 type Waiting = Partial<Record<Incoming["kind"], Incoming>>;
