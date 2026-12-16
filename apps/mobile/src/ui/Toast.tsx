@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAnnounce } from "../hooks/useAnnounce";
 import { hideToast, holdToasts, useToast } from "../toast";
 import { radius, spacing, type, useTheme } from "../theme";
 
@@ -43,9 +44,7 @@ export const ToastHost = memo(function ToastHost() {
   }, []);
   const seq = toast?.seq;
   const words = toast?.text;
-  useEffect(() => {
-    if (seq !== undefined && words !== undefined && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(words);
-  }, [seq, words]);
+  useAnnounce(words ?? null, seq);
   const palette = useMemo(
     () => ({
       box: { backgroundColor: theme.panel, borderColor: theme.edge },

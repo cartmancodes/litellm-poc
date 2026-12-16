@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { memo, useCallback } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { HubState } from "../client/HubClient";
+import { useAnnounce } from "../hooks/useAnnounce";
 import { useFleetStatus, useHubController, useNotice } from "../hub";
 import { radius, spacing, type, useTheme } from "../theme";
 import { Strip } from "../ui";
@@ -21,14 +22,6 @@ export function bannerText(state: HubState, several: boolean = false): string | 
   }
 }
 
-/** Speaks `text` when it changes: by the live region on Android, by an announcement on iOS (which
- * has no live regions; announcing on Android too would speak twice). */
-function useAnnounce(text: string | null, announce: boolean): void {
-  useEffect(() => {
-    if (text !== null && announce && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
-  }, [text, announce]);
-}
-
 interface HubBannerProps {
   state: HubState;
   /** False on a screen not in front, so a banner under it does not speak twice. */
@@ -44,7 +37,7 @@ interface HubBannerProps {
  * while some Mac is paired, until dismissed. */
 export const HubBanner = memo(function HubBanner({ state, announce = true, several = false, notices = false }: HubBannerProps) {
   const text = bannerText(state, several);
-  useAnnounce(text, announce);
+  useAnnounce(announce ? text : null);
   return (
     <>
       {text !== null ? (
@@ -65,7 +58,7 @@ const FleetNotice = memo(function FleetNotice({ announce }: { announce: boolean 
   const status = useFleetStatus();
   const notice = useNotice();
   const text = status === "paired" ? notice : null;
-  useAnnounce(text, announce);
+  useAnnounce(announce ? text : null);
   const dismiss = useCallback(() => fleet.dismissNotice(), [fleet]);
   if (text === null) return null;
   return (
