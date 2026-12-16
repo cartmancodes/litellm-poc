@@ -366,7 +366,7 @@ describe("state and catalog", () => {
   });
 
   it("clean control characters from state strings", () => {
-    const v = view([{ op: "state", state: state({ now: "Running \u001b[31mls\u0007", queue: ["a‮b"] }) }]);
+    const v = view([{ op: "state", state: state({ now: "Running \u001b[31mls\u0007", queue: ["a\u202eb"] }) }]);
     expect(v.state?.now).toBe("Running ls");
     expect(v.state?.queue).toEqual(["ab"]);
   });

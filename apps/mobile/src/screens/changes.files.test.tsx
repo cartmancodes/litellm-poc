@@ -176,7 +176,7 @@ describe("the files", () => {
 
   it("draws a hostile path as plain text", async () => {
     const rig = await open();
-    const hostile = "docs/\u001b]8;;https://evil.test\u0007<img src=x onerror=alert(1)>[click](javascript:alert(1))\u001b]8;;\u0007‮.md";
+    const hostile = "docs/\u001b]8;;https://evil.test\u0007<img src=x onerror=alert(1)>[click](javascript:alert(1))\u001b]8;;\u0007\u202e.md";
     await answer(rig, [file(hostile)]);
     const name = "<img src=x onerror=alert(1)>[click](javascript:alert(1)).md";
     const text = screen.getByText(name);

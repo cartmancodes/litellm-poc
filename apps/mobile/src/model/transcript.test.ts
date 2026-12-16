@@ -326,7 +326,7 @@ describe("what the transcript does not show", () => {
 
 describe("sanitising", () => {
   it("drops escapes, control characters and bidi marks, and widens tabs", () => {
-    const t = run([text("\u001b[31mred\u001b[0m a\tb ‮evil\u0007 \r\n")]);
+    const t = run([text("\u001b[31mred\u001b[0m a\tb \u202eevil\u0007 \r\n")]);
     expect(last(t)).toMatchObject({ text: "red a    b evil \n" });
     expect(t.bytes).toBe(measured(t));
   });

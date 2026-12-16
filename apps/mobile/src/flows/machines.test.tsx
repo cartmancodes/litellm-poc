@@ -73,7 +73,7 @@ describe("Settings › Machines", () => {
     const field = screen.getByLabelText("New name for mini");
     expect(field.props.value).toBe("mini");
     expect(field.props.maxLength).toBe(40);
-    await fireEvent.changeText(field, "  Mac   mini‮  ");
+    await fireEvent.changeText(field, "  Mac   mini\u202e  ");
     await fireEvent.press(row(MINI.id).getByRole("button", { name: "Save the name" }));
     await flush();
     expect(row(MINI.id).getByText("● Mac mini")).toBeTruthy();

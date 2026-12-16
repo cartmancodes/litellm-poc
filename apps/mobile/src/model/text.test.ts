@@ -20,7 +20,7 @@ describe("cleaning hub text", () => {
   });
 
   it("still drops the overrides and isolates", () => {
-    expect(sanitize("a‮b⁦c⁩", TEXT).out).toBe("abc");
+    expect(sanitize("a\u202eb\u2066c\u2069", TEXT).out).toBe("abc");
   });
 
   it("turns line and paragraph separators and lone carriage returns into newlines, and CRLF into one", () => {
