@@ -38,11 +38,12 @@ build. Never pair a development build with the Mac you use every day: see
 | `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |
 | `npm run contract` | Runs the real `HubClient` against the real `octet hub` (see below) |
-| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK, warnings as errors (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode |
+| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK, warnings as errors (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode, unless `SWIFT_CHECK_REQUIRED` is set: then it fails |
 
 `make mobile-check` from the repository root installs the modules (`npm ci`), then runs typecheck,
-lint, tests, the timed budgets and `swift:check`, as CI does (CI's runner has no Xcode, so there
-`swift:check` skips).
+lint, tests, the timed budgets and `swift:check`, as CI's `mobile` job does. That job runs on Linux,
+which has no Xcode, so there `swift:check` skips. CI's `swift` job type-checks the Swift on macOS,
+and fails if it finds no Xcode.
 
 Tests follow one rule: a unit's test sits beside it with its name and case, plus an optional
 concern (`Unit.concern.test.tsx`); a route's tests are `src/screens/<route>.<concern>.test.tsx`,
@@ -378,7 +379,8 @@ shows no switch for it.
     bytes. It needs Xcode (it uses
     `/Applications/Xcode.app` when the selected developer directory has no iOS SDK); without one
     it prints `swift:check skipped: no Xcode` and passes, so on Linux, CI's `mobile` job included,
-    it checks nothing.
+    it checks nothing. CI's `swift` job runs it on macOS with `SWIFT_CHECK_REQUIRED` set, so there
+    it fails if it finds no Xcode.
 
   `swift:check` does not cover the module's Swift (`modules/octet-live/ios`): it imports
   `ExpoModulesCore`, so only an app build compiles it. Run `npx expo prebuild --platform ios` in a

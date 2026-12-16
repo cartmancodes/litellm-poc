@@ -10,7 +10,8 @@
 #
 # It uses the developer directory selected (xcode-select, or DEVELOPER_DIR when set). When that has no
 # iOS simulator SDK (the Command Line Tools alone have none) and /Applications/Xcode.app exists, it
-# uses that Xcode, for its own commands only. With no SDK either way it skips, and passes.
+# uses that Xcode, for its own commands only. With no SDK either way it skips, and passes; but with
+# SWIFT_CHECK_REQUIRED set (to anything but empty), as CI's `swift` job sets it, it fails instead.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -23,6 +24,10 @@ if ! has_sdk && [ -d /Applications/Xcode.app/Contents/Developer ]; then
   export DEVELOPER_DIR
 fi
 if ! has_sdk; then
+  if [ -n "${SWIFT_CHECK_REQUIRED:-}" ]; then
+    echo "swift:check failed: no Xcode, and SWIFT_CHECK_REQUIRED is set" >&2
+    exit 1
+  fi
   echo "swift:check skipped: no Xcode"
   exit 0
 fi
