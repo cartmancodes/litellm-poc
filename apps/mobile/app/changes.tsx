@@ -1,5 +1,5 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +31,7 @@ import { useInboxWhenUnpaired } from "../src/components/unpair";
 import { useClient, useLinks } from "../src/hub";
 import { macOfKey } from "../src/macs";
 import { FIELD_CHARS, field } from "../src/model/text";
+import { useGoBack } from "../src/navigation";
 import type { DiffFrame, FileChange } from "../src/protocol";
 import { sessionName } from "../src/sessions";
 import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, watch } from "../src/store";
@@ -156,7 +157,6 @@ const useStyles = themed(makeStyles);
  * desk" shows the command to run at the Mac and sends nothing.
  */
 export default function Changes() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id?: string | string[]; file?: string | string[] }>();
   const id = typeof params.id === "string" ? params.id : "";
@@ -416,10 +416,7 @@ export default function Changes() {
     if (alive()) load(false);
   }, [alive, load]);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const back = useGoBack();
 
   const files = listing.frame?.files ?? NO_FILES;
   const more = listing.frame?.more ?? 0;

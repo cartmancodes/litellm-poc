@@ -12,6 +12,7 @@ import { useAlive } from "../src/components/send";
 import { confirmUnpair } from "../src/components/unpair";
 import { NOT_A_LINK, useFleetStatus, useHubController, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/hub";
 import { Mascot } from "../src/mascot/Mascot";
+import { useGoBack } from "../src/navigation";
 import { useHub } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
@@ -156,11 +157,11 @@ export default function Pair() {
 
   const onEnter = useCallback(() => setEntering(true), []);
 
+  const goBack = useGoBack();
   const onBack = useCallback(() => {
     stopPairing();
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router, stopPairing]);
+    goBack();
+  }, [goBack, stopPairing]);
 
   if (offer) return <NotificationsStep />;
 

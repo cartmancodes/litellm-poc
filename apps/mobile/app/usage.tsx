@@ -10,6 +10,7 @@ import { useInboxWhenUnpaired } from "../src/components/unpair";
 import { useClient, useLinks } from "../src/hub";
 import { macOfKey, rawOf } from "../src/macs";
 import { field } from "../src/model/text";
+import { useGoBack } from "../src/navigation";
 import { engineModel, shortId } from "../src/session";
 import { sessionName } from "../src/sessions";
 import type { SessionInfo } from "../src/protocol";
@@ -145,10 +146,7 @@ export default function Usage() {
   const { run, busy } = desk;
   const [asking, setAsking] = useState(false);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const back = useGoBack();
   const openChanges = useCallback(() => {
     if (toChanges.current) return;
     toChanges.current = true;

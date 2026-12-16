@@ -17,6 +17,7 @@ import { clearEdgeBottom, setEdgeBottom, useDrawerOpen } from "../../src/drawer"
 import { useClient, useLinks, useMac } from "../../src/hub";
 import { macOfKey } from "../../src/macs";
 import type { Entry } from "../../src/model/transcript";
+import { useGoBack } from "../../src/navigation";
 import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/session";
 import { poseOf } from "../../src/sessions";
 import {
@@ -145,10 +146,7 @@ export default function Session() {
   const list = useRef<FlashListRef<Entry>>(null);
   const follow = useFollow(list, entries[entries.length - 1]);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const back = useGoBack();
 
   // ⋯: this session's Usage, once (a second tap while it opens would stack a second copy).
   const usage = useCallback(() => {

@@ -12,6 +12,7 @@ import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/hub";
 import { macStatus } from "../src/macs";
 import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
+import { useGoBack } from "../src/navigation";
 import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
 import { modelsFor } from "../src/recent";
@@ -218,10 +219,7 @@ export default function NewSession() {
     void arm();
   }, [locked, checking, fail, disarm, arm]);
 
-  const cancel = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const cancel = useGoBack();
   // Resume takes New's place, so back from the resumed session (which takes Recent's) is the Inbox.
   const resume = useCallback(() => router.replace("/recent"), [router]);
 
