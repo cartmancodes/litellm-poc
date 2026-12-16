@@ -4,15 +4,14 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-nati
 import { onMenuRequest } from "../convoMenu";
 import { openDrawer } from "../drawer";
 import type { Phase } from "../protocol";
-import { rawOf } from "../macs";
-import { engineModel, headEngine, headLine, headMode } from "../session";
+import { headEngine, headLine } from "../session";
 import { clipLabel, sessionName } from "../sessions";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
 import { spacing, themed, type, type Theme } from "../theme";
-import { Button, Label, Sheet } from "../ui";
+import { Button } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
-import { useAction } from "../hooks/useAction";
+import { SessionInfoSheet } from "./SessionInfoSheet";
 import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
 
@@ -30,14 +29,6 @@ function makeStyles(theme: Theme) {
     glyph: { width: 44, minWidth: 44, height: HEADER_HEIGHT, minHeight: HEADER_HEIGHT, alignItems: "center", justifyContent: "center" },
     aa: { ...type.body, color: theme.accent },
     more: { ...type.body, color: theme.fg },
-    head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    heading: { ...type.body, fontWeight: "700", color: theme.fg },
-    field: { gap: 2 },
-    value: { ...type.body, color: theme.fg },
-    end: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: theme.edge, paddingTop: spacing.md },
-    endRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
-    question: { ...type.body, color: theme.fg },
-    failure: { ...type.body, color: theme.fg },
   });
 }
 const useStyles = themed(makeStyles);
@@ -137,37 +128,7 @@ export const ConvoHeader = memo(function ConvoHeader({
     setInfo(true);
   }, []);
 
-  // End, in Session info, for an idle session; asked first. A new phase is a new situation: a
-  // half-made End means nothing now, and an End the Mac took waits for the session to leave.
-  const control = useAction(send);
-  const { run } = control;
-  const [ending, setEnding] = useState(false);
-  const [ended, setEnded] = useState(false);
-  const [seen, setSeen] = useState(phase);
-  if (seen !== phase) {
-    setSeen(phase);
-    setEnding(false);
-    setEnded(false);
-  }
-  const hideInfo = useCallback(() => {
-    setInfo(false);
-    setEnding(false);
-  }, []);
-  const askEnd = useCallback(() => {
-    if (!offline) setEnding(true);
-  }, [offline]);
-  const keep = useCallback(() => setEnding(false), []);
-  const toChanges = useCallback(() => {
-    hideInfo();
-    onChanges();
-  }, [hideInfo, onChanges]);
-  const end = useCallback(() => {
-    if (offline) return;
-    setEnding(false);
-    run({ type: "end", session }, () => setEnded(true));
-  }, [offline, run, session]);
-  const canEnd = live && phase === "idle";
-  const endOff = control.busy || ended || offline;
+  const hideInfo = useCallback(() => setInfo(false), []);
 
   return (
     <View style={{ paddingTop: top }}>
@@ -213,48 +174,19 @@ export const ConvoHeader = memo(function ConvoHeader({
           onInfo={menuToInfo}
         />
       ) : null}
-      {info ? (
-        <Sheet testID="info" bodyTestID="info-body" onClose={hideInfo}>
-          <View style={s.head}>
-            <Text accessibilityRole="header" style={s.heading}>
-              Session info
-            </Text>
-            <Button label="Close" onPress={hideInfo} />
-          </View>
-          <Field label="Engine / model" value={engineModel(catalog, head)} />
-          <Field label="Mode" value={headMode(catalog, head)} />
-          <Field label="Workspace" value={workspace ?? ""} />
-          <Field label="Session" value={rawOf(session) ?? session} />
-          <View style={s.endRow}>
-            <Button label="Changes ›" accessibilityLabel="Changes" onPress={toChanges} />
-          </View>
-          {canEnd ? (
-            <View style={s.end}>
-              {ending ? (
-                <View style={s.endRow}>
-                  <Text style={s.question}>End this session?</Text>
-                  <Button label="Yes, end it" variant="accent" onPress={end} disabled={offline} />
-                  <Button label="Keep it" onPress={keep} />
-                </View>
-              ) : (
-                <View style={s.endRow}>
-                  <Button
-                    label={ended ? "Ending…" : "End session"}
-                    onPress={askEnd}
-                    disabled={endOff}
-                    busy={control.busy || ended}
-                  />
-                </View>
-              )}
-              {control.failed ? (
-                <View accessibilityLiveRegion="polite">
-                  <Text style={s.failure}>{control.failed.text}</Text>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-        </Sheet>
-      ) : null}
+      <SessionInfoSheet
+        open={info}
+        session={session}
+        send={send}
+        catalog={catalog}
+        head={head}
+        workspace={workspace}
+        live={live}
+        phase={phase}
+        offline={offline}
+        onClose={hideInfo}
+        onChanges={onChanges}
+      />
     </View>
   );
 });
@@ -263,16 +195,4 @@ export const ConvoHeader = memo(function ConvoHeader({
 function cycleSize() {
   const size = cycleTextSize();
   AccessibilityInfo.announceForAccessibility?.(`Text size ${size}`);
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  const s = useStyles();
-  return (
-    <View style={s.field}>
-      <Label>{label}</Label>
-      <Text selectable style={s.value}>
-        {value}
-      </Text>
-    </View>
-  );
 }

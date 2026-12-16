@@ -370,6 +370,33 @@ describe("the conversation header", () => {
       expect(button("End session")).toBeTruthy();
     });
 
+    it("keeps a sent End and its failure while the sheet is closed, until the phase moves on", async () => {
+      await hear(CATALOG);
+      const r = rig();
+      const view = await render(header(r, { phase: "idle" }));
+      await openInfo();
+      await press("End session");
+      await press("Yes, end it");
+      await press("Close");
+      await openInfo();
+      expect(screen.getByRole("button", { name: "End session" }).props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+      r.waiting[0]?.reject(new Refusal("turn_open", "A turn is still open"));
+      await flush(0);
+      await press("Close");
+      await openInfo();
+      expect(screen.getByText("A turn is still open")).toBeTruthy();
+      await press("End session");
+      await press("Yes, end it");
+      r.waiting[1]?.resolve();
+      await flush(0);
+      await press("Close");
+      await openInfo();
+      expect(disabledNow("Ending…")).toBe(true);
+      await view.rerender(header(r, { phase: "running" }));
+      await view.rerender(header(r, { phase: "idle" }));
+      expect(button("End session")).toBeTruthy();
+    });
+
     it("offline, End sends nothing, then comes back with the link", async () => {
       await hear(CATALOG);
       const r = rig();
