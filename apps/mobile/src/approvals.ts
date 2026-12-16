@@ -1,14 +1,18 @@
 // Answering an approval from the phone, wherever it shows (a session's Permission card and its
 // y n esc keys, an Inbox card, Allow all): the guards every Allow goes through. Allow is once only.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { confirmBiometric, type BiometricResult } from "./auth";
 import { useAlive } from "./hooks/useAlive";
 import { useLatest } from "./hooks/useLatest";
+import { useSingleFlight } from "./hooks/useSingleFlight";
+import type { InboxItem } from "./inbox";
+import { macOfKey } from "./macs";
 import { failure, type Send } from "./send";
 import { successTap } from "./haptics";
 import { loadSettings } from "./persist";
 import type { ApprovalInfo } from "./protocol";
+import { octetStore } from "./store";
 
 /** Allow and Deny stay dead this long after a request comes into view: a tap meant for the one
  * before (or a thumb already on its way) must not answer the next. */
@@ -16,6 +20,8 @@ export const ARM_MS = 400;
 export const NO_FACE_ID = "Face ID isn't set up on this phone. Turn it off in Settings to allow from here.";
 /** The system prompt's sentence is short; the action can be long. */
 const REASON_CHARS = 80;
+/** Allow all shows from this many approvals it can answer. */
+const ALL_FROM = 2;
 
 /** One request as the user saw it: its session, its id and what it asks. A request whose
  * summary changed (its journal record filled it in) is a new look, armed again. */
@@ -241,4 +247,133 @@ export async function allowAll<T>(items: readonly T[], answerOnce: (item: T) => 
   for (const item of items) answers.push(answerOnce(item).catch(() => undefined));
   await Promise.all(answers);
   return "ok";
+}
+
+export interface AllowAllOptions {
+  /** The Needs you cards. */
+  needs: readonly InboxItem[];
+  /** The Macs whose link is ready. */
+  ready: ReadonlySet<string>;
+  /** Every paired Mac (its name by id). */
+  macs: ReadonlyMap<string, string>;
+  /** The Needs you tab is up. */
+  showing: boolean;
+  /** The drawer or another screen is over the cards. */
+  covered: boolean;
+  /** Must be stable. */
+  send: Send;
+  /** Shared with the cards, which answer through it too. */
+  ledger: AnswerLedger;
+}
+
+export interface AllowAll {
+  /** The approvals it would answer. */
+  count: number;
+  /** It shows: on Needs you, with `ALL_FROM` or more to answer. */
+  show: boolean;
+  /** `ARM_MS` have passed since this batch came into view, with some Mac reachable and nothing
+   * over the cards. */
+  armed: boolean;
+  /** Face ID is up, or the answers are out. */
+  busy: boolean;
+  /** Why the last press did not answer them all, in words, while the batch is the same; else null. */
+  failure: string | null;
+  /** Answers the batch, when armed. The same function until the batch or what it reads changes. */
+  press: () => void;
+}
+
+/** The approval `session` shows now, as the store has it this instant, or null. */
+const frontNow = (session: string): ApprovalInfo | null =>
+  octetStore.getState().sessions.find((s) => s.id === session)?.approval ?? null;
+
+/**
+ * The Inbox's Allow all: every whole request on its Needs you cards (a shortened one is reviewed in
+ * its session) not already answered from this screen, answered at one press behind one Face ID
+ * (see `allowAll`). With several Macs, only those of a Mac that can be reached (with one, Allow all
+ * stays, unarmed, while it can't). It shows, and arms, only on Needs you: coming back to it, the
+ * batch changing or the cards uncovered arms it again `ARM_MS` on. After Face ID each request is
+ * answered only if it is still drawn as it was at the press, still its session's front one, not
+ * answered from its card, and its Mac's link never dropped meanwhile. The ledger forgets an answer
+ * once its request is no longer listed.
+ */
+export function useAllowAll({ needs, ready, macs, showing, covered, send, ledger }: AllowAllOptions): AllowAll {
+  const alive = useAlive();
+  const several = macs.size > 1;
+  // Some Mac can be reached (with one Mac: that one).
+  const reachable = ready.size > 0;
+  // What the ledger has given is read as a store, so the count drops the moment a card's answer is
+  // taken.
+  const given = useSyncExternalStore(ledger.subscribe, ledger.snapshot, ledger.snapshot);
+  // Every front approval listed: the ledger forgets an answer once its request is gone.
+  const listedKeys = useMemo(() => needs.flatMap((i) => (i.approval ? [approvalKey(i.id, i.approval)] : [])), [needs]);
+  useEffect(() => ledger.keep(listedKeys), [ledger, listedKeys]);
+  const answerable = useMemo(
+    () =>
+      needs.flatMap((i) =>
+        i.approval && !i.shortened && (!several || ready.has(i.mac ?? "")) && !given.has(approvalKey(i.id, i.approval))
+          ? [{ session: i.id, approval: i.approval }]
+          : [],
+      ),
+    [needs, given, ready, several],
+  );
+  const keys = useMemo(() => answerable.map((a) => approvalKey(a.session, a.approval)), [answerable]);
+  const batchKey = keys.join("\n");
+
+  const show = showing && answerable.length >= ALL_FROM;
+  const armed = useArm(batchKey, reachable && show && !covered);
+
+  // What is drawn, which Macs can be reached, and whether every link is down or something is over
+  // the cards, for a press awaiting Face ID: layout effects, so a change is seen in the commit that
+  // makes it. A Mac's count in `drops` moves on with each render while it can't be reached: a link
+  // that dropped and came back during Face ID answers nothing.
+  const shownKeys = useMemo<ReadonlySet<string>>(() => new Set(show ? keys : []), [show, keys]);
+  const shown = useLatest(shownKeys);
+  const down = useLatest(!reachable || covered);
+  const readyNow = useLatest(ready);
+  const drops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    for (const id of macs.keys()) if (!ready.has(id)) drops.current.set(id, (drops.current.get(id) ?? 0) + 1);
+  });
+
+  // Belongs to the requests it was for: it goes when they change.
+  const [batchError, setBatchError] = useState<{ batch: string; text: string } | null>(null);
+  const shownFailure = batchError && batchError.batch === batchKey ? batchError.text : null;
+  const allowEvery = useCallback(async () => {
+    const batch = batchKey;
+    const since = new Map(drops.current);
+    setBatchError(null);
+    let taken = 0;
+    const result = await allowAll(answerable, async ({ session, approval }) => {
+      // Each still drawn as it was when pressed (so shown and armed), still the session's front
+      // one, and not answered from its card; and the link never dropped meanwhile. A request that
+      // closed or arrived since is left alone.
+      const key = approvalKey(session, approval);
+      const at = macOfKey(session) ?? "";
+      const dropped = !readyNow.current.has(at) || (drops.current.get(at) ?? 0) !== (since.get(at) ?? 0);
+      if (!alive() || down.current || dropped || !shown.current.has(key)) return;
+      const front = frontNow(session);
+      if (!front || approvalKey(session, front) !== key) return;
+      if (!ledger.claim(key)) return;
+      let ok = false;
+      try {
+        await send({ type: "answer", session, approval: approval.id, allow: true });
+        ok = true;
+        taken += 1;
+      } catch (e) {
+        if (alive()) setBatchError({ batch, text: failure(e).text });
+      } finally {
+        ledger.finish(key, ok);
+      }
+    });
+    if (result === "unavailable" && alive()) setBatchError({ batch, text: NO_FACE_ID });
+    if (taken > 0) successTap();
+  }, [answerable, batchKey, alive, ledger, send, down, readyNow, shown]);
+  const { busy, go } = useSingleFlight(allowEvery);
+  const press = useCallback(() => {
+    if (armed && !down.current) go();
+  }, [armed, go, down]);
+  return useMemo(
+    () => ({ count: answerable.length, show, armed, busy, failure: shownFailure, press }),
+    [answerable.length, show, armed, busy, shownFailure, press],
+  );
 }

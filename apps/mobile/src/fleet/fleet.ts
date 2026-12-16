@@ -45,6 +45,9 @@ const unsaved = (name: string): string =>
  * shows Pair. */
 export type HubStatus = "loading" | "unpaired" | "paired";
 
+/** What a pull to refresh asked of a Mac (see `Fleet.pull`). */
+export type PullKind = "live" | "connect";
+
 export interface FleetSnapshot {
   status: HubStatus;
   /** The paired Macs, in the order paired. */
@@ -570,6 +573,31 @@ export class Fleet {
     const key = link?.client.key ?? null;
     if (!link || key === null) return Promise.resolve("lost");
     return this.handOvers.send(link, () => this.clientFor(link.pairing, key, { background: true }), body);
+  }
+
+  /** The user pulled to refresh: a Mac whose link is ready is left as it is (it pushes its list as
+   * it changes, so the pull waits for its next one: `live`); every other is tried now, skipping
+   * what is left of its backoff (`connect`). What each Mac was asked, by id; empty with no link. */
+  pull(): Map<string, PullKind> {
+    const asked = new Map<string, PullKind>();
+    for (const link of this.all) {
+      if (link.client.state === "ready") asked.set(link.id, "live");
+      else {
+        link.client.retry();
+        asked.set(link.id, "connect");
+      }
+    }
+    return asked;
+  }
+
+  /** Calls `fn` each time Mac `mac`'s link delivers a batch that holds a sessions list, until the
+   * function it returns is called. Nothing for a Mac with no link. */
+  onListed(mac: string, fn: () => void): () => void {
+    const client = this.links.client(mac);
+    if (!client) return () => undefined;
+    return client.onBatch((frames) => {
+      if (frames.some((f) => f.type === "sessions")) fn();
+    });
   }
 
   /** The user dismissed the notice the Inbox shows (a Mac that unpaired this phone, an unpair

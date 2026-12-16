@@ -1,10 +1,16 @@
 // The app's Fleet, given to screens by `HubContext` (app/_layout.tsx), and the hooks that read it.
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { HubClient } from "../client/HubClient";
 import type { Links } from "../macs";
-import { Fleet, type FleetSnapshot, type HubStatus } from "./fleet";
+import { useReadyMacs } from "../store";
+import { Fleet, type FleetSnapshot, type HubStatus, type PullKind } from "./fleet";
 import type { MacInfo } from "./macLink";
+
+/** On a live link the list is pushed as it changes: a pull only waits this long for a sessions frame. */
+export const LIVE_PULL_MS = 1_000;
+/** The pull-to-refresh spinner stops by itself if a Mac that was tried does not answer. */
+export const REFRESH_MAX_MS = 8_000;
 
 /** The app's Macs. */
 export const hub = new Fleet();
@@ -61,4 +67,57 @@ export function useClient(mac: string | null): HubClient | null {
   const fleet = useHubController();
   const get = () => (mac === null ? null : fleet.links.client(mac));
   return useSyncExternalStore(fleet.subscribe, get, get);
+}
+
+const NO_PULL: ReadonlyMap<string, PullKind> = new Map();
+
+/**
+ * Pull to refresh, on every paired Mac at once (see `Fleet.pull`). On a live link the sessions are
+ * pushed as they change, so a pull keeps the link (no offline flash) and `refreshing` only waits
+ * for that Mac's next list, at most `LIVE_PULL_MS`. A Mac that can't be reached is tried now, and
+ * waited for until its link is ready, at most `REFRESH_MAX_MS`; once it is, a later drop does not
+ * bring the spinner back. A pull while one is out starts the wait again. `refresh` is the same
+ * function while the Fleet is.
+ */
+export function useFleetRefresh(): { refreshing: boolean; refresh: () => void } {
+  const fleet = useHubController();
+  const ready = useReadyMacs();
+  // The Macs a pull waits for, and what each was asked. Empty when no pull is out.
+  const [pull, setPull] = useState(NO_PULL);
+  // What the pull under way asked, as it began: a new map at each pull, so that a round's timers
+  // and listeners are its own, and live until it is over or another begins (not with each Mac that
+  // answers).
+  const [round, setRound] = useState(NO_PULL);
+  const refresh = useCallback(() => {
+    const asked = fleet.pull();
+    if (asked.size === 0) return;
+    setPull(asked);
+    setRound(asked);
+  }, [fleet]);
+  const pulling = pull.size > 0;
+  useEffect(() => {
+    if (!pulling) return;
+    const settle = (keep: (id: string, kind: PullKind) => boolean) =>
+      setPull((p) => {
+        const next = new Map([...p].filter(([id, kind]) => keep(id, kind)));
+        return next.size === p.size ? p : next.size === 0 ? NO_PULL : next;
+      });
+    const timers = [
+      setTimeout(() => settle((_, kind) => kind !== "live"), LIVE_PULL_MS),
+      setTimeout(() => settle((_, kind) => kind !== "connect"), REFRESH_MAX_MS),
+    ];
+    const offs = [...round].flatMap(([id, kind]) => (kind === "live" ? [fleet.onListed(id, () => settle((other) => other !== id))] : []));
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      for (const off of offs) off();
+    };
+  }, [round, pulling, fleet]);
+  // A Mac that was tried answered: it is done, so a later drop does not bring the spinner back.
+  if ([...pull].some(([id, kind]) => kind === "connect" && ready.has(id))) {
+    setPull((p) => {
+      const next = new Map([...p].filter(([id, kind]) => kind !== "connect" || !ready.has(id)));
+      return next.size === 0 ? NO_PULL : next;
+    });
+  }
+  return { refreshing: pulling, refresh };
 }

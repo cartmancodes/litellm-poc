@@ -27,6 +27,7 @@ export {
   HubContext,
   hub,
   useClient,
+  useFleetRefresh,
   useFleetStatus,
   useHubController,
   useIsPaired,
