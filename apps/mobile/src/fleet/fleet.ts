@@ -561,9 +561,9 @@ export class Fleet {
    * `background: true`, `body`, then closed, once the Mac answers or after `HAND_OVER_MS`. The hub
    * doesn't count it as the app in front, it subscribes to nothing and it feeds nothing to the
    * store. For the app in the background (its links are closed): handing the hub a Live Activity's
-   * new token, or a Deny tapped on the Island. `refused` only when the Mac answered no; `lost` for
-   * no answer in time, a dropped link, an unpaired phone, a Mac with no link, and a command that
-   * could not be written. Unpairing a Mac stops any send to it that is under way.
+   * new token, or a Deny tapped on the Island. `refused` only when the Mac answered a no it would
+   * give again; `lost` for no answer in time, a dropped link, an unpaired phone, a Mac with no
+   * link, a command that could not be written, and a "not now" (see handOver.ts). Unpairing a Mac stops any send to it that is under way.
    */
   sendInBackground(mac: string, body: RequestBody): Promise<HandOverResult> {
     const link = this.all.find((l) => l.id === mac);

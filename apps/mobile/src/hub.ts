@@ -4,8 +4,9 @@
 // does to every link. No JSX here; `app/_layout.tsx` provides the Fleet to screens.
 //
 // The parts are in src/fleet/: the keychain (`keychain.ts`), one link (`macLink.ts`), push
-// registration (`push.ts`), the Fleet (`fleet.ts`) and the hooks (`hooks.ts`). This module names
-// them all, as it always has.
+// registration (`push.ts`), background sends (`handOver.ts`), the approve link's session
+// (`resolve.ts`), the pairing in flight (`pairingAttempt.ts`), the Fleet (`fleet.ts`) and the hooks
+// (`hooks.ts`). This module names them all, as it always has.
 export { TOKEN_KEY, tokenKey, tokenKeyOf, type Keychain, type KeyStore } from "./fleet/keychain";
 export { MacLink, type MacInfo } from "./fleet/macLink";
 export type { PushResult } from "./fleet/push";

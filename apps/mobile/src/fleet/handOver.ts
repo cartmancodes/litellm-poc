@@ -9,15 +9,38 @@ import type { MacLink } from "./macLink";
  * the time iOS gives an app woken in the background. */
 export const HAND_OVER_MS = 10_000;
 
-/** What came of a background send: the Mac acked it; the Mac answered no (sending it again would
- * be refused again); or no answer is known (no answer in time, the link dropped or was never made,
- * the phone is unpaired there, the command could not be written). */
+/** What came of a background send: the Mac acked it; the Mac answered a no it would give again;
+ * or no answer is known, or only a "not now" (no answer in time, the link dropped or was never
+ * made, the phone is unpaired there, the command could not be written, the hub or the session was
+ * busy). */
 export type HandOverResult = "acked" | "refused" | "lost";
 
-/** The refusals that are not the Mac's no: the phone's own (never sent, sent and no answer,
- * too long to write), the hub's `timeout` (a session that did not answer, a `lost` too), and an
- * unpaired phone, whose answer says nothing of the command. */
-const NOT_THE_MACS_NO = new Set<Refusal["code"]>(["unsent", "lost", "too_large", "timeout", "unpaired", "revoked"]);
+/**
+ * The refusals that are no answer to the command, or not the last one: sending it again later
+ * may be taken. A code is here when it says "not now" or "outcome unknown"; only a no the Mac
+ * would give again is left out (`invalid`: no such approval waiting, or malformed; `not_allowed`;
+ * `turn_open`). Here:
+ * - the phone's own: `unsent` (never sent), `lost` (sent, no answer), `too_large` (not written);
+ * - the hub's "not now": `busy` (the session is not keeping up, or the approval only just
+ *   opened), `rate_limited`, `not_connected` (the session's link is down: never delivered);
+ * - the hub's "outcome unknown": `timeout` (the session did not answer in time), `unavailable`
+ *   (among others, the session's link dropped with the command waiting);
+ * - an unpaired phone (`unpaired`, `revoked`), whose refusal says nothing of the command.
+ * (activity.ts's `RETRIED`, the registrations it tries once more, is a narrower choice for
+ * another command: it leaves `not_connected` out.)
+ */
+const NOT_THE_MACS_NO = new Set<Refusal["code"]>([
+  "unsent",
+  "lost",
+  "too_large",
+  "busy",
+  "rate_limited",
+  "not_connected",
+  "timeout",
+  "unavailable",
+  "unpaired",
+  "revoked",
+]);
 
 /** Whether `error` is the Mac's own refusal of the command. */
 const refusedByMac = (error: unknown): boolean => error instanceof Refusal && !NOT_THE_MACS_NO.has(error.code);
