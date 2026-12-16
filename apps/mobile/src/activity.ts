@@ -8,7 +8,14 @@
 import { createContext, useContext } from "react";
 
 import * as octetLive from "../modules/octet-live";
-import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../modules/octet-live";
+import type {
+  ActivityState,
+  ActivityTokenEvent,
+  DenyEvent,
+  StartTokenEvent,
+  Subscription,
+  WidgetEntry,
+} from "../modules/octet-live";
 import { IslandDenies, type DenyFleet } from "./activityDeny";
 import { decideDrive, stateKey } from "./activityDrive";
 import { ActivityModel, activityRegistration, pickOwner, rowsOf, widgetEntries, type ActivityTokens } from "./activityModel";
@@ -31,8 +38,8 @@ export interface LiveApi {
   update(state: ActivityState): Promise<void>;
   end(): Promise<void>;
   setEntries(entries: Record<string, WidgetEntry>): Promise<void>;
-  addPushTokenListener(listener: (event: TokenEvent) => void): Subscription;
-  addPushToStartTokenListener(listener: (event: TokenEvent) => void): Subscription;
+  addPushTokenListener(listener: (event: ActivityTokenEvent) => void): Subscription;
+  addPushToStartTokenListener(listener: (event: StartTokenEvent) => void): Subscription;
   addDenyListener(listener: (event: DenyEvent) => void): Subscription;
   /** The send for Deny request `id` settled: the native side lets the app be suspended. */
   denySettled(id: string): void;
@@ -41,18 +48,7 @@ export interface LiveApi {
 }
 
 /** The app's native module: a no-op wherever there is none. */
-export const nativeLive: LiveApi = {
-  isSupported: octetLive.isSupported,
-  start: octetLive.start,
-  update: octetLive.update,
-  end: octetLive.end,
-  setEntries: octetLive.setEntries,
-  addPushTokenListener: octetLive.addPushTokenListener,
-  addPushToStartTokenListener: octetLive.addPushToStartTokenListener,
-  addDenyListener: octetLive.addDenyListener,
-  denySettled: octetLive.denySettled,
-  handOverSettled: octetLive.handOverSettled,
-};
+export const nativeLive: LiveApi = octetLive;
 
 /** What the controller needs of the Fleet (src/hub.ts). */
 export interface ActivityFleet extends DenyFleet {
@@ -115,7 +111,7 @@ export class LiveActivity {
   /** The last activity known ended or was dismissed, and none is live since: it is not started
    * again for nothing (coming back to the app, the entries written again), only for a change. */
   private dismissed = false;
-  /** Each live activity's push token, by its id ("" for an event that names none), the newest last. */
+  /** Each live activity's push token, by its id, the newest last. */
   private readonly activities = new Map<string, string>();
   /** What the activity was last given, or tried with. */
   private sent: string | null = null;
@@ -508,10 +504,10 @@ export class LiveActivity {
   /** A live activity's token, or its end. The token registered is the newest live activity's: the
    * end of another (older, or already over) leaves it. A token means an activity is live, whoever
    * started it: it is adopted and driven from now on. */
-  private activityToken({ token, activity = "" }: TokenEvent): void {
+  private activityToken({ token, activity }: ActivityTokenEvent): void {
     // The end of an activity it never saw (one already over when the native side looked) says
     // nothing of the one that is live.
-    if (token === null && activity !== "" && !this.activities.has(activity)) return;
+    if (token === null && !this.activities.has(activity)) return;
     if (token === null) {
       this.activities.delete(activity);
       if (this.activities.size === 0) {

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import appJson from "../../app.json";
+import widgetPoses from "../../scripts/widgetPoses.json";
 import { ACTIVITY_ATTRIBUTES_TYPE, ACTIVITY_STATE_FIELDS, APP_GROUP } from "./index";
 
 const app = path.resolve(__dirname, "..", "..");
@@ -127,7 +128,7 @@ describe("the widget target", () => {
   });
 
   it("shows the mascot pose for each kind from the target's assets", () => {
-    for (const pose of ["coding", "approval", "success"]) {
+    for (const pose of Object.values(widgetPoses)) {
       expect(widgetSwift).toContain(`"mascot-${pose}"`);
     }
   });

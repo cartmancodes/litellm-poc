@@ -1,7 +1,7 @@
 // When the Live Activity is started, updated or ended while the app is in front: the rule
 // src/activity.ts follows each time it brings the activity up to date. Pure: the controller keeps
 // the clock, the timers and the native calls.
-import type { ActivityKind, ActivityState } from "../modules/octet-live";
+import { ACTIVITY_STATE_FIELDS, type ActivityKind, type ActivityState } from "../modules/octet-live";
 import { IDLE_END_MS } from "./activityModel";
 
 /** What the rule reads. */
@@ -41,5 +41,8 @@ export function decideDrive({ kind, keyChanged, forced, live, dismissed, idleSin
   return { call: changed ? "update" : null, endIn: endAt - now };
 }
 
-/** What a content state shows, as one string: two that show the same are equal. */
-export const stateKey = (s: ActivityState): string => `${s.kind}\n${s.session}\n${s.mac}\n${s.since}\n${s.approvals}`;
+const STATE_FIELDS = Object.keys(ACTIVITY_STATE_FIELDS) as (keyof ActivityState)[];
+
+/** What a content state shows, as one string: every field of it, in order, one to a line; two that
+ * show the same are equal. */
+export const stateKey = (s: ActivityState): string => STATE_FIELDS.map((field) => s[field]).join("\n");

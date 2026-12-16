@@ -6,7 +6,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 
-import type { ActivityState, WidgetEntry } from "../modules/octet-live";
+import type { ActivityState, DenyEvent, WidgetEntry } from "../modules/octet-live";
 import { DRIVE_GAP_MS } from "./activity";
 import { REGISTER_RETRY_MS } from "./activityRegistrar";
 import { COMMAND_CHARS, ENTRIES_BYTES, ENTRIES_LIMIT, IDLE_END_MS, NAME_CHARS } from "./activityModel";
@@ -24,6 +24,13 @@ const STUDIO_CHANNEL = channelOf(STUDIO_NAME);
 const MINI_CHANNEL = channelOf(MINI_NAME);
 const A = "101-1790000000";
 const B = "202-1790000000";
+
+/** A Deny as the native side sends it: always with the request's own id (a UUID, a new one each tap). */
+let taps = 0;
+const tap = (event: Omit<DenyEvent, "id">): DenyEvent => ({
+  ...event,
+  id: `6F9619FF-8B86-D011-B42D-00C04FC9${String(++taps).padStart(4, "0")}`,
+});
 
 const approval = (id: number, command: string | null = "cargo test", action = "Run a command") => ({
   id,
@@ -131,7 +138,7 @@ describe("registration: one Mac drives the Island", () => {
     await r.ack(MINI_NAME, "clear_activity");
     r.api.pushToStartToken("ab12");
     // An activity's token joins it; each registration states both.
-    r.api.pushToken("cd34");
+    r.api.pushToken("cd34", "a");
     await settle();
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity").map(({ token, start_token }) => ({ token, start_token }))).toEqual([
       { token: undefined, start_token: "ab12" },
@@ -253,16 +260,16 @@ describe("registration: one Mac drives the Island", () => {
     await r.advance(2 * REGISTER_RETRY_MS); // short of the 25 s ping: the link stays the same
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity")).toHaveLength(2);
     // A definite no is not tried again by itself.
-    r.api.pushToken("cd34");
+    r.api.pushToken("cd34", "a");
     await settle();
     await refuse(STUDIO_NAME, "register_activity", "invalid");
     await r.advance(2 * REGISTER_RETRY_MS); // short of the 25 s ping: the link stays the same
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity")).toHaveLength(3);
     // A retry that would say what is no longer wanted is not sent: the newest body goes instead.
-    r.api.pushToken("ef56");
+    r.api.pushToken("ef56", "a");
     await settle();
     await refuse(STUDIO_NAME, "register_activity", "busy");
-    r.api.pushToken("0a0b");
+    r.api.pushToken("0a0b", "a");
     await settle();
     await r.ack(STUDIO_NAME, "register_activity");
     await r.advance(REGISTER_RETRY_MS);
@@ -272,10 +279,10 @@ describe("registration: one Mac drives the Island", () => {
   it("an ended activity's token is taken back: only the push-to-start token is left", async () => {
     const r = await rig({ macs: [STUDIO_NAME] });
     r.api.pushToStartToken("ab12");
-    r.api.pushToken("cd34");
+    r.api.pushToken("cd34", "a");
     await settle();
     await r.ack(STUDIO_NAME, "register_activity");
-    r.api.pushToken(null);
+    r.api.pushToken(null, "a");
     await settle();
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity").at(-1)).toMatchObject({ start_token: "ab12" });
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity").at(-1)).not.toHaveProperty("token");
@@ -345,8 +352,8 @@ describe("Deny from the Island", () => {
     // Studio is the first Mac paired, the one a Deny went to while both shared the relay's host.
     const r = await rig();
     await r.list(MINI_NAME, [info(B, { approvals: 1, approval: approval(3) })]);
-    r.api.deny({ mac: MINI_CHANNEL, session: B, approval: "3" });
-    r.api.deny({ mac: MINI_CHANNEL, session: B, approval: "3" });
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: B, approval: "3" }));
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: B, approval: "3" }));
     await settle();
     expect(r.socketOf(MINI_NAME).commandsOf("answer")).toEqual([expect.objectContaining({ session: B, approval: 3, allow: false })]);
     expect(r.socketOf(STUDIO_NAME).commandsOf("answer")).toEqual([]);
@@ -356,12 +363,12 @@ describe("Deny from the Island", () => {
     const r = await rig();
     await r.list(STUDIO_NAME, [info(A, { approvals: 1, approval: approval(3) })]);
     await r.list(MINI_NAME, [info(A, { approvals: 1, approval: approval(3) })]);
-    r.api.deny({ mac: MINI_CHANNEL, session: A, approval: "3" });
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: A, approval: "3" }));
     await settle();
     expect(r.socketOf(MINI_NAME).commandsOf("answer")).toEqual([expect.objectContaining({ session: A, approval: 3, allow: false })]);
     expect(r.socketOf(STUDIO_NAME).commandsOf("answer")).toEqual([]);
     // The same session and approval on the other Mac is its own Deny, not a repeat.
-    r.api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "3" });
+    r.api.deny(tap({ mac: STUDIO_CHANNEL, session: A, approval: "3" }));
     await settle();
     expect(r.socketOf(STUDIO_NAME).commandsOf("answer")).toEqual([expect.objectContaining({ session: A, approval: 3, allow: false })]);
     expect(r.socketOf(MINI_NAME).commandsOf("answer")).toHaveLength(1);
@@ -378,7 +385,7 @@ describe("Deny from the Island", () => {
       { mac: STUDIO_CHANNEL, session: A, approval: "-1" },
       { mac: STUDIO_CHANNEL, session: A, approval: "99999999999999999999" },
     ]) {
-      r.api.deny(event);
+      r.api.deny(tap(event));
     }
     await settle();
     for (const host of [STUDIO_NAME, MINI_NAME]) expect(r.socketOf(host).commandsOf("answer")).toEqual([]);
@@ -389,15 +396,15 @@ describe("Deny from the Island", () => {
     // its Deny reaches no Mac, not even the only one paired, whose session does wait.
     const r = await rig({ macs: [STUDIO_NAME] });
     await r.list(STUDIO_NAME, [info(A, { approvals: 1, approval: approval(4) })]);
-    r.api.deny({ mac: "studio.tail1234.ts.net", session: A, approval: "4" });
-    r.api.deny({ mac: "", session: A, approval: "4" });
+    r.api.deny(tap({ mac: "studio.tail1234.ts.net", session: A, approval: "4" }));
+    r.api.deny(tap({ mac: "", session: A, approval: "4" }));
     await settle();
     expect(r.socketOf(STUDIO_NAME).commandsOf("answer")).toEqual([]);
   });
 
   it("a Deny handed over before the pairings are read is answered once they are", async () => {
     const { sockets, fleet, api, live } = await rig({ macs: [STUDIO_NAME], launch: "front" }); // the app is opened
-    api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "6" }); // a tap made while the app was closed
+    api.deny(tap({ mac: STUDIO_CHANNEL, session: A, approval: "6" })); // a tap made while the app was closed
     await fleet.init();
     await settle();
     const socket = sockets.last;
@@ -414,8 +421,8 @@ describe("Deny from the Island", () => {
     r.live.setForeground(false);
     await settle();
     const before = r.sockets.all.length;
-    r.api.deny({ mac: MINI_CHANNEL, session: A, approval: "5" });
-    r.api.deny({ mac: MINI_CHANNEL, session: A, approval: "5" }); // once
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: A, approval: "5" }));
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: A, approval: "5" })); // once
     await settle();
     const opened = r.sockets.all.slice(before);
     expect(opened.map((s) => s.url)).toEqual([urlOf(MINI_NAME)]);
@@ -442,7 +449,7 @@ describe("Deny from the Island", () => {
     r.fleet.setForeground(false);
     r.live.setForeground(false);
     await settle();
-    r.api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "5" });
+    r.api.deny(tap({ mac: STUDIO_CHANNEL, session: A, approval: "5" }));
     await settle();
     await r.advance(HAND_OVER_MS);
     expect(r.sockets.all.at(-1)?.closed).toBe(true);
@@ -459,7 +466,7 @@ describe("Deny from the Island", () => {
     r.live.setForeground(false);
     await settle();
     const before = r.sockets.all.length;
-    r.api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "5" });
+    r.api.deny(tap({ mac: STUDIO_CHANNEL, session: A, approval: "5" }));
     await settle();
     const [studio] = r.sockets.all.slice(before);
     studio?.open();
@@ -479,7 +486,7 @@ describe("Deny from the Island", () => {
     const r = await rig({ macs: [STUDIO_NAME] });
     r.socketOf(STUDIO_NAME).drop();
     await settle();
-    r.api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "4" });
+    r.api.deny(tap({ mac: STUDIO_CHANNEL, session: A, approval: "4" }));
     await settle();
     await r.advance(60_000);
     await r.ready(STUDIO_NAME);
@@ -510,7 +517,7 @@ describe("the switch", () => {
     expect(r.socketOf(STUDIO_NAME).commandsOf("clear_activity")).toHaveLength(1);
     expect(r.socketOf(MINI_NAME).commandsOf("clear_activity")).toHaveLength(2);
     const before = r.api.calls.length;
-    r.api.pushToken("ef56"); // an activity that lands while it is off is ended, not adopted
+    r.api.pushToken("ef56", "a"); // an activity that lands while it is off is ended, not adopted
     await r.list(STUDIO_NAME, [info(A, { phase: "running", approvals: 2, approval: approval(1) })]);
     await r.advance(5 * DRIVE_GAP_MS);
     expect(r.api.calls.slice(before).map((c) => c.what)).toEqual(["end"]);
@@ -628,10 +635,6 @@ describe("the activity that is already there (one activity, two drivers)", () =>
     await settle();
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity")).toHaveLength(before);
     expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity").at(-1)).toMatchObject({ token: "ef56", start_token: "ab12" });
-    // A null that names no activity is ignored while one that is named lives.
-    r.api.pushToken(null);
-    await settle();
-    expect(r.socketOf(STUDIO_NAME).commandsOf("register_activity")).toHaveLength(before);
     // The live one ends: only the push-to-start token is left.
     r.api.pushToken(null, "new");
     await settle();
@@ -1051,11 +1054,11 @@ describe("what Deny takes", () => {
   it("a Deny names its Mac by the channel id exactly: in another case it names none", async () => {
     const r = await rig();
     await r.list(MINI_NAME, [info(A, { approvals: 1, approval: approval(3) })]);
-    r.api.deny({ mac: MINI_CHANNEL.toUpperCase(), session: A, approval: "3" });
+    r.api.deny(tap({ mac: MINI_CHANNEL.toUpperCase(), session: A, approval: "3" }));
     await settle();
     expect(r.socketOf(MINI_NAME).commandsOf("answer")).toEqual([]);
-    r.api.deny({ mac: MINI_CHANNEL, session: A, approval: "3" });
-    r.api.deny({ mac: MINI_CHANNEL, session: A, approval: "3" });
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: A, approval: "3" }));
+    r.api.deny(tap({ mac: MINI_CHANNEL, session: A, approval: "3" }));
     await settle();
     expect(r.socketOf(MINI_NAME).commandsOf("answer")).toHaveLength(1);
   });

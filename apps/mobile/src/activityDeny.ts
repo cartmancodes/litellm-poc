@@ -69,7 +69,7 @@ export class IslandDenies {
     if (this.o.fleet.snapshot().status === "loading") {
       const early = [...this.early, event];
       this.early = early.slice(-DENIES_HELD);
-      for (const dropped of early.slice(0, -DENIES_HELD)) this.settle(dropped.id);
+      for (const dropped of early.slice(0, -DENIES_HELD)) this.o.settled(dropped.id);
       return;
     }
     const done = this.once(event.id);
@@ -84,18 +84,13 @@ export class IslandDenies {
     this.send({ key, approval, at: this.o.now() }, done);
   }
 
-  /** Settles request `id` (none for a tap the native side named no id for). */
-  private settle(id: string | undefined): void {
-    if (id !== undefined) this.o.settled(id);
-  }
-
   /** A settle for request `id` that runs at most once, however many ways it ends. */
-  private once(id: string | undefined): () => void {
+  private once(id: string): () => void {
     let done = false;
     return () => {
       if (done) return;
       done = true;
-      this.settle(id);
+      this.o.settled(id);
     };
   }
 

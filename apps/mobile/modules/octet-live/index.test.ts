@@ -13,7 +13,8 @@ import {
   addPushTokenListener,
   asDenyEvent,
   denyIdOf,
-  asTokenEvent,
+  asActivityTokenEvent,
+  asStartTokenEvent,
   end,
   entryKey,
   isSupported,
@@ -85,17 +86,17 @@ describe("the App Group key", () => {
 });
 
 describe("events from the native side", () => {
-  it("passes a deny with a channel id, a raw session and an approval id", () => {
-    const deny: DenyEvent = { mac: state.mac, session: "6101-1790000000", approval: "a1" };
+  const id = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
+
+  it("passes a deny with a channel id, a raw session, an approval id and the request's id", () => {
+    const deny: DenyEvent = { mac: state.mac, session: "6101-1790000000", approval: "a1", id };
     expect(asDenyEvent({ ...deny })).toEqual(deny);
     expect(asDenyEvent({ ...deny, mac: "" })).toEqual({ ...deny, mac: "" });
   });
 
-  it("passes the request's id, which the app settles it by, only when it is a UUID", () => {
-    const deny: DenyEvent = { mac: "m", session: "s", approval: "a1" };
-    const id = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
-    expect(asDenyEvent({ ...deny, id })).toEqual({ ...deny, id });
-    for (const bad of [5, "", "not-a-uuid", `${id}0`, `${id}\n`]) expect(asDenyEvent({ ...deny, id: bad })).toEqual(deny);
+  it("drops a deny whose request id, which the app settles it by, is missing or not a UUID", () => {
+    const deny: DenyEvent = { mac: "m", session: "s", approval: "a1", id };
+    for (const bad of [undefined, 5, "", "not-a-uuid", `${id}0`, `${id}\n`]) expect(asDenyEvent({ ...deny, id: bad })).toBeNull();
     expect(denyIdOf({ id })).toBe(id);
     expect(denyIdOf({ id: "x" })).toBeNull();
     expect(denyIdOf(null)).toBeNull();
@@ -117,21 +118,37 @@ describe("events from the native side", () => {
     }
   });
 
-  it("passes a lowercase hex token, or null for a token that is gone, and drops anything else", () => {
-    expect(asTokenEvent({ token: "0a1b2c" })).toEqual({ token: "0a1b2c" });
-    expect(asTokenEvent({ token: null })).toEqual({ token: null });
-    // Which activity it is: the token of one activity, or its end, never another's.
-    expect(asTokenEvent({ token: "0a1b2c", activity: "A1B2-C3" })).toEqual({ token: "0a1b2c", activity: "A1B2-C3" });
-    expect(asTokenEvent({ token: null, activity: "A1B2-C3" })).toEqual({ token: null, activity: "A1B2-C3" });
-    expect(asTokenEvent({ token: "0a1b2c", activity: 5 })).toEqual({ token: "0a1b2c" });
-    expect(asTokenEvent({ token: "0a1b2c", activity: "x".repeat(129) })).toEqual({ token: "0a1b2c" });
+  it("passes a push-to-start token, which is hex and names no activity", () => {
+    expect(asStartTokenEvent({ token: "0a1b2c" })).toEqual({ token: "0a1b2c" });
     // iOS 26.5 issues 128-byte tokens (256 hex digits); any up to 1024 digits passes.
     const ios265 = "0123456789abcdef".repeat(16);
     expect(ios265).toHaveLength(256);
-    expect(asTokenEvent({ token: ios265, activity: "A1B2-C3" })).toEqual({ token: ios265, activity: "A1B2-C3" });
-    expect(asTokenEvent({ token: "a".repeat(1024) })).toEqual({ token: "a".repeat(1024) });
-    for (const bad of [null, {}, { token: "" }, { token: "0A1B" }, { token: "xyz" }, { token: 5 }, { token: "a".repeat(1025) }]) {
-      expect(asTokenEvent(bad)).toBeNull();
+    expect(asStartTokenEvent({ token: ios265 })).toEqual({ token: ios265 });
+    expect(asStartTokenEvent({ token: "a".repeat(1024) })).toEqual({ token: "a".repeat(1024) });
+    for (const bad of [null, {}, { token: null }, { token: "" }, { token: "0A1B" }, { token: "xyz" }, { token: 5 }, { token: "a".repeat(1025) }]) {
+      expect(asStartTokenEvent(bad)).toBeNull();
+    }
+  });
+
+  it("passes an activity's token, or null for its end, always with the activity's id, and drops anything else", () => {
+    expect(asActivityTokenEvent({ token: "0a1b2c", activity: "A1B2-C3" })).toEqual({ token: "0a1b2c", activity: "A1B2-C3" });
+    expect(asActivityTokenEvent({ token: null, activity: "A1B2-C3" })).toEqual({ token: null, activity: "A1B2-C3" });
+    const ios265 = "0123456789abcdef".repeat(16);
+    expect(asActivityTokenEvent({ token: ios265, activity: "A" })).toEqual({ token: ios265, activity: "A" });
+    for (const bad of [
+      null,
+      {},
+      { token: "0a1b2c" },
+      { token: null },
+      { token: "0a1b2c", activity: 5 },
+      { token: "0a1b2c", activity: "" },
+      { token: "0a1b2c", activity: "x".repeat(129) },
+      { token: "", activity: "A" },
+      { token: "0A1B", activity: "A" },
+      { token: 5, activity: "A" },
+      { token: "a".repeat(1025), activity: "A" },
+    ]) {
+      expect(asActivityTokenEvent(bad)).toBeNull();
     }
   });
 });

@@ -3,7 +3,7 @@
 // Fleet, the store and a clock of their own. Not imported by the app.
 import * as SecureStore from "expo-secure-store";
 
-import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../../modules/octet-live";
+import type { ActivityState, ActivityTokenEvent, DenyEvent, StartTokenEvent, Subscription, WidgetEntry } from "../../modules/octet-live";
 import { LiveActivity, type LiveApi } from "../activity";
 import { Fleet, tokenKeyOf } from "../hub";
 import type { SessionInfo } from "../protocol";
@@ -20,8 +20,8 @@ export class FakeLive implements LiveApi {
   /** `start` rejects, as it does with Live Activities turned off on the phone. */
   failStart = false;
   calls: Call[] = [];
-  private readonly tokens = new Set<(e: TokenEvent) => void>();
-  private readonly starts = new Set<(e: TokenEvent) => void>();
+  private readonly tokens = new Set<(e: ActivityTokenEvent) => void>();
+  private readonly starts = new Set<(e: StartTokenEvent) => void>();
   private readonly denies = new Set<(e: DenyEvent) => void>();
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -40,8 +40,8 @@ export class FakeLive implements LiveApi {
   setEntries = async (entries: Record<string, WidgetEntry>): Promise<void> => {
     this.calls.push({ what: "setEntries", at: this.now(), arg: entries });
   };
-  addPushTokenListener = (fn: (e: TokenEvent) => void): Subscription => add(this.tokens, fn);
-  addPushToStartTokenListener = (fn: (e: TokenEvent) => void): Subscription => add(this.starts, fn);
+  addPushTokenListener = (fn: (e: ActivityTokenEvent) => void): Subscription => add(this.tokens, fn);
+  addPushToStartTokenListener = (fn: (e: StartTokenEvent) => void): Subscription => add(this.starts, fn);
   addDenyListener = (fn: (e: DenyEvent) => void): Subscription => add(this.denies, fn);
   /** The Deny ids told settled, in order. */
   settledDenies: string[] = [];
@@ -51,9 +51,9 @@ export class FakeLive implements LiveApi {
   handOverSettled = (): void => void (this.handOversSettled += 1);
 
   /** ActivityKit hands over a running activity's token, or says it ended (null); `activity` is
-   * its id, which the native module names. */
-  pushToken(token: string | null, activity?: string): void {
-    for (const fn of [...this.tokens]) fn(activity === undefined ? { token } : { token, activity });
+   * its id, which the native module always names. */
+  pushToken(token: string | null, activity: string): void {
+    for (const fn of [...this.tokens]) fn({ token, activity });
   }
   /** ActivityKit hands over the push-to-start token. */
   pushToStartToken(token: string): void {

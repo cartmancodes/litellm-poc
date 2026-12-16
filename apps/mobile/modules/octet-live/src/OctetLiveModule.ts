@@ -1,5 +1,7 @@
 import { NativeModule, requireOptionalNativeModule } from "expo";
 
+import type { ActivityState } from "../index";
+
 /** The events exactly as the Swift module sends them; index.ts checks each one before passing it on. */
 export type OctetLiveEvents = {
   pushToken: (event: unknown) => void;
@@ -7,19 +9,10 @@ export type OctetLiveEvents = {
   deny: (event: unknown) => void;
 };
 
-/** The content state as the Swift module takes it (a Record of the same five fields). */
-export interface NativeActivityState {
-  kind: string;
-  session: string;
-  mac: string;
-  since: number;
-  approvals: number;
-}
-
 declare class OctetLiveNative extends NativeModule<OctetLiveEvents> {
   isSupported(): boolean;
-  start(state: NativeActivityState): Promise<void>;
-  update(state: NativeActivityState): Promise<void>;
+  start(state: ActivityState): Promise<void>;
+  update(state: ActivityState): Promise<void>;
   end(): Promise<void>;
   /** Replaces the App Group's entries with this JSON object. */
   setEntries(json: string): Promise<void>;
