@@ -1,40 +1,33 @@
 import Constants from "expo-constants";
-import { useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLiveActivity } from "../src/activity";
-import { confirmBiometric } from "../src/auth";
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
+import { FaceIdCard } from "../src/components/settings/FaceIdCard";
+import { LiveActivityCard } from "../src/components/settings/LiveActivityCard";
+import { MachinesCard } from "../src/components/settings/MachinesCard";
+import { NotifyCard } from "../src/components/settings/NotifyCard";
+import { styles as cards } from "../src/components/settings/styles";
 import { runCryptoBench } from "../src/dev/cryptoBench";
 import { openDrawer } from "../src/drawer";
 import { useAlive } from "../src/hooks/useAlive";
-import { useSingleFlight } from "../src/hooks/useSingleFlight";
-import { useHubController, useMacs, useNotices, type MacInfo } from "../src/hub";
-import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../src/macs";
-import { NO_PROJECT_ID, projectId } from "../src/notifications";
-import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from "../src/persist";
-import type { PushKinds } from "../src/protocol";
-import { useHub, useTried } from "../src/store";
-import { layout, radius, spacing, type, useTheme } from "../src/theme";
-import { Button, Card, ScreenHeader, StatusLine } from "../src/ui";
-import { confirmUnpair } from "../src/unpair";
+import { useHubController, useMacs, useNotices } from "../src/hub";
+import { loadSettings, type Settings as Saved } from "../src/persist";
+import { layout, spacing, type, useTheme } from "../src/theme";
+import { Button, Card, ScreenHeader } from "../src/ui";
 import { useSettings } from "../src/useSettings";
-
-const TURN_OFF_REASON = "Turn off Face ID for allowing";
-/** Under "+ Pair another machine" when it is off. */
-const MACS_FULL = `${MAX_MACS} Macs is the most`;
 
 /** The footer's words, after the app's name and version. */
 const FOOTER = "reaches your Macs through a relay, end-to-end encrypted.";
 
 /** This phone's settings: the Macs it is paired with (each to rename or unpair, and another to
- * pair), what to notify it about, and whether Allow asks for Face ID. */
+ * pair), what to notify it about, and whether Allow asks for Face ID. Each card is its own
+ * (src/components/settings/), and keeps its own failure line. */
 export default function Settings() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const hub = useHubController();
   const alive = useAlive();
   // What is saved: null until read, then redrawn by every write (this screen's and any other's). A
@@ -43,154 +36,30 @@ export default function Settings() {
   const held = useSettings();
   const [unread, setUnread] = useState<Saved | null>(null);
   const saved = held ?? unread;
-  const [error, setError] = useState(false);
   // Why some Mac did not take the push registration: one line each.
   const notices = useNotices();
   const pushNotice = notices.length > 0 ? notices.join("\n") : null;
   const macs = useMacs();
-  const [pushError, setPushError] = useState<string | null>(null);
-  /** The switch is being worked on: "on" or "off"; null when idle. */
-  const [working, setWorking] = useState<"on" | "off" | null>(null);
-  // The Live Activity's switch: only where the phone has Live Activities.
+  // The Live Activity's card: it shows only where the phone has Live Activities.
   const live = useLiveActivity();
-  // Whether the phone has Live Activities: asked again at each foreground, so the switch comes and
-  // goes with the phone's own setting while this screen is open.
-  const supported = useSyncExternalStore(live?.subscribe ?? noSubscribe, () => live?.supported ?? false);
-  const [liveError, setLiveError] = useState(false);
 
   useEffect(() => {
     if (held === null) void loadSettings().then((s) => alive() && setUnread(s));
   }, [held, alive]);
 
-  const change = useCallback(
-    async (on: boolean) => {
-      setError(false);
-      if (!on) {
-        // Turning it off is the one change worth proving it is the owner. A phone with no
-        // biometrics cannot answer, and Face ID cannot protect anything there: it may be turned off.
-        const checked = await confirmBiometric(TURN_OFF_REASON);
-        if (!alive() || checked === "failed") return;
-      }
-      const kept = await saveSettings({ faceId: on });
-      if (!alive()) return;
-      if (!kept) setError(true);
-    },
-    [alive],
-  );
-  const { go: flip } = useSingleFlight(change);
-
-  // One kind of push on or off: the Mac is told first, and the switch moves on its ack.
-  const changeKind = useCallback(
-    async (kind: keyof PushKinds, on: boolean) => {
-      try {
-        setPushError(null);
-        setWorking(on ? "on" : "off");
-        const result = await hub.setPushKind(kind, on);
-        if (!alive()) return;
-        if (!result.ok) setPushError(result.message);
-      } finally {
-        if (alive()) setWorking(null);
-      }
-    },
-    [alive, hub],
-  );
-  const { go: pushKind } = useSingleFlight(changeKind);
-
-  const flipApprovals = useCallback((on: boolean) => pushKind("approvals", on), [pushKind]);
-  const flipTurns = useCallback((on: boolean) => pushKind("turns", on), [pushKind]);
-  const flipErrors = useCallback((on: boolean) => pushKind("errors", on), [pushKind]);
-
-  // On or off, saved first: off ends the activity and has every Mac forget this phone's tokens.
-  const flipLive = useCallback(
-    async (on: boolean) => {
-      if (!live) return;
-      setLiveError(false);
-      const kept = await live.setEnabled(on);
-      if (!alive()) return;
-      if (!kept) setLiveError(true);
-    },
-    [alive, live],
-  );
-  const { go: onLive } = useSingleFlight(flipLive);
-
   const openMenu = useCallback(() => openDrawer(), []);
-
-  const rename = useCallback((mac: string, name: string) => hub.rename(mac, name), [hub]);
-  // Only that Mac goes: its sessions, views, drafts and toasts leave the phone, and the screens
-  // showing them go back to the Inbox. The last one going shows Pair.
-  const unpair = useCallback((mac: MacInfo) => confirmUnpair(mac.macName, () => void hub.unpair(mac.id)), [hub]);
-  const full = macs.length >= MAX_MACS;
-  const addMac = useCallback(() => {
-    if (!full) router.push({ pathname: "/pair", params: { add: "1" } });
-  }, [full, router]);
 
   if (saved === null) return <View style={[styles.screen, { backgroundColor: theme.bg }]} />;
   const version = Constants.expoConfig?.version;
-  const hasProject = projectId() !== null;
-  // With notifications off every switch shows off, whatever kinds are kept.
-  const shows = (kind: keyof PushKinds): boolean => hasProject && saved.notifications && saved.pushKinds[kind];
-  const stuck = !hasProject || working !== null;
-  const pushWords =
-    working === "on" ? "Turning on…" : working === "off" ? "Turning off…" : (pushError ?? (hasProject ? pushNotice : NO_PROJECT_ID));
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
       <ScreenHeader title="Settings" left="menu" onLeft={openMenu} />
       <DevBuildBanner inset />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
-        <Card title="Machines">
-          {macs.length === 0 ? <Text style={[type.body, styles.row, { color: theme.muted }]}>Not paired</Text> : null}
-          {macs.map((m, i) => (
-            <MachineRow key={m.id} mac={m} first={i === 0} onRename={rename} onUnpair={unpair} />
-          ))}
-          <View style={[styles.row, styles.rule, { borderTopColor: theme.edge }]}>
-            <Text style={[type.body, { color: theme.muted }]}>This phone</Text>
-            <Text numberOfLines={1} style={[type.body, styles.grow, styles.right, { color: theme.fg }]}>
-              {saved.deviceName ?? hub.initialName()}
-            </Text>
-          </View>
-          <View style={[styles.rule, { borderTopColor: theme.edge }]}>
-            <Button
-              label="+ Pair another machine"
-              accessibilityLabel="Pair another machine"
-              variant="link"
-              disabled={full}
-              onPress={addMac}
-              style={styles.add}
-            />
-            {full ? <Text style={[type.caption, styles.words, { color: theme.muted }]}>{MACS_FULL}</Text> : null}
-          </View>
-        </Card>
-
-        <Card title="Notify me when">
-          <SwitchRow label="An action needs approval" value={shows("approvals")} disabled={stuck} onValueChange={flipApprovals} />
-          <SwitchRow label="A turn finishes" value={shows("turns")} disabled={stuck} first={false} onValueChange={flipTurns} />
-          <SwitchRow label="A session hits an error" value={shows("errors")} disabled={stuck} first={false} onValueChange={flipErrors} />
-          {pushWords !== null ? (
-            <StatusLine text={pushWords} size="caption" style={styles.words} />
-          ) : null}
-        </Card>
-
-        {supported ? (
-          <Card title="Live Activity">
-            <SwitchRow label="Show sessions in the Dynamic Island" accessibilityLabel="Live Activity" value={saved.liveActivity} onValueChange={onLive} />
-            <Text style={[type.caption, styles.words, { color: theme.muted }]}>
-              {"While the app is away, your Macs start it with no names or commands: only whether a session runs or waits, and since when."}
-            </Text>
-            {liveError ? (
-              <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
-            ) : null}
-          </Card>
-        ) : null}
-
-        <Card title="Face ID to allow">
-          <SwitchRow label="Ask before allowing" accessibilityLabel="Face ID to allow" value={saved.faceId} onValueChange={flip} />
-          <Text style={[type.caption, styles.words, { color: theme.muted }]}>
-            {"Allowing an agent's request asks for Face ID. Full access always asks."}
-          </Text>
-          {error ? (
-            <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
-          ) : null}
-        </Card>
+        <MachinesCard macs={macs} phone={saved.deviceName ?? hub.initialName()} />
+        <NotifyCard notifications={saved.notifications} kinds={saved.pushKinds} notice={pushNotice} />
+        {live !== null ? <LiveActivityCard live={live} on={saved.liveActivity} /> : null}
+        <FaceIdCard on={saved.faceId} />
 
         <CryptoSpeed />
 
@@ -199,84 +68,6 @@ export default function Settings() {
     </View>
   );
 }
-
-interface MachineRowProps {
-  mac: MacInfo;
-  /** The first row of its card: no rule above it. */
-  first: boolean;
-  /** Renames Mac `id`; false when the name was not kept. Stable. */
-  onRename: (id: string, name: string) => Promise<boolean>;
-  /** Asks, then unpairs `mac`. Stable. */
-  onUnpair: (mac: MacInfo) => void;
-}
-
-/** One paired Mac: its name and its own link's state, its relay (muted) under it, and Rename and
- * Unpair. Rename opens a field in place: 1 to 40 characters, cleaned as the Fleet keeps them. */
-const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: MachineRowProps) {
-  const theme = useTheme();
-  const alive = useAlive();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState(false);
-  const hub = useHub(mac.id);
-  const tried = useTried(mac.id);
-  const online = hub === "ready";
-  const name = draft === null ? null : cleanMacName(draft);
-
-  const startRename = useCallback(() => {
-    setError(false);
-    setDraft(mac.macName);
-  }, [mac.macName]);
-  const cancel = useCallback(() => setDraft(null), []);
-  const save = useCallback(async () => {
-    if (name === null) return;
-    const kept = await onRename(mac.id, name);
-    if (!alive()) return;
-    setDraft(null);
-    setError(!kept);
-  }, [alive, mac.id, name, onRename]);
-  const { go: onSave } = useSingleFlight(save);
-  const unpair = useCallback(() => onUnpair(mac), [mac, onUnpair]);
-
-  return (
-    <View testID={`machine-${mac.id}`} style={first ? null : [styles.rule, { borderTopColor: theme.edge }]}>
-      <View style={styles.row}>
-        <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>
-          <Text style={{ color: online ? theme.accent : theme.muted }}>{online ? "●" : "○"}</Text>
-          {` ${mac.macName}`}
-        </Text>
-        <Text style={[type.body, { color: theme.muted }]}>{machineWords(hub, tried)}</Text>
-      </View>
-      <Text numberOfLines={1} style={[type.label, { color: theme.muted }]}>
-        {mac.relay}
-      </Text>
-      {draft === null ? (
-        <View style={styles.actions}>
-          <Button label="Rename" accessibilityLabel={`Rename ${mac.macName}`} onPress={startRename} />
-          <Button label="Unpair" accessibilityLabel={`Unpair ${mac.macName}`} onPress={unpair} />
-        </View>
-      ) : (
-        <View style={styles.rename}>
-          <TextInput
-            style={[type.body, styles.field, { color: theme.fg, backgroundColor: theme.panel, borderColor: theme.edge }]}
-            value={draft}
-            onChangeText={setDraft}
-            maxLength={MAC_NAME_CHARS}
-            autoFocus
-            autoCorrect={false}
-            accessibilityLabel={`New name for ${mac.macName}`}
-          />
-          <View style={styles.actions}>
-            <Button label="Save" accessibilityLabel="Save the name" variant="primary" disabled={name === null} onPress={onSave} />
-            <Button label="Cancel" accessibilityLabel="Cancel renaming" onPress={cancel} />
-          </View>
-        </View>
-      )}
-      {error ? (
-        <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
-      ) : null}
-    </View>
-  );
-});
 
 /** How fast this phone encrypts: Measure runs the speed measurement here and shows the mean
  * handshake time and the rate. In every build, because the number that counts is the optimised
@@ -305,8 +96,8 @@ const CryptoSpeed = memo(function CryptoSpeed() {
   }, [alive]);
   return (
     <Card title="Encryption speed">
-      <View style={styles.row}>
-        <Text style={[type.body, styles.grow, { color: words === null ? theme.muted : theme.fg }]}>
+      <View style={cards.row}>
+        <Text style={[type.body, cards.grow, { color: words === null ? theme.muted : theme.fg }]}>
           {words ?? "Not measured"}
         </Text>
         <Button
@@ -321,52 +112,7 @@ const CryptoSpeed = memo(function CryptoSpeed() {
   );
 });
 
-interface SwitchRowProps {
-  label: string;
-  /** What a screen reader says for the switch; the label when not given. */
-  accessibilityLabel?: string;
-  value: boolean;
-  disabled?: boolean;
-  /** Not the first row of its card: a rule above it. */
-  first?: boolean;
-  onValueChange?: (on: boolean) => void;
-}
-
-/** One row of switches: the label on the left, the switch on the right. */
-const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, value, disabled = false, first = true, onValueChange }: SwitchRowProps) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.switchRow, first ? null : [styles.rule, { borderTopColor: theme.edge }]]}>
-      <View style={styles.grow}>
-        <Text style={[type.body, { color: disabled ? theme.muted : theme.fg }]}>{label}</Text>
-      </View>
-      <Switch
-        accessibilityRole="switch"
-        accessibilityLabel={accessibilityLabel ?? label}
-        value={value}
-        disabled={disabled}
-        onValueChange={onValueChange}
-        hitSlop={HIT}
-        trackColor={{ false: theme.edge, true: theme.accent }}
-      />
-    </View>
-  );
-});
-
-const HIT = { top: 8, bottom: 8, left: 8, right: 8 } as const;
-const noSubscribe = (): (() => void) => () => undefined;
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: layout.side, paddingTop: spacing.lg, gap: spacing.xl },
-  row: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
-  rule: { borderTopWidth: 1 },
-  right: { textAlign: "right" },
-  actions: { flexDirection: "row", gap: spacing.md, paddingVertical: spacing.sm },
-  rename: { gap: spacing.xs, paddingTop: spacing.sm },
-  field: { minHeight: 44, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: spacing.md },
-  add: { alignSelf: "flex-start", paddingHorizontal: 0 },
-  switchRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: spacing.md },
-  grow: { flex: 1 },
-  words: { paddingBottom: spacing.sm },
 });

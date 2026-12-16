@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react-native";
+import { Profiler, type ReactNode } from "react";
 
-import { useSingleFlight } from "./useSingleFlight";
+import { useOneAtATime, useSingleFlight } from "./useSingleFlight";
 
 describe("useSingleFlight", () => {
   it("runs one at a time, and says while it is out", async () => {
@@ -39,5 +40,35 @@ describe("useSingleFlight", () => {
     await act(async () => finish());
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+});
+
+describe("useOneAtATime", () => {
+  it("runs one at a time, then again once the first is done, and draws nothing for it", async () => {
+    let finish: () => void = () => undefined;
+    const run = jest.fn((_n: number) => new Promise<void>((resolve) => (finish = resolve)));
+    let draws = 0;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <Profiler id="guard" onRender={() => void (draws += 1)}>
+        {children}
+      </Profiler>
+    );
+    const { result } = await renderHook(() => useOneAtATime(run), { wrapper });
+    draws = 0;
+    await act(async () => result.current(1));
+    await act(async () => result.current(2));
+    expect(run.mock.calls).toEqual([[1]]);
+    await act(async () => finish());
+    await act(async () => result.current(3));
+    expect(run.mock.calls).toEqual([[1], [3]]);
+    expect(draws).toBe(0);
+  });
+
+  it("is the same function while the run is", async () => {
+    const run = jest.fn(async () => undefined);
+    const { result, rerender } = await renderHook(() => useOneAtATime(run));
+    const first = result.current;
+    await rerender({});
+    expect(result.current).toBe(first);
   });
 });
