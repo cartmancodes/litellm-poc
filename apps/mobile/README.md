@@ -38,6 +38,7 @@ build. Never pair a development build with the Mac you use every day: see
 | `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |
 | `npm run contract` | Runs the real `HubClient` against the real `octet hub` (see below) |
+| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode |
 
 `make mobile-check` from the repository root runs typecheck, lint, tests and the timed budgets, as CI does.
 
@@ -353,10 +354,21 @@ shows no switch for it.
   in the phone's settings, it acts as the switch off (and hides it); turned back on, it registers
   again, and the switch in Settings comes and goes with it. A dismissed activity is not started
   again by opening the app, only by a change. One that lands while the switch is off is ended.
-- **Not built yet.** The Swift (`modules/octet-live` and `targets/octet-live`) can't be built here
-  (no iOS SDK): it is checked as text by its tests, parsed with `swiftc -parse`, and type-checked
-  against the Mac Catalyst SDK's ActivityKit and WidgetKit, and is unverified until the first device
-  build. The device pass below starts with it.
+- **What is checked, and what still needs a phone.** The module (`modules/octet-live/ios`) and the
+  widget (`targets/octet-live`) share one file of constants, `OctetLiveShared.swift`, kept twice as
+  the same bytes. Checked automatically:
+  - `npm test`: `native.contract.test.ts` holds the cross-file contracts (the two copies equal, each
+    shared constant equal to the TypeScript one, the attributes type and its fields, the kinds and
+    their poses, the App Group, the entitlements, the iOS floors, `STALE_AFTER` against the hub's);
+    `native.source.test.ts` pins the Swift's statements, and is expected to change with the Swift.
+  - `npm run swift:check`: type-checks the widget's Swift, `_shared` included, against the iOS
+    simulator SDK at its 17.2 floor. It needs Xcode (it uses `/Applications/Xcode.app` when the
+    selected developer directory has no iOS SDK) and is skipped, passing, without it, as on Linux CI.
+
+  The module's Swift imports `ExpoModulesCore`, so only an app build compiles it: run
+  `npx expo prebuild --platform ios` in a scratch copy of this folder, `pod install`, then build the
+  `Octet` scheme for the iOS simulator. Nothing automatic builds it. Only a phone shows whether the
+  activity starts, updates, dims, ends and answers Deny: the device pass below.
 
 ## Device pass
 
@@ -399,7 +411,7 @@ workspace. Tick each one on each phone.
 - [ ] Rename a Mac; unpair it while its conversation is open: the app goes back to the Inbox and
       the other Mac keeps working.
 - [ ] Live Activity (iPhone, iOS 17.2 or later): `npx expo prebuild` and the device build succeed
-      with the widget target (the Swift has never been compiled before this). On iOS 16.4–17.1 the
+      with the widget target (the Swift has been built only for the simulator). On iOS 16.4–17.1 the
       app installs and runs with no Live Activity and no switch.
 - [ ] With the app open, start a turn: the Island shows the coding mascot and the time; an approval
       shows the approval pose, the session's name and its command; the activity ends 5 minutes after

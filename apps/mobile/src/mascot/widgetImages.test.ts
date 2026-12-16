@@ -7,7 +7,7 @@ import { inflateSync } from "node:zlib";
 
 import widgetPoses from "../../scripts/widgetPoses.json";
 import type { ActivityKind } from "../../modules/octet-live";
-import { POSES, type PoseName } from "./poses";
+import { POSE_NAMES, POSES, type PoseName } from "./poses";
 
 /** The widget's pose for each activity kind (scripts/mascot.mjs's `WIDGET_POSES`). */
 const WIDGET_POSES: Record<ActivityKind, string> = widgetPoses;
@@ -73,6 +73,7 @@ describe("the widget's mascot images", () => {
     };
     expect(contents.images).toEqual([{ filename: `mascot-${pose}.png`, idiom: "universal" }]);
     const image = decode(path.join(dir, `mascot-${pose}.png`));
+    expect(POSE_NAMES).toContain(pose);
     const expected = rasterize(pose as PoseName);
     expect([image.width, image.height]).toEqual([expected.width, expected.height]);
     expect(image.rgba.equals(expected.rgba)).toBe(true);

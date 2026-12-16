@@ -5,14 +5,29 @@ import WidgetKit
 
 // The Live Activity in the Dynamic Island and on the Lock Screen. Its text comes only from the
 // content state (kind, approvals, since) and from the App Group, where the app writes
-// {"<channel id>/<raw session>": {name, command, approval}}; the push itself names nothing. The
-// keys match modules/octet-live/ios/OctetLiveModule.swift.
-private let appGroup = "group.dev.octet.mobile"
+// {"<channel id>/<raw session>": {name, command, approval}}; the push itself names nothing. The App
+// Group and the size limit are _shared/OctetLiveShared.swift's; the entries key matches
+// modules/octet-live/ios/OctetLiveModule.swift.
 private let entriesKey = "entries"
-/// The module refuses anything larger; a store past this is not read at all.
-private let entriesByteLimit = 64 * 1024
 /// How much of a stale activity's content shows: dimmed, so it reads as old at a glance.
 private let staleOpacity = 0.45
+
+extension View {
+  /// At `staleOpacity` when the activity is stale, so it reads as old; as it is otherwise.
+  func dimmed(_ stale: Bool) -> some View {
+    opacity(stale ? staleOpacity : 1)
+  }
+}
+
+/// The content state's kind, as the hub and the app send it. A word the widget doesn't know shows
+/// as running, as it always has.
+private enum Kind: String {
+  case running, approval, done
+
+  init(wire: String) {
+    self = Kind(rawValue: wire) ?? .running
+  }
+}
 
 /// Where the particulars and the buttons are drawn. iOS caps the expanded Island at 160 points, so
 /// there the command takes one line and Deny and Allow are 32 points tall; the Lock Screen has room
@@ -47,6 +62,7 @@ private func clip(_ text: String, _ limit: Int) -> String? {
 /// What one content state shows.
 private struct Shown {
   let state: OctetActivity.ContentState
+  let kind: Kind
   let entry: Entry?
   /// ActivityKit's word that the activity is past its stale-date (the hub and the app set one 15
   /// minutes on): nobody has updated it since, so what it shows may be old.
@@ -54,14 +70,15 @@ private struct Shown {
 
   init(_ state: OctetActivity.ContentState, stale: Bool) {
     self.state = state
+    self.kind = Kind(wire: state.kind)
     self.stale = stale
     self.entry = Shown.entry(forKey: state.mac + "/" + state.session)
   }
 
   /// Reads only this session's entry, so another malformed entry hides nothing here.
   static func entry(forKey key: String) -> Entry? {
-    guard let json = UserDefaults(suiteName: appGroup)?.string(forKey: entriesKey),
-      json.utf8.count <= entriesByteLimit,
+    guard let json = UserDefaults(suiteName: OctetLiveKeys.appGroup)?.string(forKey: entriesKey),
+      json.utf8.count <= OctetLiveLimits.entriesBytes,
       let entries = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
       let entry = entries[key] as? [String: Any],
       let name = entry["name"] as? String,
@@ -70,31 +87,29 @@ private struct Shown {
     return Entry(name: name, command: command, approval: entry["approval"] as? String)
   }
 
-  var isApproval: Bool { state.kind == "approval" }
-  var isDone: Bool { state.kind == "done" }
   var since: Date { Date(timeIntervalSince1970: state.since) }
 
-  /// One pose per kind: running codes, an approval asks, done succeeds.
-  var pose: String {
-    if isApproval { return "mascot-approval" }
-    if isDone { return "mascot-success" }
-    return "mascot-coding"
+  /// One look per kind: running codes, an approval asks, done succeeds; only done stops the clock.
+  var look: (pose: String, title: String, showsTimer: Bool) {
+    switch kind {
+    case .running: return ("mascot-coding", "Session running", true)
+    case .approval: return ("mascot-approval", waiting, true)
+    case .done: return ("mascot-success", "Done", false)
+    }
   }
 
-  var title: String {
-    if isApproval {
-      if entry != nil || state.approvals == 0 { return "Approval waiting" }
-      return state.approvals == 1 ? "1 approval waiting" : "\(state.approvals) approvals waiting"
-    }
-    return isDone ? "Done" : "Session running"
+  /// An approval's title: how many wait, when the app shared no particulars for this one.
+  private var waiting: String {
+    if entry != nil || state.approvals == 0 { return "Approval waiting" }
+    return state.approvals == 1 ? "1 approval waiting" : "\(state.approvals) approvals waiting"
   }
 
   var name: String? { entry.flatMap { clip($0.name, 80) } }
-  var command: String? { isApproval ? entry.flatMap { clip($0.command, 200) } : nil }
+  var command: String? { kind == .approval ? entry.flatMap { clip($0.command, 200) } : nil }
 
   /// The approval's id, when the app shared one for this session.
   var approval: String? {
-    guard isApproval, let id = entry?.approval, !id.isEmpty else { return nil }
+    guard kind == .approval, let id = entry?.approval, !id.isEmpty else { return nil }
     return id
   }
 
@@ -135,12 +150,12 @@ private struct Elapsed: View {
   let shown: Shown
 
   var body: some View {
-    if shown.isDone {
-      Image(systemName: "checkmark")
-    } else {
+    if shown.look.showsTimer {
       Text(shown.since, style: .timer)
         .monospacedDigit()
         .multilineTextAlignment(.trailing)
+    } else {
+      Image(systemName: "checkmark")
     }
   }
 }
@@ -188,7 +203,7 @@ private struct Details: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(shown.title)
+      Text(shown.look.title)
         .font(.headline)
         .lineLimit(1)
       Particulars(shown: shown, place: .lockScreen)
@@ -233,17 +248,17 @@ private struct LockScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .center, spacing: 10) {
-        MascotImage(pose: shown.pose, height: 36)
+        MascotImage(pose: shown.look.pose, height: 36)
         Details(shown: shown)
         Spacer(minLength: 0)
         Elapsed(shown: shown)
           .font(.headline)
           .frame(maxWidth: 72, alignment: .trailing)
       }
-      .opacity(shown.stale ? staleOpacity : 1)
-      if shown.isApproval {
+      .dimmed(shown.stale)
+      if shown.kind == .approval {
         Actions(shown: shown, place: .lockScreen)
-          .opacity(shown.stale ? staleOpacity : 1)
+          .dimmed(shown.stale)
       }
       StaleLabel(shown: shown)
     }
@@ -255,7 +270,7 @@ private struct CompactTrailing: View {
   let shown: Shown
 
   var body: some View {
-    if shown.isApproval {
+    if shown.kind == .approval {
       Text("\(max(shown.state.approvals, 1))")
         .font(.headline)
         .foregroundStyle(.orange)
@@ -275,42 +290,42 @@ struct OctetLiveWidget: Widget {
       let shown = Shown(context.state, stale: context.isStale)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          MascotImage(pose: shown.pose, height: 36)
-            .opacity(shown.stale ? staleOpacity : 1)
+          MascotImage(pose: shown.look.pose, height: 36)
+            .dimmed(shown.stale)
         }
         DynamicIslandExpandedRegion(.trailing) {
           Elapsed(shown: shown)
             .font(.headline)
             .frame(maxWidth: 72, alignment: .trailing)
-            .opacity(shown.stale ? staleOpacity : 1)
+            .dimmed(shown.stale)
         }
         DynamicIslandExpandedRegion(.center) {
           VStack(spacing: 2) {
-            Text(shown.title)
+            Text(shown.look.title)
               .font(.headline)
               .lineLimit(1)
-              .opacity(shown.stale ? staleOpacity : 1)
+              .dimmed(shown.stale)
             StaleLabel(shown: shown)
           }
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 4) {
             Particulars(shown: shown, place: .island)
-            if shown.isApproval {
+            if shown.kind == .approval {
               Actions(shown: shown, place: .island)
             }
           }
-          .opacity(shown.stale ? staleOpacity : 1)
+          .dimmed(shown.stale)
         }
       } compactLeading: {
-        MascotImage(pose: shown.pose, height: 18)
-          .opacity(shown.stale ? staleOpacity : 1)
+        MascotImage(pose: shown.look.pose, height: 18)
+          .dimmed(shown.stale)
       } compactTrailing: {
         CompactTrailing(shown: shown)
-          .opacity(shown.stale ? staleOpacity : 1)
+          .dimmed(shown.stale)
       } minimal: {
-        MascotImage(pose: shown.pose, height: 16)
-          .opacity(shown.stale ? staleOpacity : 1)
+        MascotImage(pose: shown.look.pose, height: 16)
+          .dimmed(shown.stale)
       }
       .widgetURL(shown.inboxURL)
     }

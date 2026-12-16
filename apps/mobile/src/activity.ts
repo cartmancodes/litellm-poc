@@ -495,8 +495,8 @@ export class LiveActivity {
 
   // Tokens
 
-  private startToken(token: string | null): void {
-    if (token === null || token === this.tokens.start) return;
+  private startToken(token: string): void {
+    if (token === this.tokens.start) return;
     this.tokens = { ...this.tokens, start: token };
     this.registrar.syncAll();
   }

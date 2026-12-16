@@ -12,6 +12,7 @@
     "export:check": "expo export --platform ios --platform android --output-dir /tmp/octet-export",
     "contract": "OCTET_CONTRACT=1 jest --config contract/jest.config.js --runInBand",
     "perf": "jest --config perf/jest.config.js --runInBand",
+    "swift:check": "sh scripts/swift-check.sh",
     "coverage": "jest --coverage --coverageReporters=text-summary"
   },
   "dependencies": {

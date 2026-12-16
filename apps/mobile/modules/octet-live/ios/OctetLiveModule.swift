@@ -3,27 +3,13 @@ import ExpoModulesCore
 import Foundation
 import UIKit
 
-// The App Group the widget shares, and the keys both sides use. Tests hold these strings equal in
-// this file, targets/octet-live/OctetLiveWidget.swift and targets/octet-live/_shared/DenyIntent.swift.
-private let appGroup = "group.dev.octet.mobile"
+// The App Group, its Deny keys and the limits come from OctetLiveShared.swift, which the widget
+// shares byte for byte. The other keys both sides use: tests hold these strings equal in this file,
+// targets/octet-live/OctetLiveWidget.swift and targets/octet-live/_shared/DenyIntent.swift.
 private let entriesKey = "entries"
-/// The entries JSON may be at most this many bytes, with at most this many sessions.
-private let entriesByteLimit = 64 * 1024
-private let entriesLimit = 64
-/// Each Deny tapped in the widget waits under its own `deny.<uuid>` key.
-private let denyPrefix = "deny."
 private let denyNotification = "dev.octet.mobile.deny"
-/// The app's ack of each Deny, `denied.<uuid>`, written once JavaScript says its send settled:
-/// DenyIntent waits for it before it returns (and iOS suspends the app).
-private let deniedPrefix = "denied."
 /// The longest the app holds background time for one send, if JavaScript never says it settled.
 private let holdLimit: TimeInterval = 10
-/// A Deny older than this is dropped, not sent: its approval has long moved on.
-private let denyMaxAge: TimeInterval = 10 * 60
-/// How long a start or update shows before iOS marks it stale, unless another comes: the hub's
-/// STALE_AFTER (crates/octet-hub/src/activity.rs), so an activity the app drove dims like one
-/// the hub pushed when nobody can update it.
-private let staleAfter: TimeInterval = 15 * 60
 /// The activity ids remembered in the order first seen; past this many the oldest are forgotten.
 private let seenLimit = 32
 
@@ -41,13 +27,14 @@ extension ActivityStateRecord {
   var content: ActivityContent<OctetActivity.ContentState> {
     let state = OctetActivity.ContentState(
       kind: kind, session: session, mac: mac, since: since, approvals: approvals)
-    return ActivityContent(state: state, staleDate: Date().addingTimeInterval(staleAfter))
+    return ActivityContent(
+      state: state, staleDate: Date().addingTimeInterval(OctetLiveLimits.staleAfter))
   }
 }
 
 final class InvalidEntriesException: Exception, @unchecked Sendable {
   override var reason: String {
-    "entries must be a JSON object of at most \(entriesLimit) objects of strings, within \(entriesByteLimit) bytes"
+    "entries must be a JSON object of at most \(OctetLiveLimits.entries) objects of strings, within \(OctetLiveLimits.entriesBytes) bytes"
   }
 }
 
@@ -128,9 +115,9 @@ public final class OctetLiveModule: Module, @unchecked Sendable {
     // The app's cleaned and bounded {"<channel id>/<raw>": {name, command, approval}} as JSON.
     // Anything larger or of another shape is refused, and what the widget had stays as it was.
     AsyncFunction("setEntries") { (json: String) throws in
-      guard json.utf8.count <= entriesByteLimit,
+      guard json.utf8.count <= OctetLiveLimits.entriesBytes,
         let entries = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-        entries.count <= entriesLimit,
+        entries.count <= OctetLiveLimits.entries,
         entries.values.allSatisfy({ value in
           guard let entry = value as? [String: Any] else { return false }
           return entry.values.allSatisfy { $0 is String }
@@ -138,7 +125,7 @@ public final class OctetLiveModule: Module, @unchecked Sendable {
       else {
         throw InvalidEntriesException()
       }
-      let defaults = UserDefaults(suiteName: appGroup)
+      let defaults = UserDefaults(suiteName: OctetLiveKeys.appGroup)
       defaults?.set(json, forKey: entriesKey)
     }
 
@@ -147,7 +134,8 @@ public final class OctetLiveModule: Module, @unchecked Sendable {
     Function("denySettled") { (id: String) in
       guard UUID(uuidString: id) != nil else { return }
       self.release("deny:" + id)
-      UserDefaults(suiteName: appGroup)?.set(Date().timeIntervalSince1970, forKey: deniedPrefix + id)
+      UserDefaults(suiteName: OctetLiveKeys.appGroup)?.set(
+        Date().timeIntervalSince1970, forKey: OctetLiveKeys.deniedPrefix + id)
     }
 
     // The token hand-over in the background settled (or there was none to make).
@@ -355,21 +343,23 @@ public final class OctetLiveModule: Module, @unchecked Sendable {
     denyQueue.async { [weak self] in self?.drainDenies() }
   }
 
-  /// Emits every waiting `deny.<uuid>` younger than `denyMaxAge`, then removes that one key. Each
-  /// Deny has a key of its own, so there is no shared list to read, change and write back.
+  /// Emits every waiting `deny.<uuid>` younger than `OctetLiveLimits.denyMaxAge`, then removes that
+  /// one key. Each Deny has a key of its own, so there is no shared list to read, change and write
+  /// back.
   private func drainDenies() {
-    guard let defaults = UserDefaults(suiteName: appGroup) else { return }
+    guard let defaults = UserDefaults(suiteName: OctetLiveKeys.appGroup) else { return }
     let now = Date().timeIntervalSince1970
-    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(denyPrefix) {
+    for key in defaults.dictionaryRepresentation().keys
+    where key.hasPrefix(OctetLiveKeys.denyPrefix) {
       if let deny = defaults.dictionary(forKey: key),
         let mac = deny["mac"] as? String,
         let session = deny["session"] as? String,
         let approval = deny["approval"] as? String,
         let at = deny["at"] as? Double,
-        abs(now - at) <= denyMaxAge
+        abs(now - at) <= OctetLiveLimits.denyMaxAge
       {
         // The app keeps running until JavaScript says this one's send settled (`denySettled`).
-        let id = String(key.dropFirst(denyPrefix.count))
+        let id = String(key.dropFirst(OctetLiveKeys.denyPrefix.count))
         hold("deny:" + id, away: false)
         sendEvent("deny", ["mac": mac, "session": session, "approval": approval, "id": id])
       }

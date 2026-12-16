@@ -12,7 +12,7 @@ import { hasEnded, type OctetStore } from "./store";
 const DENIES_SEEN = 64;
 /** Denies kept for a Mac out of reach, at most, and for how long: the native side drops older. */
 export const DENIES_HELD = 16;
-const DENY_MAX_AGE_MS = 10 * 60_000;
+export const DENY_MAX_AGE_MS = 10 * 60_000;
 
 /** What Deny needs of the Fleet (src/hub.ts). */
 export interface DenyFleet {

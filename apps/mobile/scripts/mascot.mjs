@@ -15,16 +15,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
-import widgetPoses from "./widgetPoses.json" with { type: "json" };
-
 const here = path.dirname(fileURLToPath(import.meta.url));
 const svgDir = path.resolve(here, "..", "..", "..", "docs", "design", "octet-agent-modes");
 const outFile = path.resolve(here, "..", "src", "mascot", "poses.ts");
 const widgetAssets = path.resolve(here, "..", "targets", "octet-live", "Assets.xcassets");
 
 /** The widget's pose for each activity kind: running codes, an approval asks, done succeeds. The
- * list is scripts/widgetPoses.json, which the tests read too (a jest test can't import this file). */
-export const WIDGET_POSES = widgetPoses;
+ * list is scripts/widgetPoses.json, which the tests read too (a jest test can't import this file).
+ * Read as text, not imported: a JSON import warns on some Node 22 versions. */
+export const WIDGET_POSES = JSON.parse(readFileSync(new URL("./widgetPoses.json", import.meta.url), "utf8"));
 
 export const POSES = [
   "idle",
