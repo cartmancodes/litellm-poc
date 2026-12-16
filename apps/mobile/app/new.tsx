@@ -7,10 +7,12 @@ import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
 import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/components/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, isSlash, PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, useSend } from "../src/components/send";
+import { failure, useSend } from "../src/components/send";
 import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/hub";
 import { macStatus } from "../src/macs";
+import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
+import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
 import { modelsFor } from "../src/recent";
 import { sessionName } from "../src/sessions";
@@ -18,7 +20,6 @@ import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, typ
 import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
 import { spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
-import { utf8Length } from "../src/util/utf8";
 
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
@@ -26,16 +27,16 @@ const LOADING_FOLDERS = "Loading the Mac's folders…";
 const KEPT_TEXT = "Your text is in the prompt.";
 const ARMED_HINT = `Type ${FULL_ACCESS_WORDS} below to start.`;
 
-const ENGINES: readonly Engine[] = ["claude", "codex", "opencode", "antigravity"];
 /** What a tap on the mode chip cycles through, null (the Mac's default) first: full access is
  * never one of these. */
-const MODES: readonly (Mode | null)[] = [null, "ask", "accept-edits", "auto"];
+const MODES: readonly (Mode | null)[] = [null, ...PLAIN_MODES];
 
 /** Why `text` cannot be the first prompt, or null. */
 function refusal(text: string): string | null {
   if (text.trim() === "") return EMPTY_PROMPT;
   if (isSlash(text)) return SLASH_NOTE;
-  if (utf8Length(text) > PROMPT_LIMIT) return TOO_LONG;
+  // 128 is the longest session id (`src/macs.ts`); the real one is not known yet.
+  if (tooLong(text, "prompt", "x".repeat(128))) return TOO_LONG;
   return null;
 }
 
@@ -203,7 +204,7 @@ export default function NewSession() {
   }, [workspaces, workspace, disarm, foldersLoaded]);
   const onEngine = useCallback(() => {
     disarm();
-    setEngine((e) => ENGINES[(ENGINES.indexOf(e) + 1) % ENGINES.length] ?? "claude");
+    setEngine((e) => STARTABLE_ENGINES[(STARTABLE_ENGINES.indexOf(e) + 1) % STARTABLE_ENGINES.length] ?? "claude");
   }, [disarm]);
   const onMode = useCallback(() => {
     disarm();

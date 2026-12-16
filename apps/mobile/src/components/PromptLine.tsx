@@ -7,13 +7,13 @@ import type { CommandName, Engine, Mode, Phase } from "../protocol";
 import { shortId } from "../session";
 import { octetStore, useDraft, useReplying, useSent } from "../store";
 import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
-import { utf8Length } from "../util/utf8";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "./deskCommand";
 import { KeyBar } from "./KeyBar";
 import type { Permission } from "./PermissionCard";
-import { fitsFrame } from "../client/HubClient";
-import { PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, isSlash, useAction, useAlive, type Send } from "./send";
+import { PLAIN_MODES } from "../model/enums";
+import { SLASH_NOTE, TOO_LONG, isSlash, tooLong } from "../prompt";
+import { useAction, useAlive, type Send } from "./send";
 import { SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
 
 /** The prompt's placeholder, by state (the spec's words). */
@@ -49,7 +49,6 @@ const DESK_COMMAND = {
 
 /** The modes ⇧tab and /mode cycle through. Full access is never among them: it has its own
  * guarded flow in the ▾ menu. */
-const CYCLE: readonly Mode[] = ["ask", "accept-edits", "auto"];
 
 /**
  * The mode after `current`: ask → accept-edits → auto → ask, keeping to the modes the session
@@ -57,7 +56,7 @@ const CYCLE: readonly Mode[] = ["ask", "accept-edits", "auto"];
  * full access it goes to the first. Null when there is no other mode to go to.
  */
 export function nextMode(current: Mode, offered: readonly Mode[] | null): Mode | null {
-  const cycle = CYCLE.filter((m) => offered === null || offered.includes(m));
+  const cycle = PLAIN_MODES.filter((m) => offered === null || offered.includes(m));
   if (cycle.length === 0) return null;
   const next = cycle[(cycle.indexOf(current) + 1) % cycle.length];
   return next === undefined || next === current ? null : next;
@@ -359,7 +358,7 @@ export const PromptLine = memo(function PromptLine({
     // The bytes, then the frame they make: JSON escaping can grow a text within the limit past
     // what the hub takes. Checked before anything goes, so no approval is denied for a prompt
     // that can't follow it.
-    if (utf8Length(sent) > PROMPT_LIMIT || !fitsFrame({ type: front || !steers ? "prompt" : "steer", session, text: sent })) {
+    if (tooLong(sent, front || !steers ? "prompt" : "steer", session)) {
       failPrompt({ text: TOO_LONG, retry: false });
       return;
     }

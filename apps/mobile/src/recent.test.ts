@@ -1,4 +1,5 @@
 import type { CatalogInfo, RecentInfo } from "./protocol";
+import { ENGINES } from "./model/enums";
 import { modelsFor, recentItems, startedAgo, tmuxOfAck, workspaceChoices } from "./recent";
 import { info } from "./testing/builders";
 
@@ -77,6 +78,11 @@ describe("tmuxOfAck", () => {
 });
 
 describe("recentItems", () => {
+  it("keeps a recent session of every engine the app knows", () => {
+    for (const engine of ENGINES) {
+      expect(recentItems({ type: "recent", req: 1, items: [{ ...recent("/w"), engine }] })).toHaveLength(1);
+    }
+  });
   const item = (extra: Record<string, unknown> = {}) => ({
     engine: "claude",
     workspace: "/Users/me/octet",

@@ -1,15 +1,14 @@
 // What the Recent and New screen derives: how long ago a session started, which workspaces and
 // models can be offered, and the tmux name in the hub's start ack. Pure; the screen draws it.
+import { ENGINES, member } from "./model/enums";
 import { FIELD_CHARS, field } from "./model/text";
 import type { CatalogInfo, Engine, ModelInfo, RecentInfo, SessionInfo } from "./protocol";
 import { folderName } from "./sessions";
 
-const ENGINES: readonly string[] = ["antigravity", "claude", "codex", "demo", "opencode"];
-
 const isItem = (r: unknown): r is RecentInfo =>
   typeof r === "object" &&
   r !== null &&
-  ENGINES.includes((r as RecentInfo).engine) &&
+  member(ENGINES, (r as RecentInfo).engine) !== null &&
   typeof (r as RecentInfo).workspace === "string" &&
   typeof (r as RecentInfo).session === "string" &&
   typeof (r as RecentInfo).title === "string" &&

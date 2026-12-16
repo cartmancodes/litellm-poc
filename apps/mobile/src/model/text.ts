@@ -35,6 +35,12 @@ const isInvisible = (cp: number): boolean => cp === 0x200b || cp === 0x2060 || c
 const isControl = (cp: number): boolean => cp < 0x20 || (cp >= 0x7f && cp <= 0x9f);
 const isSurrogate = (cp: number): boolean => cp >= 0xd800 && cp <= 0xdfff;
 
+/** How the hub marks a string it shortened (`clip`, crates/octet-tui/src/bridge.rs). */
+export const isHubClipped = (text: string): boolean => text.endsWith("…");
+
+/** The hub's last entry of a file list it cut: `+N more` (`gist`, crates/octet-hub/src/sessions.rs). */
+export const isMoreFiles = (text: string): boolean => /^\+\d+ more$/.test(text);
+
 /**
  * `text` without terminal escapes, control characters (but newlines), bidi controls and lone
  * surrogates, tabs as four spaces; and where the escape state ends. Lone surrogates cannot be

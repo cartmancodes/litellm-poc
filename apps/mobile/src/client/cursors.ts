@@ -1,7 +1,5 @@
+import { MAX_JOURNALS } from "../model/session";
 import type { Cursor, ReplayFrom } from "../protocol";
-
-/** Journals remembered per session; a session rarely has more than a handful. */
-export const MAX_JOURNALS = 64;
 
 interface Track {
   /** The last `seq` taken from each journal. `seq` only rises within a journal, so this is all

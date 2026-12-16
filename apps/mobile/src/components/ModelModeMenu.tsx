@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { RequestBody } from "../client/HubClient";
+import { PLAIN_MODES } from "../model/enums";
 import type { CatalogInfo, Engine, Mode, ModelInfo } from "../protocol";
 import { shortId } from "../session";
 import { clipLabel, engineName } from "../sessions";
@@ -28,9 +29,6 @@ export const MODE_HELP: Record<Mode, string> = {
 };
 /** How long a hidden menu waits on iOS for its Modal's `onDismiss` before calling itself gone. */
 export const MENU_DISMISS_MS = 400;
-
-/** The modes the segmented control offers; full access has its own guarded row. */
-const PLAIN_MODES: readonly Mode[] = ["ask", "accept-edits", "auto"];
 
 /** The scrim is dark ink in both themes. */
 const INK = dark.bg;

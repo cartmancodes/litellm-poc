@@ -7,16 +7,13 @@ import { useLinks } from "../hub";
 import { sendTo, sendVia } from "../sendVia";
 import { WRONG } from "../words";
 
+export { APPROVAL_DEMO, PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, isSlash } from "../prompt";
 export { CHOOSE_MAC, UNREACHABLE, sendTo, sendVia } from "../sendVia";
 
 /** Sends a command to the Mac; resolves on its ack, rejects with a `Refusal`. */
 export type Send = (body: RequestBody) => Promise<unknown>;
 
-/** The hub's PROMPT_LIMIT: a prompt or steer longer than this many UTF-8 bytes is refused. */
-export const PROMPT_LIMIT = 65_536;
-export const TOO_LONG = "That's too long to send (64 KB max).";
 export const LOST = "Not sure this reached the Mac. Check the session before sending again.";
-export const SLASH_NOTE = "Slash commands run on the desk";
 
 /** What to tell the user about a failed command, and whether to offer "Try again". */
 export interface Failure {
@@ -50,21 +47,6 @@ export function useSend(key?: string): Send {
 export function useSendTo(mac: string | undefined): Send {
   const links = useLinks();
   return useCallback<Send>((body) => sendTo(links, mac, body), [links, mac]);
-}
-
-/** The approval demo, which the desk sends as a prompt (`APPROVAL_DEMO`,
- * crates/octet-engine/src/live/mod.rs, re-exported by octet-core). */
-export const APPROVAL_DEMO = "/approval-demo";
-
-/** A slash command, which only the terminal UI runs: the desk's own rule (`is_command_line`,
- * crates/octet-tui/src/input.rs), which the bridge applies to the phone's text too. The trimmed
- * text starts with `/`, is not the approval demo, and its first word names a command: one with
- * a `/` in it is a path ("/usr/lib is broken"), so the text is a prompt. */
-export function isSlash(text: string): boolean {
-  const line = text.trim();
-  if (!line.startsWith("/") || line === APPROVAL_DEMO) return false;
-  const first = line.split(/\s/, 1)[0] ?? "";
-  return !first.slice(1).includes("/");
 }
 
 /** Whether the part of the screen is still there, for a result that comes after it left. */

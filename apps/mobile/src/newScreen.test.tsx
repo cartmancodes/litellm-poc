@@ -537,6 +537,15 @@ describe("New session", () => {
       expect(starts(rig)).toHaveLength(0);
     });
 
+    it("refuses a first prompt too big for one frame, and starts nothing", async () => {
+      const rig = await open();
+      const text = "\u0001".repeat(20_000); // under 64 KiB as bytes, over a frame once JSON-escaped
+      await write(text);
+      await start();
+      expect(screen.getByText("That's too long to send (64 KB max).")).toBeTruthy();
+      expect(starts(rig)).toHaveLength(0);
+    });
+
     it("is off while the Mac can't be reached, and asks for nothing", async () => {
       const rig = await open();
       await write("go");

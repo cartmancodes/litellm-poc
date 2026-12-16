@@ -1,4 +1,4 @@
-import { TEXT, field, sanitize } from "./text";
+import { TEXT, field, isHubClipped, isMoreFiles, sanitize } from "./text";
 
 describe("cleaning hub text", () => {
   it("drops the directional marks, which reorder what the phone draws (1‏ 22 shows as 22 1)", () => {
@@ -34,5 +34,20 @@ describe("cleaning hub text", () => {
     expect(first.out).toBe("a\n");
     expect(sanitize("\nb", first.esc).out).toBe("b");
     expect(sanitize("c", sanitize("\r", TEXT).esc).out).toBe("c");
+  });
+});
+
+describe("the hub's marks of a cut", () => {
+  it("knows a string the hub shortened by its closing ellipsis", () => {
+    expect(isHubClipped("npm run build…")).toBe(true);
+    expect(isHubClipped("npm run build")).toBe(false);
+    expect(isHubClipped("… and more")).toBe(false);
+  });
+  it("knows the file list's last entry, `+N more`, and only that", () => {
+    expect(isMoreFiles("+3 more")).toBe(true);
+    expect(isMoreFiles("+0 more")).toBe(true);
+    expect(isMoreFiles("+3 more files")).toBe(false);
+    expect(isMoreFiles("3 more")).toBe(false);
+    expect(isMoreFiles("a +3 more")).toBe(false);
   });
 });
