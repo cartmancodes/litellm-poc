@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
 import { dark, light } from "../theme";
+import { clearParsed } from "./blocks";
 import { Markdown } from "./Markdown";
 import * as parser from "./parse";
 
@@ -93,5 +94,35 @@ describe("markdown_is_inert (drawn)", () => {
     await view.rerender(<Markdown text="**a**" />);
     expect(parse).toHaveBeenCalledTimes(1);
     parse.mockRestore();
+  });
+
+  it("finishing a reply draws none of its earlier blocks again", async () => {
+    clearParsed();
+    const text = "one\n\ntwo\n\nthree";
+    const view = await render(<Markdown text={text} streaming />);
+    const [one, two] = [screen.getByText("one"), screen.getByText("two")];
+    await view.rerender(<Markdown text={text} streaming={false} />);
+    expect(screen.getByText("one")).toBe(one); // the same node: not mounted again
+    expect(screen.getByText("two")).toBe(two);
+    expect(screen.getByText("three")).toBeTruthy();
+  });
+
+  it("finishing a reply parses only what its stream had not", async () => {
+    clearParsed();
+    const text = "one\n\ntwo\n\nthree";
+    const view = await render(<Markdown text={text} streaming />);
+    const parse = jest.spyOn(parser, "parse");
+    await view.rerender(<Markdown text={text} streaming={false} />);
+    expect(parse.mock.calls.map(([t]) => t)).toEqual(["three"]);
+    parse.mockRestore();
+  });
+
+  it("draws a reply that never streamed with nothing but its blocks under the root", async () => {
+    clearParsed();
+    await render(<Markdown text={"one\n\ntwo"} />);
+    const root = screen.toJSON() as { type: string; children: { type: string }[] };
+    expect(root.type).toBe("View");
+    expect(root.children).toHaveLength(2);
+    expect(root.children.map((c) => c.type)).toEqual(["Text", "Text"]);
   });
 });

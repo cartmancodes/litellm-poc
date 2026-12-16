@@ -1,7 +1,9 @@
 // The blocks a reply draws, bounded whatever the reply: its newest `MAX_BLOCKS`, and a count of
-// the earlier ones (a streaming reply's newest text is what the user is watching). A finished reply is parsed once per text, in a cache bounded by bytes. A
-// streaming reply is parsed as it grows: the blocks before its last whole one are kept, and
-// only what came since is parsed again. Plain TypeScript; `Markdown.tsx` draws the result.
+// the earlier ones (a streaming reply's newest text is what the user is watching). A finished
+// reply is parsed once per text, in a cache bounded by bytes, and from the blocks its stream kept
+// when it has one. A streaming reply is parsed as it grows: the blocks before its last whole one
+// are kept, and only what came since is parsed again. Plain TypeScript; `Markdown.tsx` draws the
+// result.
 import { utf8Length } from "../util/utf8";
 import { parse, type Block } from "./parse";
 
@@ -19,15 +21,19 @@ export interface Shown {
   blocks: Block[];
   total: number;
   more: number;
-  /** For a streaming reply, `blocks` in two: those from its start, the same array chunk after
-   * chunk while the start does not move, and those still being parsed. */
-  parts?: [Block[], Block[]];
+  /** `blocks` in two: those from the reply's start, the same array chunk after chunk while the
+   * start does not move (and the one a finished reply keeps from its stream), and those parsed
+   * since. Drawn as two lists, so finishing a reply does not draw the first again. */
+  parts: [Block[], Block[]];
 }
 
-const shown = (all: Block[]): Shown =>
-  all.length > MAX_BLOCKS
-    ? { blocks: all.slice(-MAX_BLOCKS), total: all.length, more: all.length - MAX_BLOCKS }
-    : { blocks: all, total: all.length, more: 0 };
+/** The second part of a reply that was not streamed: one empty array, never changed. */
+const NONE: Block[] = [];
+
+const shown = (all: Block[]): Shown => {
+  const blocks = all.length > MAX_BLOCKS ? all.slice(-MAX_BLOCKS) : all;
+  return { blocks, total: all.length, more: all.length - blocks.length, parts: [blocks, NONE] };
+};
 
 /** `shown` of `head` then `tail`, without joining them: a chunk costs `MAX_BLOCKS` at most,
  * however many blocks the start of the reply holds. `kept` is the head part drawn last time,
@@ -57,7 +63,8 @@ interface Kept {
 const PARSED = new Map<string, { shown: Shown; bytes: number }>();
 let parsedBytes = 0;
 
-/** A finished reply's blocks, parsed once per text. */
+/** A finished reply's blocks, parsed once per text. A reply whose stream was kept is not parsed
+ * again from its start: its stream's blocks stay, and only the text after them is parsed. */
 export function doneBlocks(text: string): Shown {
   const hit = PARSED.get(text);
   if (hit) {
@@ -65,7 +72,10 @@ export function doneBlocks(text: string): Shown {
     PARSED.set(text, hit);
     return hit.shown;
   }
-  const made = shown(parse(text));
+  const stream = takeStream(text);
+  const made = stream
+    ? shownOf(stream.headBlocks, parse(text.slice(stream.headText.length)), stream.kept).out
+    : shown(parse(text));
   const bytes = utf8Length(text);
   if (bytes > PARSE_CACHE_BYTES) return made;
   PARSED.set(text, { shown: made, bytes });
@@ -87,6 +97,19 @@ interface Stream {
   kept: Kept;
 }
 const STREAMS: Stream[] = [];
+
+/** Removes and returns the kept stream with the longest start that `text` begins with: none
+ * when no start is a prefix of it (another reply's, or one whose start was dropped). A start
+ * ends at a line start after a blank line outside a fence, wherever the text goes on from
+ * there, so the blocks of the start and then those of the rest are the blocks of the whole. */
+function takeStream(text: string): Stream | undefined {
+  let best = -1;
+  for (let i = 0; i < STREAMS.length; i++) {
+    const s = STREAMS[i];
+    if (s && s.headText.endsWith("\n") && text.startsWith(s.headText) && s.headText.length > (STREAMS[best]?.headText.length ?? 0)) best = i;
+  }
+  return best >= 0 ? STREAMS.splice(best, 1)[0] : undefined;
+}
 
 /** Fences open and close as `parse` sees them: `^ {0,3}` then three or more backticks or tildes. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -127,12 +150,7 @@ function cutAt(text: string, from: number): number {
  * so it costs the same however long the reply has grown. */
 export function streamBlocks(text: string): Shown {
   // The longest kept start this text still begins with; none when the start was dropped.
-  let best = -1;
-  for (let i = 0; i < STREAMS.length; i++) {
-    const s = STREAMS[i];
-    if (s && s.headText !== "" && text.startsWith(s.headText) && s.headText.length > (STREAMS[best]?.headText.length ?? 0)) best = i;
-  }
-  const prev = best >= 0 ? STREAMS.splice(best, 1)[0] : undefined;
+  const prev = takeStream(text);
   let head = prev?.headText.length ?? 0;
   let headBlocks = prev?.headBlocks ?? [];
   const cut = cutAt(text, head);

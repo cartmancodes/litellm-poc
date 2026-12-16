@@ -128,15 +128,11 @@ export const Markdown = memo(function Markdown({
   return (
     <View style={s.root}>
       {shown.more > 0 ? <Text style={s.rest}>{earlierBlocks(shown.more)}</Text> : null}
-      {shown.parts ? (
-        <>
-          {/* The start's part is the same array while the start does not move: it does not draw again. */}
-          <Blocks blocks={shown.parts[0]} first={shown.more} s={s} />
-          <Blocks blocks={shown.parts[1]} first={shown.more + shown.parts[0].length} s={s} />
-        </>
-      ) : (
-        <Blocks blocks={shown.blocks} first={shown.more} s={s} />
-      )}
+      {/* The start's part is the same array while the start does not move, and the one a stream
+          hands to its finished reply: it does not draw again. The second is empty for a reply
+          that never streamed, and an empty list draws nothing. */}
+      <Blocks blocks={shown.parts[0]} first={shown.more} s={s} />
+      <Blocks blocks={shown.parts[1]} first={shown.more + shown.parts[0].length} s={s} />
     </View>
   );
 });

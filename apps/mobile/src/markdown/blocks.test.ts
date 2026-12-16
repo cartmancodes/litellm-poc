@@ -1,6 +1,7 @@
 import { createOctetStore } from "../store";
 import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, streamBlocks } from "./blocks";
 import { parse } from "./parse";
+import { utf8Length } from "../util/utf8";
 
 afterEach(() => clearParsed());
 
@@ -12,7 +13,20 @@ const CORPUS = [
   "````\n```\nnot a close\n\n````\n\n- item\n\n```\n\n\n",
   "",
   "\n\n\n",
+  // Past MAX_BLOCKS blocks, then an open fence and a list at the end.
+  Array.from({ length: MAX_BLOCKS + 50 }, (_, i) => `p${i}`).join("\n\n") + "\n\n```ts\nopen\n\nstill open",
+  Array.from({ length: MAX_BLOCKS + 50 }, (_, i) => (i % 3 === 0 ? `\`\`\`\nf${i}\n\n\`\`\`` : `- l${i}\n- m${i}`)).join("\n\n") + "\n\n- last\n\n  more",
 ];
+
+/** Where a reply's stream may have stopped: every place in a short text, and in a long one the
+ * ends, the middle, just after a blank line, inside a fence, and every 997th place. */
+function cutsOf(text: string): number[] {
+  if (text.length <= 200) return Array.from({ length: text.length + 1 }, (_, i) => i);
+  const cuts = [0, 1, Math.floor(text.length / 2), text.length - 1, text.length];
+  cuts.push(text.indexOf("\n\n") + 2, text.lastIndexOf("\n\n") + 2, text.indexOf("```") + 5, text.lastIndexOf("```") + 5);
+  for (let i = 997; i < text.length; i += 997) cuts.push(i);
+  return cuts.filter((c) => c >= 0 && c <= text.length);
+}
 
 describe("a streaming reply's blocks", () => {
   it("are the blocks of the whole text, however the text grew", () => {
@@ -22,7 +36,7 @@ describe("a streaming reply's blocks", () => {
         let shown: ReturnType<typeof streamBlocks> | null = null;
         for (let end = 0; end <= text.length; end += step) shown = streamBlocks(text.slice(0, end));
         shown = streamBlocks(text);
-        expect([text, step, shown.blocks]).toEqual([text, step, parse(text)]);
+        expect([text, step, shown.blocks]).toEqual([text, step, parse(text).slice(-MAX_BLOCKS)]);
         expect(shown.total).toBe(parse(text).length);
       }
     }
@@ -72,6 +86,99 @@ describe("a finished reply's blocks", () => {
     expect(shown.more).toBe(shown.total - MAX_BLOCKS);
     const small = doneBlocks("a\n\nb");
     expect(small).toMatchObject({ total: 2, more: 0 });
+  });
+
+  it("are those of a cold parse, however the reply streamed", () => {
+    for (const text of CORPUS) {
+      for (const cut of cutsOf(text)) {
+        clearParsed();
+        streamBlocks(text.slice(0, cut));
+        const done = doneBlocks(text);
+        expect([text.length, cut, done.blocks]).toEqual([text.length, cut, parse(text).slice(-MAX_BLOCKS)]);
+        expect(done.total).toBe(parse(text).length);
+        expect(done.more).toBe(Math.max(0, done.total - MAX_BLOCKS));
+        expect(done.parts[0].concat(done.parts[1])).toEqual(done.blocks);
+      }
+    }
+  });
+
+  it("are those of a cold parse when the final text is longer than the last chunk streamed", () => {
+    for (const text of CORPUS) {
+      for (const step of [1, 5, 40, 997]) {
+        for (const behind of [1, 2, 9, 300]) {
+          clearParsed();
+          const last = Math.max(0, text.length - behind);
+          for (let end = 0; end <= last; end += step) streamBlocks(text.slice(0, end));
+          const done = doneBlocks(text);
+          expect([text.length, step, behind, done.blocks]).toEqual([text.length, step, behind, parse(text).slice(-MAX_BLOCKS)]);
+        }
+      }
+    }
+  });
+
+  it("keep the head the reply's stream drew", () => {
+    clearParsed();
+    const text = "one\n\ntwo\n\nthree";
+    const streamed = streamBlocks(text);
+    const done = doneBlocks(text);
+    expect(done.parts[0]).toBe(streamed.parts[0]);
+    expect(done.blocks[0]).toBe(streamed.blocks[0]);
+  });
+
+  it("keep the head of a stream that stopped short of the final text", () => {
+    clearParsed();
+    const streamed = streamBlocks("one\n\ntwo\n\nthr");
+    const done = doneBlocks("one\n\ntwo\n\nthree and the rest\n\nfour");
+    expect(done.parts[0]).toBe(streamed.parts[0]);
+    expect(done.blocks).toEqual(parse("one\n\ntwo\n\nthree and the rest\n\nfour"));
+  });
+
+  it("have no second part when no stream was kept", () => {
+    clearParsed();
+    const a = doneBlocks("a\n\nb");
+    const b = doneBlocks("c\n\nd");
+    expect(a.parts[0]).toBe(a.blocks);
+    expect(a.parts[1]).toEqual([]);
+    expect(b.parts[1]).toBe(a.parts[1]); // one shared empty array
+  });
+
+  it("never take the stream of another reply", () => {
+    clearParsed();
+    const other = streamBlocks("alpha\n\nbeta\n\ngamma");
+    const done = doneBlocks("one\n\ntwo\n\nthree");
+    expect(done.blocks).toEqual(parse("one\n\ntwo\n\nthree"));
+    // The other reply's stream is still there to carry on from.
+    const next = streamBlocks("alpha\n\nbeta\n\ngamma and more");
+    expect(next.parts[0]).toBe(other.parts[0]);
+  });
+
+  it("drop the stream they took", () => {
+    clearParsed();
+    const streamed = streamBlocks("one\n\ntwo\n\nthree");
+    doneBlocks("one\n\ntwo\n\nthree");
+    expect(streamBlocks("one\n\ntwo\n\nthree!").parts[0]).not.toBe(streamed.parts[0]);
+    clearParsed();
+    const again = streamBlocks("one\n\ntwo\n\nthree");
+    doneBlocks("one\n\ntwo\n\nthree and four");
+    expect(doneBlocks("one\n\ntwo\n\nthree and four\n\nfive").parts[0]).not.toBe(again.parts[0]);
+  });
+
+  it("count the bytes of the text they were made for, however they were made", () => {
+    clearParsed();
+    const text = "one\n\ntwo\n\nthree é\n\nfour";
+    streamBlocks(text.slice(0, 12));
+    doneBlocks(text);
+    expect(cachedBytes()).toBe(utf8Length(text));
+    expect(doneBlocks(text)).toBe(doneBlocks(text)); // cached under the whole text
+    expect(cachedBytes()).toBe(utf8Length(text));
+    clearParsed();
+    expect(cachedBytes()).toBe(0);
+    // Past the cache's size a result is made, not kept.
+    const big = Array.from({ length: 40_000 }, (_, i) => `paragraph ${i} ${"x".repeat(60)}`).join("\n\n");
+    expect(utf8Length(big)).toBeGreaterThan(PARSE_CACHE_BYTES);
+    streamBlocks(big.slice(0, big.length - 10));
+    expect(doneBlocks(big).blocks).toEqual(parse(big).slice(-MAX_BLOCKS));
+    expect(cachedBytes()).toBe(0);
   });
 
   it("are parsed once per text", () => {
