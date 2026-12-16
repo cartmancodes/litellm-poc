@@ -1,6 +1,7 @@
 // What the Session screen derives from a session's view: the role of each transcript row, and
 // the Task strip's words (the terminal UI's Task card, crates/octet-tui/src/view.rs `sidebar`).
 // Pure; the components only draw it.
+import { sameModel } from "./catalog";
 import { rawOf } from "./macs";
 import type { PoseName } from "./mascot/poses";
 import type { SessionState } from "./model/session";
@@ -84,7 +85,7 @@ export function headEngine(catalog: CatalogInfo | null, head: SessionHead): Engi
 export function headModel(catalog: CatalogInfo | null, head: SessionHead): string | null {
   const current = catalog?.current;
   if (current) {
-    const model = catalog.models.find((m) => m.engine === current.engine && m.selection === current.selection);
+    const model = catalog.models.find((m) => sameModel(m, current));
     return model?.name ?? current.selection;
   }
   return head.model ?? null;
