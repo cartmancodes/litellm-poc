@@ -5,34 +5,18 @@ import { requestMenu } from "../convoMenu";
 import { lightTap } from "../haptics";
 import type { CommandName, Engine, Mode, Phase } from "../protocol";
 import { shortId } from "../session";
-import { octetStore, useDraft, useReplying, useSent } from "../store";
+import { octetStore, useDraft } from "../store";
 import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "../deskCommand";
 import { KeyBar } from "./KeyBar";
 import type { Permission } from "../permission";
-import { PLAIN_MODES } from "../model/enums";
-import { SLASH_NOTE, TOO_LONG, isSlash, tooLong } from "../prompt";
-import { useAction } from "../hooks/useAction";
-import { useAlive } from "../hooks/useAlive";
+import { SLASH_NOTE, TOO_LONG, isSlash, placeholderFor, sendLabelOf, tooLong } from "../prompt";
+import { useDenyThenPrompt, useModeCycle, useRecall, useReplyFocus } from "../promptLine";
+import { useAction, type Action } from "../hooks/useAction";
 import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
 import { SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
-
-/** The prompt's placeholder, by state (the spec's words). */
-export const PLACEHOLDER = {
-  approval: "Or say what to do instead",
-  running: "Working… esc cancels",
-  question: "Answer, or describe a change",
-  idle: "Ask, describe a change, or /help",
-} as const;
-
-export function placeholderFor({ approval, running, question }: { approval: boolean; running: boolean; question: boolean }): string {
-  if (approval) return PLACEHOLDER.approval;
-  if (running) return PLACEHOLDER.running;
-  if (question) return PLACEHOLDER.question;
-  return PLACEHOLDER.idle;
-}
 
 /** Said beside the prompt for a return in the 400 ms after an approval came: nothing was sent. */
 export const JUST_APPEARED = "Wait a moment — the approval just appeared";
@@ -49,19 +33,6 @@ const DESK_COMMAND = {
   "/export": "export",
   "/help": "help",
 } as const satisfies Readonly<Partial<Record<SlashCommand["cmd"], CommandName>>>;
-
-/**
- * The mode after `current`: ask → accept-edits → auto → ask, keeping to the modes the session
- * offers (`offered`, from its catalog; null before the catalog, when all three are tried). From
- * full access it goes to the first. Null when there is no other mode to go to. Full access is
- * never in the cycle: it has its own guarded flow in the ▾ menu.
- */
-export function nextMode(current: Mode, offered: readonly Mode[] | null): Mode | null {
-  const cycle = PLAIN_MODES.filter((m) => offered === null || offered.includes(m));
-  if (cycle.length === 0) return null;
-  const next = cycle[(cycle.indexOf(current) + 1) % cycle.length];
-  return next === undefined || next === current ? null : next;
-}
 
 function makeSheet(theme: Theme) {
   return StyleSheet.create({
@@ -133,15 +104,13 @@ interface PromptLineProps {
 
 /**
  * The prompt line: `>` and a field of up to four lines (then it scrolls), the slash menu over it
- * and the key bar under it. What it
- * sends follows the state: a `prompt` (which queues behind a running Claude turn), a `steer` while
- * a Codex turn runs, and, while an approval waits, a deny of the front one and then the text as a
- * prompt once the deny is acked — only for the approval that was at the front when the user sent,
- * and only if no other approval is at the front by then. The text clears only when the Mac acks it, so a refusal or a lost
- * connection never costs the user their words. One command goes at a time; offline, none does.
- * The phone's own slash commands are /model and /mode, and the desk's four safe ones (/new,
- * /session, /export, /help) through the hub's `command` request; any other is the desk's alone,
- * and is not sent.
+ * and the key bar under it. What it sends follows the state: a `prompt` (which queues behind a
+ * running Claude turn), a `steer` while a Codex turn runs, and, while an approval waits, a deny of
+ * the front one and then the text as a prompt (`useDenyThenPrompt`). The text clears only when the
+ * Mac acks it, so a refusal or a lost connection never costs the user their words. One command
+ * goes at a time; offline, none does. The phone's own slash commands are /model and /mode, and
+ * the desk's four safe ones (/new, /session, /export, /help) through the hub's `command` request;
+ * any other is the desk's alone, and is not sent.
  */
 export const PromptLine = memo(function PromptLine({
   session,
@@ -159,7 +128,6 @@ export const PromptLine = memo(function PromptLine({
 }: PromptLineProps) {
   const theme = useTheme();
   const s = useStyles();
-  const alive = useAlive();
   const field = useRef<TextInput>(null);
   const [text, setText] = useState("");
   const prompt = useAction(send);
@@ -176,37 +144,18 @@ export const PromptLine = memo(function PromptLine({
     onCovered?.(covering);
     return () => onCovered?.(false);
   }, [covering, onCovered]);
-  // A deny ahead of a prompt is out: the prompt waits for its ack.
-  const [denying, setDenying] = useState(false);
-  const denyOut = useRef(false);
   // Which of the control's commands is out, for its key's busy state.
   const [controlKind, setControlKind] = useState<"cancel" | "mode" | null>(null);
   // The last prompt or steer sent, as it went: Try again sends exactly this.
   const lastBody = useRef<{ kind: "prompt" | "steer"; text: string } | null>(null);
-  // The approvals waiting, front first, as of the last commit: read after the deny's await.
-  const waitingNow = useLatest(permission.waiting);
-  // Read after an await: whether the link is up now.
+  // Read at a press: whether the link is up now.
   const down = useLatest(offline);
 
   // A first prompt the Mac did not take comes back into the field, ahead of anything typed,
   // whether it was refused before this screen opened or after.
   const restore = useCallback((words: string) => setText((current) => (current === "" ? words : `${words}\n${current}`)), []);
-  // The Inbox's Reply: the field is focused as the conversation opens (`autoFocus`, from what was
-  // asked when it mounted) or, when it is already open under another screen, as the ask comes.
-  // The ask is spent once used, so that a second Reply focuses again; and when this goes.
-  const replying = useReplying(session);
-  const [focusOnMount] = useState(replying);
-  useEffect(() => {
-    if (!replying) return;
-    field.current?.focus();
-    octetStore.getState().setReplyTo(null);
-  }, [replying]);
-  useEffect(
-    () => () => {
-      if (octetStore.getState().replyTo === session) octetStore.getState().setReplyTo(null);
-    },
-    [session],
-  );
+  // The Inbox's Reply focuses the field.
+  const focusOnMount = useReplyFocus(session, field);
   const draft = useDraft(session);
   useEffect(() => {
     if (draft === undefined) return;
@@ -214,18 +163,12 @@ export const PromptLine = memo(function PromptLine({
     if (words !== "") restore(words);
   }, [draft, session, restore]);
 
-  // The mode ⇧tab last set, until the Mac's catalog says what it is.
-  const [assumed, setAssumed] = useState<Mode | null>(null);
-  const [seenMode, setSeenMode] = useState(mode);
-  if (seenMode !== mode) {
-    setSeenMode(mode);
-    setAssumed(null);
-  }
-  const currentMode = assumed ?? mode;
-
-  // ↑: how far back the field's text is in what was sent (0 the newest), while it is unchanged.
-  const history = useSent(session);
-  const [recall, setRecall] = useState<number | null>(null);
+  // ↑ brings back what was sent, into the field, and focuses it.
+  const recalled = useCallback((words: string) => {
+    setText(words);
+    field.current?.focus();
+  }, []);
+  const { canUp, up, forget } = useRecall(session, text, recalled);
 
   const front = permission.front;
   const { deny: denyFront, allow: allowFront, canAnswer, armed, busy: answering } = permission.answer;
@@ -241,10 +184,6 @@ export const PromptLine = memo(function PromptLine({
   const matches = slashMatches(text);
   const target = matches[0] ?? null;
   const deskNote = target === null && isSlash(text);
-  const busy = prompt.busy || control.busy || desk.busy || denying || answering;
-  const blank = text.trim() === "";
-  const canSend = !offline && !busy && !blank && !deskNote;
-
   // The words in the field as of the last commit or keystroke, for the callbacks that must not
   // change with every key: what they read is what the field holds, not what it held when they
   // were made. A keystroke sets it at once, so a press in the same tick sends what was typed.
@@ -269,47 +208,30 @@ export const PromptLine = memo(function PromptLine({
       runPrompt({ type: kind, session, text: sent }, () => {
         // Words typed while it was out are the user's: only an unchanged field is cleared.
         setText((current) => (current === sent ? "" : current));
-        setRecall(null);
+        forget();
         octetStore.getState().remember(session, sent);
         // Whatever it said, the user has answered: the question goes until the Mac asks again.
         octetStore.getState().markAnswered(session);
       });
     },
-    [runPrompt, session],
+    [runPrompt, session, forget],
   );
+  // A deny ahead of a prompt is out: the prompt waits for its ack.
+  const { denying, denyThenPrompt } = useDenyThenPrompt(permission, sendText, offline);
+  const busy = prompt.busy || control.busy || desk.busy || denying || answering;
+  const canSend = !offline && !busy && text.trim() !== "" && !deskNote;
 
-  const denyThenPrompt = useCallback(
-    async (sent: string, pinned: number) => {
-      // Only the approval at the front when the user sent: if another is there now, nothing goes.
-      if (denyOut.current || waitingNow.current[0] !== pinned) return;
-      denyOut.current = true;
-      setDenying(true);
-      let denied = false;
-      try {
-        denied = await denyFront();
-      } finally {
-        denyOut.current = false;
-        if (alive()) setDenying(false);
-      }
-      // The deny is the Mac's now. The prompt goes only if it took it, the link is still up, and no
-      // other approval is at the front by now (one behind it, or one that came meanwhile): the
-      // words stay for the user to send once they have seen it.
-      if (!denied || !alive() || down.current) return;
-      if (waitingNow.current.some((id) => id !== pinned)) return;
-      sendText("prompt", sent);
+  // ⇧tab and /mode: the control's command, which its key shows busy.
+  const runMode = useCallback<Action["run"]>(
+    (body, onAck) => {
+      setControlKind("mode");
+      return runControl(body, onAck);
     },
-    [denyFront, alive, sendText, down, waitingNow],
+    [runControl],
   );
-
-  /** True if it sent a mode. */
-  const cycle = useCallback((): boolean => {
-    if (down.current || busy) return false;
-    const next = nextMode(currentMode, modes);
-    if (next === null) return false;
-    setControlKind("mode");
-    return runControl({ type: "set_mode", session, mode: next }, () => setAssumed(next));
-  }, [busy, currentMode, modes, runControl, session, down]);
-  const cycleKey = useCallback(() => void cycle(), [cycle]);
+  const { current: currentMode, canCycle, cycle } = useModeCycle({ session, mode, modes, run: runMode, blocked: busy });
+  // Offline, nothing goes (runSlash says so for /mode).
+  const cycleKey = useCallback(() => void (down.current || cycle()), [cycle, down]);
 
   // The slash menu's commands wait while an approval does (the keys are its) and while a command
   // is out; the words clear only when the command ran.
@@ -392,19 +314,6 @@ export const PromptLine = memo(function PromptLine({
     sendText(body.kind, body.text);
   }, [retryOff, sendText, down]);
 
-  // Where ↑ stands: -1 for an empty field, the entry shown, or null for the user's own words.
-  const n = history.length;
-  const at = text === "" ? -1 : recall !== null && text === history[n - 1 - recall] ? recall : null;
-  const canUp = at !== null && at + 1 < n;
-  const up = useCallback(() => {
-    if (at === null) return;
-    const entry = history[history.length - 2 - at];
-    if (entry === undefined) return;
-    setText(entry);
-    setRecall(at + 1);
-    field.current?.focus();
-  }, [at, history]);
-
   const canSlash = text === "";
   const slash = useCallback(() => {
     if (!canSlash) return;
@@ -424,7 +333,6 @@ export const PromptLine = memo(function PromptLine({
   const deny = useCallback(() => void denyFront(), [denyFront]);
 
   const values = useMemo(() => ({ "/model": model ?? "", "/mode": currentMode, "/session": shortId(session) }), [model, currentMode, session]);
-  const sendLabel = target ? `Run ${target.cmd}` : steers ? "Steer" : running ? "Queue" : "Send";
   const failed = prompt.failed ?? control.failed ?? desk.failed;
   const looks = s.looks;
   return (
@@ -483,11 +391,11 @@ export const PromptLine = memo(function PromptLine({
         offline={offline}
         running={running}
         canCancel={running && !busy}
-        canMode={!busy && nextMode(currentMode, modes) !== null}
+        canMode={canCycle}
         canUp={canUp}
         canSlash={canSlash}
         canSend={canSend}
-        sendLabel={sendLabel}
+        sendLabel={sendLabelOf({ command: target?.cmd ?? null, steers, running })}
         canAnswer={canAnswer}
         cancelBusy={control.busy && controlKind === "cancel"}
         modeBusy={control.busy && controlKind === "mode"}

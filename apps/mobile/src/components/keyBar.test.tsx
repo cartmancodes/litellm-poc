@@ -11,7 +11,6 @@ import { octetStore } from "../store";
 import { dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
-import { nextMode } from "./PromptLine";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const color = (name: string, glyph: string): unknown => {
@@ -315,20 +314,6 @@ describe("the key bar", () => {
   });
 
   describe("⇧tab", () => {
-    it("cycles ask → accept-edits → auto → ask, and never to full access", () => {
-      expect(nextMode("ask", null)).toBe("accept-edits");
-      expect(nextMode("accept-edits", null)).toBe("auto");
-      expect(nextMode("auto", null)).toBe("ask");
-      expect(nextMode("full-access", null)).toBe("ask");
-      const all = ["ask", "accept-edits", "auto", "full-access"] as const;
-      expect(nextMode("auto", all)).toBe("ask");
-      // Only the modes the session offers.
-      expect(nextMode("ask", ["ask", "auto", "full-access"])).toBe("auto");
-      expect(nextMode("auto", ["ask", "auto"])).toBe("ask");
-      expect(nextMode("ask", ["ask", "full-access"])).toBeNull();
-      expect(nextMode("full-access", ["full-access"])).toBeNull();
-    });
-
     it("sends set_mode for the next mode, and steps on from the one it sent until the catalog moves", async () => {
       const r = rig();
       const view = await render(controls(r.send, { mode: "ask", modes: ["ask", "accept-edits", "auto", "full-access"] }));

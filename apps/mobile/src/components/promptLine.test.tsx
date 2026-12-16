@@ -15,8 +15,8 @@ import { applyM, k } from "../testing/keys";
 import { dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
-import { JUST_APPEARED, PLACEHOLDER, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD, placeholderFor } from "./PromptLine";
-import { APPROVAL_DEMO, isSlash } from "../prompt";
+import { JUST_APPEARED, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD } from "./PromptLine";
+import { APPROVAL_DEMO, PLACEHOLDER, isSlash } from "../prompt";
 
 const sendKey = (name = "Send (⏎)") => key(name);
 const submit = () => fireEvent(input(), "submitEditing");
@@ -114,19 +114,6 @@ describe("the prompt line", () => {
   });
 
   describe("placeholders follow the state", () => {
-    it("are the spec's words", () => {
-      expect(PLACEHOLDER).toEqual({
-        approval: "Or say what to do instead",
-        running: "Working… esc cancels",
-        question: "Answer, or describe a change",
-        idle: "Ask, describe a change, or /help",
-      });
-      expect(placeholderFor({ approval: true, running: true, question: true })).toBe(PLACEHOLDER.approval);
-      expect(placeholderFor({ approval: false, running: true, question: true })).toBe(PLACEHOLDER.running);
-      expect(placeholderFor({ approval: false, running: false, question: true })).toBe(PLACEHOLDER.question);
-      expect(placeholderFor({ approval: false, running: false, question: false })).toBe(PLACEHOLDER.idle);
-    });
-
     it("idle, running, and with an approval waiting", async () => {
       const r = rig();
       const view = await render(controls(r.send));
