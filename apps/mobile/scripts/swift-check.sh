@@ -1,9 +1,11 @@
 #!/bin/sh
-# `npm run swift:check`: type-checks the Live Activity widget's Swift (targets/octet-live, with its
-# _shared files) against the iOS simulator SDK, at the widget's floor (expo-target.config.js's
-# deploymentTarget; native.contract.test.ts holds the two equal). The module's Swift
-# (modules/octet-live/ios) imports ExpoModulesCore, so only an app build compiles it; its copy of
-# OctetLiveShared.swift is the same bytes as the one checked here.
+# `npm run swift:check` (and `make mobile-check`): type-checks the Live Activity widget's Swift
+# against the iOS simulator SDK, with every warning an error, twice: the whole widget
+# (targets/octet-live, with its _shared files) at the widget's floor (expo-target.config.js's
+# deploymentTarget), and the files the app compiles too (_shared, with the attributes type they use)
+# at the app's floor (Expo's own). native.contract.test.ts holds each -target equal to its floor.
+# The module's Swift (modules/octet-live/ios) imports ExpoModulesCore, so only an app build compiles
+# it; its copy of OctetLiveShared.swift is the same bytes as the one checked here.
 #
 # It uses the developer directory selected (xcode-select, or DEVELOPER_DIR when set). When that has no
 # iOS simulator SDK (the Command Line Tools alone have none) and /Applications/Xcode.app exists, it
@@ -24,7 +26,12 @@ if ! has_sdk; then
   exit 0
 fi
 
-xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library \
+sdk="iOS $(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null) simulator SDK"
+xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -warnings-as-errors \
   -target arm64-apple-ios17.2-simulator \
   targets/octet-live/*.swift targets/octet-live/_shared/*.swift
-echo "swift:check: the widget's Swift type-checks (iOS $(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null) simulator SDK, iOS 17.2 floor)"
+echo "swift:check: the widget's Swift type-checks ($sdk, iOS 17.2 floor)"
+xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -warnings-as-errors \
+  -target arm64-apple-ios16.4-simulator \
+  targets/octet-live/_shared/*.swift targets/octet-live/OctetActivityAttributes.swift
+echo "swift:check: the Swift the app compiles of it type-checks ($sdk, iOS 16.4 floor)"

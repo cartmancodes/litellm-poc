@@ -1,10 +1,11 @@
 // The Live Activity's cross-file contracts, read from the Swift and the configs as text: the type
-// push-to-start matches on, the content state's fields, the kinds and their poses, the App Group and
-// the other constants OctetLiveShared.swift shares (held equal to the TypeScript ones), the Deny
-// hand-off, the entitlements, the iOS floors and STALE_AFTER against the hub's. They hold however the
-// Swift is written; native.source.test.ts pins its statements. What jest can't check: the widget's
-// Swift (targets/octet-live, _shared included) is type-checked against the iOS simulator SDK by
-// `npm run swift:check` (skipped where there is no Xcode); the module's Swift imports
+// push-to-start matches on, the content state's fields, the kinds and their poses, the App Group
+// and the other constants OctetLiveShared.swift shares (held equal to the TypeScript ones), the
+// Deny hand-off, the entitlements, the iOS floors and STALE_AFTER against the hub's. They hold
+// however the Swift is written; native.source.test.ts pins its statements. What jest can't check:
+// the widget's Swift (targets/octet-live, _shared included) is type-checked against the iOS
+// simulator SDK by `npm run swift:check` (skipped where there is no Xcode), at the widget's floor
+// and, for the files the app compiles too, at the app's; the module's Swift imports
 // ExpoModulesCore, so only an app build compiles it; and only a device shows the activity (README,
 // "Live Activity" and "Device pass").
 import { readFileSync } from "node:fs";
@@ -121,6 +122,14 @@ describe("the Expo module", () => {
     const floor = /:ios\s*=>\s*'([\d.]+)'/.exec(expoCore)?.[1];
     expect(floor).toBe("16.4");
     expect(/:ios\s*=>\s*'([\d.]+)'/.exec(podspec)?.[1]).toBe(floor);
+  });
+
+  it("has the widget's Swift that the app compiles too type-checked by `npm run swift:check` at the app's floor", () => {
+    const expoCore = readFileSync(path.join(app, "node_modules", "expo-modules-core", "ExpoModulesCore.podspec"), "utf8");
+    const floor = /:ios\s*=>\s*'([\d.]+)'/.exec(expoCore)?.[1];
+    expect(read("scripts", "swift-check.sh")).toContain(
+      `-target arm64-apple-ios${floor}-simulator \\\n  targets/octet-live/_shared/*.swift targets/octet-live/OctetActivityAttributes.swift`,
+    );
   });
 
   it("keeps the activity type behind iOS 17.2, so the compiler guards every ActivityKit call", () => {
