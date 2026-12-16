@@ -80,6 +80,19 @@ describe("Cursors", () => {
     expect(cursors.accept("s", `j${499 - MAX_JOURNALS}`, 1)).toBe(true); // the newest let go
   });
 
+  it("a cursor handed out, or handed in, is not moved by later records", () => {
+    const saved = { s: { journal: "a", seq: 1 } };
+    const cursors = new Cursors(saved);
+    const one = cursors.cursor("s");
+    const snapshot = cursors.snapshot();
+    cursors.accept("s", "a", 2);
+    expect(one).toEqual({ journal: "a", seq: 1 });
+    expect(snapshot).toEqual({ s: { journal: "a", seq: 1 } });
+    expect(saved).toEqual({ s: { journal: "a", seq: 1 } });
+    expect(cursors.cursor("s")).toEqual({ journal: "a", seq: 2 });
+    expect(cursors.cursor("s")).not.toBe(cursors.cursor("s"));
+  });
+
   it("forgets a session", () => {
     const cursors = new Cursors();
     cursors.accept("s", "a", 1);

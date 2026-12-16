@@ -1,4 +1,4 @@
-import type { AckFrame, ChangesFrame, Cursor, DiffFrame, RecentFrame, RefusalCode, RefusedFrame } from "../protocol";
+import type { AckFrame, ChangesFrame, Cursor, DiffFrame, RecentFrame, RefusedFrame } from "../protocol";
 import { MAX_MESSAGE, PROTOCOL_VERSION } from "../protocol";
 import { timeoutSchedule, type Schedule } from "../util/schedule";
 import { utf8Length } from "../util/utf8";
@@ -11,8 +11,10 @@ import { Keepalive } from "./keepalive";
 import type { KeyPair } from "./noise";
 import { pairOver } from "./pairing";
 import { answerType, wordsOf, type AnswerType } from "./requests";
+import { Subscriptions } from "./subscriptions";
 import {
   Refusal,
+  isUnpaired,
   refusalOf,
   type Ack,
   type AnswerOf,
@@ -50,10 +52,6 @@ export interface HubClientOptions {
    * front. Any other client sends no such field. */
   background?: boolean;
 }
-
-/** A `rate_limited` or `timeout` refusal of a subscribe is retried this many times, this far apart. */
-const SUBSCRIBE_RETRIES = 3;
-const SUBSCRIBE_RETRY_MS = 5_000;
 
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
 export const REQUEST_TIMEOUT_MS = 45_000;
@@ -98,9 +96,6 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
   }
 }
 
-const isUnpaired = (code: RefusalCode | null | undefined): boolean =>
-  code === "unpaired" || code === "revoked";
-
 /**
  * The phone's side of the hub protocol, with no React Native in it.
  *
@@ -134,6 +129,8 @@ export class HubClient {
   private readonly cursors: Cursors;
   /** The channel's ping while ready (keepalive.ts); it also knows when the link last spoke. */
   private readonly keepalive: Keepalive;
+  /** The sessions streamed, and their commands in flight (subscriptions.ts). */
+  private readonly subscriptions: Subscriptions;
 
   private stateValue: HubState;
   private running = false;
@@ -146,18 +143,7 @@ export class HubClient {
   /** When this connection said welcome; null before. */
   private readyAt: number | null = null;
 
-  private readonly wanted = new Set<string>();
   private readonly pending = new Map<number, Pending>();
-  /** Subscribe requests in flight: req -> session. */
-  private readonly subscribeReqs = new Map<number, string>();
-  /** Sessions with a subscribe sent on this connection and not since unsubscribed or refused. */
-  private readonly live = new Set<string>();
-  /** Unsubscribes awaiting their ack: req -> session. The ack shares the hub's FIFO outbox with
-   * live events, so no event of the old subscription can follow it; until then the session's
-   * frames are dropped and a new subscribe waits. */
-  private readonly settling = new Map<number, string>();
-  private readonly retries = new Map<string, number>();
-  private readonly retryTimers = new Map<string, () => void>();
   private readonly subscribeFailedListeners = new Set<(session: string, refusal: Refusal) => void>();
   private readonly pairings = new Set<() => void>();
 
@@ -184,6 +170,22 @@ export class HubClient {
       // Armed only while a socket is up: `teardown` stops it before the socket goes.
       ping: () => this.socket !== null && this.socket.ping(),
       onDead: () => this.lost(),
+    });
+    this.subscriptions = new Subscriptions({
+      cursors: this.cursors,
+      schedule: this.schedule,
+      ready: () => this.stateValue === "ready",
+      send: (cmd) => this.send(cmd),
+      queue: (item) => this.queue(item),
+      failed: (session, refusal) => {
+        for (const fn of [...this.subscribeFailedListeners]) {
+          try {
+            fn(session, refusal);
+          } catch {
+            // One listener's failure is not the connection's.
+          }
+        }
+      },
     });
     this.stateValue = opts.key === null ? "unpaired" : "offline";
   }
@@ -319,32 +321,17 @@ export class HubClient {
    * already subscribed on this connection is unsubscribed first, and the new subscribe waits
    * for that ack so that no stale live event lands among the replay. */
   subscribe(session: string, fresh = false): void {
-    if (fresh) {
-      this.cursors.forget(session);
-    }
-    this.wanted.add(session);
-    if (this.stateValue !== "ready") return;
-    if (this.isSettling(session)) return; // the ack of the unsubscribe sends it
-    this.cancelRetry(session);
-    if (this.live.has(session)) {
-      if (fresh) this.sendUnsubscribe(session);
-      return;
-    }
-    this.sendSubscribe(session);
+    this.subscriptions.want(session, fresh);
   }
 
   /** Stops streaming a session. Its cursor is kept for a later subscribe. */
   unsubscribe(session: string): void {
-    if (!this.wanted.delete(session)) return;
-    this.retries.delete(session);
-    this.cancelRetry(session);
-    if (this.stateValue === "ready" && this.live.has(session)) this.sendUnsubscribe(session);
+    this.subscriptions.drop(session);
   }
 
   /** Unsubscribes and drops the session's cursor, for a session that ended. */
   forget(session: string): void {
-    this.unsubscribe(session);
-    this.cursors.forget(session);
+    this.subscriptions.forget(session);
   }
 
   /** Called when a subscribe is refused for good: at once for most codes, and for
@@ -438,12 +425,7 @@ export class HubClient {
     }
     this.pending.clear();
     // A new connection has no stale frames and no subscriptions.
-    this.subscribeReqs.clear();
-    this.settling.clear();
-    this.live.clear();
-    this.retries.clear();
-    for (const cancel of this.retryTimers.values()) cancel();
-    this.retryTimers.clear();
+    this.subscriptions.reset();
   }
 
   private unpair(): void {
@@ -481,7 +463,7 @@ export class HubClient {
         this.readyAt = this.now();
         this.setState("ready");
         this.keepalive.arm();
-        for (const session of this.wanted) this.sendSubscribe(session);
+        this.subscriptions.welcomed();
         return;
       case "paired":
       case "pair_code":
@@ -489,14 +471,7 @@ export class HubClient {
       case "ack":
       case "recent": {
         if (this.answered(frame)) return;
-        const subscribed = this.subscribeReqs.get(frame.req);
-        if (subscribed !== undefined) {
-          this.subscribeReqs.delete(frame.req);
-          this.retries.delete(subscribed);
-          if (this.wanted.has(subscribed) && !this.isSettling(subscribed)) this.queue({ type: "replayed", session: subscribed });
-        } else {
-          this.settled(frame.req); // else a late answer to a request that timed out: dropped
-        }
+        this.subscriptions.acked(frame.req); // else a late answer to a request that timed out: dropped
         return;
       }
       case "changes":
@@ -508,12 +483,12 @@ export class HubClient {
         this.refused(frame);
         return;
       case "event":
-        if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
+        if (!this.subscriptions.takes(frame.session)) return;
         if (this.cursors.accept(frame.session, frame.journal, frame.seq)) this.queue(frame);
         return;
       case "subscribed":
-        if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
-        this.retries.delete(frame.session);
+        if (!this.subscriptions.takes(frame.session)) return;
+        this.subscriptions.replaying(frame.session);
         this.cursors.apply(frame.session, frame.from, frame.journals);
         this.queue(frame);
         return;
@@ -539,82 +514,14 @@ export class HubClient {
 
   private refused(frame: RefusedFrame): void {
     const entry = this.pending.get(frame.req);
-    const session = this.subscribeReqs.get(frame.req);
     if (entry) {
       this.pending.delete(frame.req);
       entry.cancel();
       entry.reject(refusalOf(frame, entry.words));
-    } else if (session !== undefined) {
-      this.subscribeReqs.delete(frame.req);
-      this.live.delete(session);
-      if (!isUnpaired(frame.code)) this.subscribeRefused(session, frame);
-    } else if (!this.settled(frame.req) && frame.req === 0) {
+    } else if (!this.subscriptions.refused(frame) && frame.req === 0) {
       this.queue(frame); // unsolicited (a revoked phone) or to a frame the hub could not parse
     }
     if (isUnpaired(frame.code)) this.unpair();
-  }
-
-  private subscribeRefused(session: string, frame: RefusedFrame): void {
-    const tries = this.retries.get(session) ?? 0;
-    const transient = frame.code === "rate_limited" || frame.code === "timeout";
-    if (transient && tries < SUBSCRIBE_RETRIES && this.wanted.has(session)) {
-      this.retries.set(session, tries + 1);
-      this.cancelRetry(session);
-      this.retryTimers.set(
-        session,
-        this.schedule(() => {
-          this.retryTimers.delete(session);
-          const idle = !this.live.has(session) && !this.isSettling(session);
-          if (this.stateValue === "ready" && this.wanted.has(session) && idle) this.sendSubscribe(session);
-        }, SUBSCRIBE_RETRY_MS),
-      );
-      return;
-    }
-    this.retries.delete(session);
-    const refusal = refusalOf(frame);
-    for (const fn of [...this.subscribeFailedListeners]) {
-      try {
-        fn(session, refusal);
-      } catch {
-        // One listener's failure is not the connection's.
-      }
-    }
-  }
-
-  private isSettling(session: string): boolean {
-    for (const waiting of this.settling.values()) if (waiting === session) return true;
-    return false;
-  }
-
-  private cancelRetry(session: string): void {
-    this.retryTimers.get(session)?.();
-    this.retryTimers.delete(session);
-  }
-
-  /** An unsubscribe was answered (ack or refusal): subscribe again if the session is wanted. */
-  private settled(req: number): boolean {
-    const session = this.settling.get(req);
-    if (session === undefined) return false;
-    this.settling.delete(req);
-    if (this.stateValue === "ready" && this.wanted.has(session) && !this.isSettling(session)) {
-      this.sendSubscribe(session);
-    }
-    return true;
-  }
-
-  private sendSubscribe(session: string): void {
-    const after = this.cursors.cursor(session);
-    const req = this.send(after ? { type: "subscribe", session, after } : { type: "subscribe", session });
-    if (req === null) return;
-    this.subscribeReqs.set(req, session);
-    this.live.add(session);
-  }
-
-  private sendUnsubscribe(session: string): void {
-    const req = this.send({ type: "unsubscribe", session });
-    this.live.delete(session);
-    if (req !== null) this.settling.set(req, session);
-    else if (this.wanted.has(session)) this.sendSubscribe(session);
   }
 
   /** Sends a command whose answer the caller does not await; returns its req, or null when unsent. */

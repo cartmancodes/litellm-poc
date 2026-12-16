@@ -43,8 +43,12 @@ export class Cursors {
       }
     }
     const current = track.cursor ? track.order.indexOf(track.cursor.journal) : -1;
-    // A late record of an older journal is taken once but does not move the cursor back.
-    if (rank >= current) track.cursor = { journal, seq };
+    // A late record of an older journal is taken once but does not move the cursor back. The
+    // cursor never leaves this class (`cursor` copies it), so the same journal moves it in place.
+    if (rank >= current) {
+      if (track.cursor?.journal === journal) track.cursor.seq = seq;
+      else track.cursor = { journal, seq };
+    }
     return true;
   }
 

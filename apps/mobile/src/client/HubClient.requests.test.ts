@@ -97,7 +97,7 @@ describe("requests", () => {
     r.sockets.last.receive({
       type: "changes",
       req,
-      branch: "feat\u001b[31m/x‮",
+      branch: "feat\u001b[31m/x\u202e",
       upstream: "origin/\u0007feat",
       ahead: 2.7,
       behind: -3,
@@ -170,7 +170,7 @@ describe("requests", () => {
       type: "diff",
       req,
       path: "src/\u001b[2Ja.ts",
-      text: "@@ -1 +1 @@\r\n-old\u001b]0;title\u0007\n+new‮\tx\n",
+      text: "@@ -1 +1 @@\r\n-old\u001b]0;title\u0007\n+new\u202e\tx\n",
       clipped: true,
       binary: 1,
     });

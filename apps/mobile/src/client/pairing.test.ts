@@ -42,7 +42,6 @@ describe("pairing", () => {
     expect(a.clock.pending).toBe(0);
     // The hub closes the paired connection: that is no failure, and nothing listens any more.
     expect([a.socket.onopen, a.socket.onmessage, a.socket.onclose]).toEqual([undefined, undefined, undefined]);
-    a.socket.drop(1000);
   });
 
   it("a paired frame with no Mac name gives an empty one", async () => {
@@ -149,7 +148,7 @@ describe("pairing", () => {
   });
 
   it("a refusal's reason is cleaned of escapes and clipped", async () => {
-    const hostile = "\u001b[2J\u001b]0;pwned\u0007Not ‮allowed" + "!".repeat(10_000);
+    const hostile = "\u001b[2J\u001b]0;pwned\u0007Not \u202eallowed" + "!".repeat(10_000);
     const a = attempt("bad");
     a.socket.open();
     a.socket.receive({ type: "refused", req: a.socket.commands()[0]?.req, code: "invalid", reason: hostile });

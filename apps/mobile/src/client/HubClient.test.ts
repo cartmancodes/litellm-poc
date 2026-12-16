@@ -1,6 +1,6 @@
 import { MAX_MESSAGE, MAX_SESSION_ROWS } from "../protocol";
 import { KEY, deliverBatch, delivered, event, eventSeqs, ready, rig } from "../testing/clientRig";
-import { FakeClock, TEST_RELAY, channelOf, identityOf } from "../testing/fakes";
+import { FakeClock, Sockets, TEST_RELAY, channelOf, identityOf } from "../testing/fakes";
 import { utf8Length } from "../util/utf8";
 import { MAX_FRAME_BYTES } from "./frames";
 import { HubClient, type BatchItem } from "./HubClient";
@@ -124,10 +124,13 @@ describe("pairing", () => {
   });
 
   it("a socket that cannot be made rejects the pairing; pair never throws", async () => {
+    const sockets = new Sockets();
+    let broken = true;
     const client = new HubClient({
       ...identityOf("mac", KEY),
-      factory: () => {
-        throw new Error("no socket");
+      factory: (url) => {
+        if (broken) throw new Error("no socket");
+        return sockets.factory(url);
       },
       schedule: new FakeClock().schedule,
     });
@@ -136,6 +139,11 @@ describe("pairing", () => {
       pending = client.pair("s", "p", "ios", () => undefined);
     }).not.toThrow();
     await expect(pending).rejects.toThrow("no socket");
+    // No req was spent on it: the next command goes as the first.
+    broken = false;
+    client.start();
+    sockets.last.open();
+    expect(sockets.last.commands()).toEqual([{ v: 1, type: "hello", req: 1 }]);
   });
 
   it("a client with no key cannot pair", async () => {

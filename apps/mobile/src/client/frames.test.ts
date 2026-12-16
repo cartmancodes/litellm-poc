@@ -48,7 +48,7 @@ describe("parseFrame", () => {
   });
 
   it("takes no frame of a type it does not know, of another version, or not an object", () => {
-    for (const text of [frame({ type: "mystery" }), frame({ type: "toString" }), frame({ type: "__proto__" }), frame({ type: 1 }), frame({})]) {
+    for (const text of [frame({ type: "mystery" }), frame({ type: "toString" }), frame({ type: "constructor" }), frame({ type: "__proto__" }), frame({ type: 1 }), frame({})]) {
       expect(parseFrame(text)).toBeNull();
     }
     expect(parseFrame(JSON.stringify({ v: 2, type: "sessions", sessions: [] }))).toBeNull();

@@ -7,12 +7,17 @@ import type { RequestBody } from "./types";
 /** The kind of frame that answers a request (`AnswerOf` is its type). */
 export type AnswerType = "ack" | "recent" | "changes" | "diff";
 
-/** The commands answered by a frame of their own; every other is answered by `ack`. */
-export const ANSWERS: { readonly [T in RequestBody["type"]]?: "recent" | "changes" | "diff" } = {
+/** The commands answered by a frame of their own, as written: protocol.typecheck.ts holds it to
+ * `AnswerOf`. */
+const OWN_ANSWERS = {
   recent: "recent",
   changes: "changes",
   diff: "diff",
-};
+} as const satisfies { readonly [T in RequestBody["type"]]?: AnswerType };
+export type OwnAnswers = typeof OWN_ANSWERS;
+
+/** The commands answered by a frame of their own; every other is answered by `ack`. */
+export const ANSWERS: { readonly [T in RequestBody["type"]]?: "recent" | "changes" | "diff" } = OWN_ANSWERS;
 
 /** The kind of frame that answers `cmd`. */
 export const answerType = (cmd: RequestBody): AnswerType => ANSWERS[cmd.type] ?? "ack";
@@ -23,7 +28,7 @@ export const answerType = (cmd: RequestBody): AnswerType => ANSWERS[cmd.type] ??
 const COMMIT_WORDS_CHARS = 4_000;
 
 /** The commands whose refusal keeps more than `SHORT_CHARS` of the hub's words. */
-export const WORDS: { readonly [T in RequestBody["type"]]?: number } = {
+const WORDS: { readonly [T in RequestBody["type"]]?: number } = {
   commit: COMMIT_WORDS_CHARS,
 };
 

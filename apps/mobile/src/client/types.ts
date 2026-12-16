@@ -67,6 +67,9 @@ export class Refusal extends Error {
   }
 }
 
+/** Whether a refusal's code ends the pairing: the hub no longer knows this phone's key. */
+export const isUnpaired = (code: RefusalCode | null | undefined): boolean => code === "unpaired" || code === "revoked";
+
 /** A refusal's words, as the user will read them: the hub's, cleaned and clipped to `limit`. */
 export const refusalOf = (frame: RefusedFrame, limit = SHORT_CHARS): Refusal => new Refusal(frame.code ?? "invalid", field(frame.reason, limit));
 
