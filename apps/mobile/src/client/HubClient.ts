@@ -457,14 +457,18 @@ export class HubClient {
     const frame = parseFrame(text);
     if (!frame) return;
     switch (frame.type) {
-      case "welcome":
+      case "welcome": {
+        const socket = this.socket;
         this.cancelHandshake?.();
         this.cancelHandshake = null;
         this.readyAt = this.now();
         this.setState("ready");
-        this.keepalive.arm();
+        // A listener may have stopped (and started) the client: the keepalive is this socket's only.
+        if (this.socket === socket) this.keepalive.arm();
+        // It sends on whatever socket is up now, as it always has: after a stop, none, so nothing goes.
         this.subscriptions.welcomed();
         return;
+      }
       case "paired":
       case "pair_code":
         return; // only answer a pairing, which has its own connection

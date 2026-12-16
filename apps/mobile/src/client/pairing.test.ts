@@ -40,7 +40,7 @@ describe("pairing", () => {
     expect(codes).toEqual(["482913"]);
     expect(a.socket.closed).toBe(true);
     expect(a.clock.pending).toBe(0);
-    // The hub closes the paired connection: that is no failure, and nothing listens any more.
+    // Nothing listens to the closed socket any more.
     expect([a.socket.onopen, a.socket.onmessage, a.socket.onclose]).toEqual([undefined, undefined, undefined]);
   });
 

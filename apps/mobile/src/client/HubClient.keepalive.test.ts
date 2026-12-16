@@ -170,6 +170,37 @@ describe("keepalive", () => {
     expect(socket.closed).toBe(true);
   });
 
+  it("a listener that stops the client at ready leaves no keepalive to find a later link dead", () => {
+    const r = rig();
+    r.client.subscribe("s1");
+    let stopping = true;
+    r.client.onState((state) => {
+      if (state !== "ready" || !stopping) return;
+      stopping = false;
+      r.client.stop();
+    });
+    welcomed(r);
+    const first = r.sockets.last;
+    expect(r.client.state).toBe("offline");
+    expect(first.commandsOf("subscribe")).toEqual([]); // nothing goes on a link already gone
+    // A new link 12 s on, still in its handshake 25 s after the first welcome: its channel, not
+    // yet open, cannot ping (as the secure socket's cannot).
+    r.clock.advance(12_000);
+    r.client.start();
+    const second = r.sockets.last;
+    jest.spyOn(second, "ping").mockReturnValue(false);
+    expect(r.clock.delays).toEqual([15_000]); // only the new link's handshake timer
+    r.clock.advance(PING_INTERVAL_MS - 12_000);
+    expect(second.closed).toBe(false);
+    expect(r.client.state).toBe("connecting");
+    expect(r.clock.delays).toEqual([2_000]);
+    // Its welcome comes in time, and its own keepalive starts from there.
+    second.open();
+    second.receive({ type: "welcome", device: "iPhone" });
+    expect(r.sockets.all).toHaveLength(2);
+    expect(r.client.state).toBe("ready");
+  });
+
   it("a link that drops leaves no keepalive timer behind", () => {
     const r = rig();
     welcomed(r);
