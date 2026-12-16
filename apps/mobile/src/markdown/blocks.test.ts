@@ -1,4 +1,4 @@
-import { createOctetStore } from "../store";
+import { octetStore } from "../store";
 import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, streamBlocks } from "./blocks";
 import { parse } from "./parse";
 import { utf8Length } from "../util/utf8";
@@ -190,8 +190,8 @@ describe("a finished reply's blocks", () => {
     for (let i = 0; i < 64; i++) doneBlocks(`${i}`.padEnd(64 * 1024, "x"));
     expect(cachedBytes()).toBeGreaterThan(0);
     expect(cachedBytes()).toBeLessThanOrEqual(PARSE_CACHE_BYTES);
-    // Unpairing (or pairing with another Mac) resets the store, which forgets the cache.
-    createOctetStore().getState().reset();
+    // Unpairing (or pairing with another Mac) resets the app's store, which forgets the cache.
+    octetStore.getState().reset();
     expect(cachedBytes()).toBe(0);
   });
 });

@@ -6,7 +6,10 @@ import { MAX_SESSION_ROWS, type CatalogInfo, type JournalEvent, type SessionInfo
 import { entrySize } from "./model/transcript";
 import type { BatchItem } from "./client/HubClient";
 import type { Links } from "./macs";
-import { MAX_VIEWS, bindHooks, connectStore, createOctetStore, hasEnded, releaseSession, unwatch, watch, type OctetStore } from "./store";
+import { MAX_VIEWS, bindHooks, connectStore, createOctetStore, hasEnded, octetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";
+import { initialData } from "./store/core";
+import { cachedBytes, clearParsed, doneBlocks } from "./markdown/blocks";
+import { hideToast, showToast, toastStore } from "./toast";
 import { M, applyFor, k, keyed } from "./testing/keys";
 import { info } from "./testing/builders";
 
@@ -56,6 +59,46 @@ describe("reset", () => {
     expect(store.getState().hubs.size).toBe(0);
     applyM([sessions(info("b"))]);
     expect(store.getState().sessions.map((s) => s.id)).toEqual([k("b")]);
+  });
+
+  it("a reset puts every data field back as a new store has it", () => {
+    applyM([sessions(info("a"))]);
+    store.getState().setTaskOpen(true);
+    store.getState().reset();
+    const fresh = initialData();
+    for (const key of Object.keys(fresh) as (keyof typeof fresh)[]) expect([key, store.getState()[key]]).toEqual([key, fresh[key]]);
+  });
+
+  it("a store made without onReset touches no cache", () => {
+    clearParsed();
+    doneBlocks("kept");
+    createOctetStore().getState().reset();
+    expect(cachedBytes()).toBeGreaterThan(0);
+    clearParsed();
+  });
+
+  it("calls onReset with the Mac before it forgets that Mac's part", () => {
+    const seen: [string | undefined, number][] = [];
+    const own = createOctetStore({ onReset: (mac) => seen.push([mac, own.getState().sessions.length]) });
+    applyFor(own, M, keyed([sessions(info("a"))]));
+    own.getState().reset(M);
+    own.getState().reset();
+    expect(seen).toEqual([
+      [M, 1],
+      [undefined, 0],
+    ]);
+  });
+
+  it("the app's store, reset, forgets the parsed replies and takes down the toast of that Mac", () => {
+    clearParsed();
+    doneBlocks("kept");
+    showToast("1-2 needs approval", () => {}, "View", M);
+    octetStore.getState().reset("m00000009");
+    expect(toastStore.getState().toast).not.toBeNull();
+    expect(cachedBytes()).toBe(0);
+    octetStore.getState().reset(M);
+    expect(toastStore.getState().toast).toBeNull();
+    hideToast();
   });
 });
 

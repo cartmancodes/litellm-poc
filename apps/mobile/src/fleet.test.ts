@@ -14,7 +14,7 @@ import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type K
 import { MAC_ID, TOO_MANY_MACS, keyOf, macStatus } from "./macs";
 import { SETTINGS_KEY, forgetSettings, loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
-import { showToast, toastStore } from "./toast";
+import { hideToastOf, showToast, toastStore } from "./toast";
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
@@ -94,7 +94,8 @@ function stubKeychain() {
 function rig(keychain?: Keychain, newId: (() => string) | null = ids()) {
   const sockets = new Sockets();
   const clock = new FakeClock();
-  const store = createOctetStore();
+  // A Mac's toast goes at its reset, as with the app's store (src/store/hooks.ts).
+  const store = createOctetStore({ onReset: hideToastOf });
   /** The private key, as hex, the next pairing makes; and the keys each link's sockets were made with. */
   const next = { key: TOKEN };
   const keys: { hubKey: Uint8Array; device: { publicKey: Uint8Array; privateKey: Uint8Array } }[] = [];

@@ -415,25 +415,7 @@ export function reduceView(view: SessionView, ops: readonly Op[]): SessionView {
   }
   if (draft) v.transcript = (draft as TranscriptDraft).finish();
 
-  const same =
-    v.transcript === view.transcript &&
-    v.state === view.state &&
-    v.catalog === view.catalog &&
-    v.approvals === view.approvals &&
-    v.stated === view.stated &&
-    v.mode === view.mode &&
-    v.model === view.model &&
-    v.usage === view.usage &&
-    v.failed === view.failed &&
-    v.ended === view.ended &&
-    v.closed === view.closed &&
-    v.journals === view.journals &&
-    v.replaying === view.replaying &&
-    v.held === view.held &&
-    v.epoch === view.epoch &&
-    v.turn === view.turn &&
-    v.turns === view.turns &&
-    v.fresh === view.fresh &&
-    v.freshShown === view.freshShown;
+  // Every key of the view: one added to `SessionView` is compared without a line here.
+  const same = (Object.keys(v) as (keyof SessionView)[]).every((key) => v[key] === view[key]);
   return same ? view : v;
 }

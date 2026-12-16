@@ -5,9 +5,9 @@
 // coalescer (src/coalesce.ts) and are applied in one `set`, and every part that a batch did not
 // change keeps its identity.
 //
-// The parts are in src/store/: the rows (`rows.ts`), the store (`core.ts`), the feed from each
-// client (`feed.ts`), the streamed views (`views.ts`) and the hooks (`hooks.ts`). This module names
-// them all, as it always has.
+// The parts are in src/store/: the rows (`rows.ts`), the store (`core.ts`), what a commit of
+// batches does to it (`batches.ts`), the feed from each client (`feed.ts`), the streamed views
+// (`views.ts`) and the hooks (`hooks.ts`). This module names them all, as it always has.
 export type { ListedSession } from "./store/rows";
 export { MAX_SENT, createOctetStore, hasEnded, type OctetState, type OctetStore } from "./store/core";
 export { ENDED_KEPT_MS, connectStore, type ConnectOptions } from "./store/feed";

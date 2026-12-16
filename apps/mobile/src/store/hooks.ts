@@ -4,10 +4,12 @@ import { useShallow } from "zustand/react/shallow";
 import { useStore } from "zustand";
 
 import type { HubState } from "../client/HubClient";
+import { clearParsed } from "../markdown/blocks";
 import { EMPTY_VIEW, type PendingApproval, type SessionState, type SessionView, type TurnEnd } from "../model/session";
 import type { Entry } from "../model/transcript";
 import type { CatalogInfo } from "../protocol";
 import type { SessionHead } from "../session";
+import { hideToastOf } from "../toast";
 import { NO_SENT, createOctetStore, type OctetStore } from "./core";
 import type { ListedSession } from "./rows";
 
@@ -135,7 +137,15 @@ export function bindHooks(store: OctetStore) {
 }
 
 /** The app's store, and its hooks. */
-export const octetStore = createOctetStore();
+export const octetStore = createOctetStore({
+  onReset: (mac) => {
+    // What the old Mac's replies parsed to. The cache is keyed by text, not by Mac, so it all
+    // goes: the other Macs' replies parse again when next drawn.
+    clearParsed();
+    // An approval toast of the Mac (or of any Mac) points at a session that is going.
+    hideToastOf(mac);
+  },
+});
 export const {
   useSessions,
   useSessionInfo,
