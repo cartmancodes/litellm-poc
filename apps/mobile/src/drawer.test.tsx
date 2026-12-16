@@ -4,7 +4,8 @@ import * as SecureStore from "expo-secure-store";
 import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "react-native";
 
 import Session from "../app/session/[id]";
-import { DRAWER_MS, DRAWER_WIDTH, EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/Drawer";
+import { DRAWER_MS, DRAWER_WIDTH } from "./components/Drawer";
+import { EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/DrawerHost";
 import * as drawerState from "./drawer";
 import { clearEdgeBottom, closeDrawer, drawerStore, openDrawer, setEdgeBottom } from "./drawer";
 import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
@@ -646,5 +647,6 @@ describe("the drawer", () => {
     const reads = jest.spyOn(drawerState, "useDrawerOpen"); // read once per draw of Drawer and of DrawerHost
     await hear(rig, [info("a"), info("b")]);
     expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
   });
 });

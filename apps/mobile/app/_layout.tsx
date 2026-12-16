@@ -7,7 +7,8 @@ import { AppState, View } from "react-native";
 
 import { LiveActivity, LiveActivityContext, LiveApiContext } from "../src/activity";
 import { ApprovalToasts } from "../src/components/ApprovalToasts";
-import { Drawer, DrawerHost } from "../src/components/Drawer";
+import { Drawer } from "../src/components/Drawer";
+import { DrawerHost } from "../src/components/DrawerHost";
 import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
 import { useFleetStatus, useHubController, useOffer } from "../src/hub";
 import { useIncoming } from "../src/incoming";

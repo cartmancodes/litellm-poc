@@ -1,6 +1,7 @@
 // Whether the side drawer is open: a zustand store without React in it, so the ☰ buttons, the edge
 // swipe and the screens under it (which must not answer an approval while it is up) all read one
-// truth. The drawer itself is src/components/Drawer.tsx, mounted once in app/_layout.tsx.
+// truth. The drawer itself is src/components/Drawer.tsx, mounted once in app/_layout.tsx, and its
+// edge swipe is src/components/DrawerHost.tsx, which wraps the screens there.
 import { createStore, useStore } from "zustand";
 
 interface DrawerState {
