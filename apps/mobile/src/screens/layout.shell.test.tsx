@@ -380,6 +380,36 @@ describe("notifications", () => {
     await waitFor(() => expect(view.getPathname()).toBe(`/session/${k(SESSION)}`));
   });
 
+  it("turning notifications on outlasts Android's permission dialog, which sends the app to the background and back", async () => {
+    mockProject = "11111111-2222-3333-4444-555555555555";
+    const { sockets } = await launch();
+    await fireEvent.changeText(await screen.findByLabelText("Pairing link"), LINK);
+    await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
+    sockets.last.open();
+    const [command] = sockets.last.commandsOf("pair");
+    sockets.last.receive({ type: "paired", req: command?.req, device: "iPhone", name: "mac" });
+    const turnOn = await screen.findByRole("button", { name: "Turn on notifications" });
+    await connected({ sockets });
+    const before = sockets.last;
+    // Android has no `inactive`: while its dialog is up the app is in the background, which stops
+    // the link, and answering it brings the app back.
+    n.requestPermissionsAsync.mockImplementationOnce(async () => {
+      changeAppState("background");
+      changeAppState("active");
+      return { granted: true, canAskAgain: true, status: "granted" } as never;
+    });
+    await fireEvent.press(turnOn);
+    expect(before.closed).toBe(true);
+    expect(sockets.last).not.toBe(before);
+    expect(sockets.last.commandsOf("register_push")).toHaveLength(0);
+    // The registration waits for the link to come back, and goes on it.
+    await connected({ sockets });
+    await waitFor(() => expect(sockets.last.commandsOf("register_push")).toHaveLength(1));
+    const [push] = sockets.last.commandsOf("register_push");
+    await act(async () => sockets.last.receive({ type: "ack", req: push?.req, message: "Notifications on" }));
+    expect(await screen.findByText("Sessions list")).toBeTruthy();
+  });
+
   it("stops listening when the shell goes", async () => {
     const remove = jest.fn();
     n.addNotificationResponseReceivedListener.mockReturnValue({ remove } as never);

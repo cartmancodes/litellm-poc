@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { useAnnounce } from "../hooks/useAnnounce";
 import { spacing, themed, type, type Theme } from "../theme";
 import { Button } from "./Button";
 
@@ -30,10 +31,12 @@ interface StatusLineProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A line of words that says how something went (a failure, a notice): a polite live region, so a
- * screen reader speaks it when it appears or changes. */
+/** A line of words that says how something went (a failure, a notice). A screen reader speaks it
+ * when it appears or its words change: on Android as a polite live region, on iOS (which has no
+ * live regions) as an announcement. */
 export const StatusLine = memo(function StatusLine({ text, tone, size = "body", action, style }: StatusLineProps) {
   const s = useStyles();
+  useAnnounce(text);
   return (
     <View accessibilityLiveRegion="polite" style={[s.line, style]}>
       <Text style={[size === "caption" ? s.caption : s.body, tone === undefined ? null : s[tone]]}>{text}</Text>

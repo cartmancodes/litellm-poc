@@ -59,10 +59,13 @@ export default function RootLayout() {
   useEffect(() => closeDrawer(), [pathname]);
 
   useEffect(() => {
-    // The sockets and their timers live only while the app is in the foreground. `inactive` is a
-    // pause (a Face ID prompt, the app switcher), not the background. A launch that reports no
-    // state yet counts as foreground. Back in the app, the notifications in the tray are old
-    // news: the screens show the live state.
+    // The sockets and their timers live only while the app is in the foreground. On iOS
+    // `inactive` is a pause (a Face ID prompt, the app switcher), not the background. Android never
+    // reports `inactive`: a pause there (a permission dialog, the PIN screen on Android 10 and
+    // older) is `background`, which stops the links, and `active` starts them again; a push
+    // registration waits up to 8 s for its link to be ready (src/fleet/macLink.ts). A launch that
+    // reports no state yet counts as foreground. Back in the app, the notifications in the tray
+    // are old news: the screens show the live state.
     const foreground = AppState.currentState !== "background";
     fleet.setForeground(foreground);
     live.setForeground(foreground);

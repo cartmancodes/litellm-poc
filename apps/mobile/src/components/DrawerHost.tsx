@@ -58,6 +58,10 @@ function makeZone() {
  * Where the drawer is off (Pair, New session) or already open it takes nothing.
  * While the drawer is open the screens under it are hidden from a screen reader on Android too (the
  * drawer is modal on iOS).
+ * On Android with gesture navigation the system's back gesture owns the left edge, so this swipe
+ * never starts there; with button navigation it works. The ☰ button opens the drawer everywhere.
+ * Taking the edge back would need native code (a gesture-exclusion area, which Android caps at
+ * 200 dp per edge).
  */
 export function DrawerHost({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
