@@ -13,10 +13,13 @@ import { REQUEST_TIMEOUT_MS, type BatchItem } from "./client/HubClient";
 import { CommitSheet } from "./components/CommitSheet";
 import { LOST } from "./components/send";
 import { saveSettings } from "./persist";
-import type { FileChange, JournalEvent, SessionInfo } from "./protocol";
-import { info, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import type { FileChange, RefusalCode, SessionInfo } from "./protocol";
+import { launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { octetStore } from "./store";
 import { applyM, k } from "./testing/keys";
+import { info, journal } from "./testing/builders";
+import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "./testing/replies";
+import { flush } from "./testing/ui";
 import { MONO, dark, light, type Theme } from "./theme";
 import { hideToast, toastStore } from "./toast";
 
@@ -33,7 +36,6 @@ beforeEach(async () => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 const tones = (role: keyof Theme) => [dark[role], light[role]];
 type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number };
 const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
@@ -47,36 +49,29 @@ async function open(list: SessionInfo[] = [A()]) {
   await flush();
   return rig;
 }
-const requests = (rig: Rig, type: string) => rig.sockets.last.commandsOf(type);
-const lastReq = (rig: Rig, type: string) => Number(requests(rig, type).at(-1)?.req);
 
 async function answer(rig: Rig, extra: object = {}) {
   await act(async () => {
-    rig.sockets.last.receive({ type: "changes", req: lastReq(rig, "changes"), branch: "main", upstream: "origin/main", ahead: 0, behind: 0, files: FILES, more: 0, ...extra });
+    rig.sockets.last.receive({ type: "changes", req: lastReq(rig.sockets.last, "changes"), branch: "main", upstream: "origin/main", ahead: 0, behind: 0, files: FILES, more: 0, ...extra });
   });
   await flush();
 }
 async function ack(rig: Rig, message: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "ack", req: lastReq(rig, "commit"), message });
-  });
+  await act(async () => replyAck(rig.sockets.last, "commit", message));
   await flush();
 }
-async function refuse(rig: Rig, reason: string, code: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "refused", req: lastReq(rig, "commit"), reason, code });
-  });
+async function refuse(rig: Rig, reason: string, code: RefusalCode) {
+  await act(async () => replyRefusal(rig.sockets.last, "commit", reason, code));
   await flush();
 }
 
-let seq = 0;
-const ev = (event: JournalEvent) => ({ type: "event", session: SESSION, journal: "a-1.jsonl", seq: ++seq, event });
+const { ev, subscribed } = journal(SESSION, "a-1.jsonl");
 const user = (text: string) => ev({ type: "user", data: text });
 const approval = (id: number) =>
   ev({ type: "approval", data: { id, detail: "", summary: { action: "Run tests", command: null, files: [], cwd: null, scope: "once" } } });
 async function feed(...frames: object[]) {
   await act(async () =>
-    void applyM(octetStore, [{ type: "subscribed", session: SESSION, from: "start", journals: ["a-1.jsonl"] }, ...frames].map((f) => ({ v: 1, ...f })) as BatchItem[]),
+    void applyM(octetStore, [subscribed(), ...frames].map((f) => ({ v: 1, ...f })) as BatchItem[]),
   );
 }
 
@@ -167,7 +162,7 @@ describe("the commit sheet", () => {
     await press(confirm());
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
     expect(auth.authenticateAsync.mock.calls[0]?.[0]?.promptMessage).toBe("Commit the changes");
-    expect(requests(rig, "commit")).toEqual([
+    expect(requests(rig.sockets.last, "commit")).toEqual([
       { v: 1, type: "commit", req: expect.any(Number), session: SESSION, message: "Fix the login bug\n\nThe form forgot the email." },
     ]);
   });
@@ -179,7 +174,7 @@ describe("the commit sheet", () => {
     auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: "user_cancel" });
     await press(confirm());
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
-    expect(requests(rig, "commit")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
     expect(field().props.value).toBe("Fix it");
     expect(confirm().props.accessibilityState).toMatchObject({ disabled: false });
   });
@@ -190,7 +185,7 @@ describe("the commit sheet", () => {
     await fireEvent.changeText(field(), "Fix it");
     auth.isEnrolledAsync.mockResolvedValueOnce(false);
     await press(confirm());
-    expect(requests(rig, "commit")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
     expect(sheet().getByText("Face ID isn't set up on this phone, so it can't commit from here.")).toBeTruthy();
   });
 
@@ -199,11 +194,11 @@ describe("the commit sheet", () => {
     await openSheet(rig);
     await fireEvent.changeText(field(), "Fix it");
     await press(confirm());
-    const listings = requests(rig, "changes").length;
+    const listings = requests(rig.sockets.last, "changes").length;
     await ack(rig, "Committed 1a2b3c4");
     expect(toastStore.getState().toast?.text).toBe("Committed 1a2b3c4 on main");
     expect(screen.queryByTestId("commit-sheet")).toBeNull();
-    expect(requests(rig, "changes")).toHaveLength(listings + 1);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(listings + 1);
   });
 
   it("names only the hash on a detached HEAD", async () => {
@@ -228,7 +223,7 @@ describe("the commit sheet", () => {
     expect(toastStore.getState().toast).toBeNull();
     // A hook's own words, as the hub clipped them.
     await press(confirm());
-    expect(requests(rig, "commit")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(2);
     await refuse(rig, "pre-commit: lint failed in src/app.ts", "not_allowed");
     expect(sheet().getByText("pre-commit: lint failed in src/app.ts")).toBeTruthy();
     expect(sheet().queryByText("Finish or cancel the current turn first")).toBeNull();
@@ -293,13 +288,13 @@ describe("the commit sheet", () => {
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
     expect(confirm().props.accessibilityState).toMatchObject({ disabled: true, busy: true });
     await settle(true);
-    expect(requests(rig, "commit")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(1);
     await press(confirm());
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
-    expect(requests(rig, "commit")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(1);
     await refuse(rig, "Git is busy; try again", "busy");
     await press(confirm());
-    expect(requests(rig, "commit")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(2);
   });
 
   it("a commit whose answer was lost keeps the sheet with the words, and the list is asked for again", async () => {
@@ -307,8 +302,8 @@ describe("the commit sheet", () => {
     await openSheet(rig);
     await fireEvent.changeText(field(), "Fix it");
     await press(confirm());
-    expect(requests(rig, "commit")).toHaveLength(1);
-    const listings = requests(rig, "changes").length;
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(1);
+    const listings = requests(rig.sockets.last, "changes").length;
     // The Mac stays on the line (it answers every ping, and lists the sessions now and then) but
     // never answers the commit.
     const answered = new Set<number>();
@@ -316,7 +311,7 @@ describe("the commit sheet", () => {
       await act(async () => {
         rig.clock.advance(5_000);
         rig.sockets.last.receive({ type: "sessions", sessions: [A()] });
-        for (const ping of requests(rig, "ping")) {
+        for (const ping of requests(rig.sockets.last, "ping")) {
           const req = Number(ping.req);
           if (answered.has(req)) continue;
           answered.add(req);
@@ -330,7 +325,7 @@ describe("the commit sheet", () => {
     expect(field().props.value).toBe("Fix it");
     expect(toastStore.getState().toast).toBeNull();
     // It may have committed: the list says whether it did.
-    expect(requests(rig, "changes")).toHaveLength(listings + 1);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(listings + 1);
   });
 
   it("a refusal that is a definite no asks for nothing more", async () => {
@@ -338,9 +333,9 @@ describe("the commit sheet", () => {
     await openSheet(rig);
     await fireEvent.changeText(field(), "Fix it");
     await press(confirm());
-    const listings = requests(rig, "changes").length;
+    const listings = requests(rig.sockets.last, "changes").length;
     await refuse(rig, "Nothing to commit", "invalid");
-    expect(requests(rig, "changes")).toHaveLength(listings);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(listings);
   });
 
   it("stays open while the commit is out, so its answer is seen", async () => {
@@ -397,7 +392,7 @@ describe("offline and a waiting approval", () => {
     expect(auth.authenticateAsync).not.toHaveBeenCalled();
     await act(async () => rig.sockets.last.drop());
     expect(confirm().props.accessibilityState).toMatchObject({ disabled: true });
-    expect(requests(rig, "commit")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
   });
 
   it("sends nothing when an approval comes while Face ID is up", async () => {
@@ -408,7 +403,7 @@ describe("offline and a waiting approval", () => {
     await press(confirm());
     await feed(approval(1));
     await settle(true);
-    expect(requests(rig, "commit")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
   });
 
   it("sends nothing when the link drops while Face ID is up", async () => {

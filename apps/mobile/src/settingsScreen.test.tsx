@@ -11,8 +11,10 @@ import { drawerStore, closeDrawer } from "./drawer";
 import { tokenKeyOf } from "./hub";
 import { loadSettings, saveSettings } from "./persist";
 import { FakeLive } from "./testing/liveRig";
-import { info, launch, pairedStorage } from "./testing/screenRig";
+import { launch, pairedStorage } from "./testing/screenRig";
 import { M } from "./testing/keys";
+import { info } from "./testing/builders";
+import { flush } from "./testing/ui";
 
 let mockConfig: { version?: string; extra?: { eas?: { projectId?: string } } } | null = { version: "4.5.6" };
 jest.mock("expo-constants", () => ({
@@ -44,7 +46,6 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 
 async function open() {
   const rig = await launch("/", { settings: Settings }, [info("live")]);

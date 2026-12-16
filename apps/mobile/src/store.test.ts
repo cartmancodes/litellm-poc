@@ -8,27 +8,18 @@ import type { BatchItem } from "./client/HubClient";
 import { linksOf, type Links } from "./macs";
 import { MAX_VIEWS, bestHub, bindHooks, connectStore, createOctetStore, hasEnded, releaseSession, unwatch, watch, type OctetStore } from "./store";
 import { M, k, keyed } from "./testing/keys";
+import { info } from "./testing/builders";
 
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/work/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
 const sessions = (...list: SessionInfo[]): ToPhone => ({ v: 1, type: "sessions", sessions: list });
 let seqs = new Map<string, number>();
-const ev = (session: string, event: JournalEvent, seq?: number): ToPhone => {
+const journalEvent = (session: string, event: JournalEvent, seq?: number): ToPhone => {
   const n = seq ?? (seqs.get(session) ?? 0) + 1;
   seqs.set(session, n);
   return { v: 1, type: "event", session, journal: "j1", seq: n, event };
 };
-const text = (session: string, data: string) => ev(session, { type: "text", data });
-const user = (session: string, data: string) => ev(session, { type: "user", data });
-const subscribed = (session: string, from: "cursor" | "start"): ToPhone => ({ v: 1, type: "subscribed", session, from, journals: ["j1"] });
+const text = (session: string, data: string) => journalEvent(session, { type: "text", data });
+const user = (session: string, data: string) => journalEvent(session, { type: "user", data });
+const subscribedFrom = (session: string, from: "cursor" | "start"): ToPhone => ({ v: 1, type: "subscribed", session, from, journals: ["j1"] });
 const stateFrame = (session: string, state: Partial<StateInfo> = {}): ToPhone => ({
   v: 1,
   type: "state",
@@ -57,7 +48,7 @@ const view = (id: string) => {
 
 describe("reset", () => {
   it("forgets the sessions, their transcripts and the connection state, and keeps working", () => {
-    applyM([sessions(info("a")), subscribed("a", "start"), text("a", "hello")]);
+    applyM([sessions(info("a")), subscribedFrom("a", "start"), text("a", "hello")]);
     store.getState().setHub(M, "ready");
     store.getState().reset();
     expect(store.getState().sessions).toEqual([]);
@@ -283,10 +274,10 @@ describe("several sessions frames of a Mac in one batch", () => {
 
 describe("a row the hub shortened to fit the frame", () => {
   const summary = { action: "Run Bash", command: "cargo test", files: [], scope: "this call" };
-  const waiting = (extra: Partial<SessionInfo> = {}) => info("a", { approvals: 1, approval: { id: 4, summary }, ...extra });
+  const frontApproval = (extra: Partial<SessionInfo> = {}) => info("a", { approvals: 1, approval: { id: 4, summary }, ...extra });
 
   it("keeps the approval's gist it knew while the count says an approval still waits", () => {
-    applyM([sessions(waiting())]);
+    applyM([sessions(frontApproval())]);
     const before = store.getState().sessions;
     // Under pressure the hub drops the gist and keeps the count: not sent is not cleared.
     applyM([sessions(info("a", { approvals: 1 }))]);
@@ -299,17 +290,17 @@ describe("a row the hub shortened to fit the frame", () => {
   });
 
   it("drops it when the count says none waits, or fell (the front was likely answered)", () => {
-    applyM([sessions(waiting())]);
+    applyM([sessions(frontApproval())]);
     applyM([sessions(info("a"))]);
     expect(store.getState().sessions[0]?.approval).toBeUndefined();
-    applyM([sessions(waiting({ approvals: 2 }))]);
+    applyM([sessions(frontApproval({ approvals: 2 }))]);
     applyM([sessions(info("a", { approvals: 1 }))]);
     expect(store.getState().sessions[0]?.approval).toBeUndefined();
   });
 
   it("takes a gist that is sent, and drops one sent malformed: only an absent field is not sent", () => {
-    applyM([sessions(waiting())]);
-    applyM([sessions(waiting({ approval: { id: 5, summary } }))]);
+    applyM([sessions(frontApproval())]);
+    applyM([sessions(frontApproval({ approval: { id: 5, summary } }))]);
     expect(store.getState().sessions[0]?.approval?.id).toBe(5);
     applyM([sessions(info("a", { approvals: 1, approval: null }))]);
     expect(store.getState().sessions[0]?.approval).toBeUndefined();
@@ -366,9 +357,9 @@ describe("events", () => {
     const calls: number[] = [];
     store.subscribe(() => calls.push(1));
     const ignored: ToPhone[] = [
-      subscribed("a", "cursor"),
-      ev("a", { type: "ready", data: "id" }),
-      ev("a", { type: "models", data: [] }),
+      subscribedFrom("a", "cursor"),
+      journalEvent("a", { type: "ready", data: "id" }),
+      journalEvent("a", { type: "models", data: [] }),
       { v: 1, type: "event", session: "a", journal: "j1", seq: 99, event: { type: "from_the_future", data: 1 } },
       { v: 1, type: "ack", req: 1, message: "ok" },
     ];
@@ -378,13 +369,13 @@ describe("events", () => {
   });
 
   it("keeps the mode, model and usage records", () => {
-    applyM([ev("a", { type: "mode", data: "auto" }), ev("a", { type: "usage", data: "1k" })]);
+    applyM([journalEvent("a", { type: "mode", data: "auto" }), journalEvent("a", { type: "usage", data: "1k" })]);
     expect(view("a")).toMatchObject({ mode: "auto", usage: "1k" });
   });
 
   it("survives garbage event data", () => {
-    const junk = ev("a", { type: "tool", data: 5 } as unknown as JournalEvent);
-    expect(() => applyM([junk, ev("a", { type: "text", data: null } as unknown as JournalEvent)])).not.toThrow();
+    const junk = journalEvent("a", { type: "tool", data: 5 } as unknown as JournalEvent);
+    expect(() => applyM([junk, journalEvent("a", { type: "text", data: null } as unknown as JournalEvent)])).not.toThrow();
   });
 
   it("bounds the transcript at 1,000 entries even when one batch brings 3,000", () => {
@@ -399,10 +390,10 @@ describe("events", () => {
 
 describe("a_reset_replaces_the_transcript", () => {
   it("replaces it when subscribed says from start, in order within the batch", () => {
-    applyM([user("a", "old one"), text("a", "old two"), ev("a", { type: "approval", data: { id: 1, detail: "{}", summary: { action: "x", files: [], scope: "s" } } })]);
+    applyM([user("a", "old one"), text("a", "old two"), journalEvent("a", { type: "approval", data: { id: 1, detail: "{}", summary: { action: "x", files: [], scope: "s" } } })]);
     expect(view("a").transcript.entries).toHaveLength(2);
     expect(view("a").approvals).toHaveLength(1);
-    applyM([text("a", "stale live"), subscribed("a", "start"), user("a", "new one"), text("a", "new two")]);
+    applyM([text("a", "stale live"), subscribedFrom("a", "start"), user("a", "new one"), text("a", "new two")]);
     expect(view("a").transcript.entries).toMatchObject([{ kind: "user", text: "new one" }, { kind: "reply", text: "new two" }]);
     expect(view("a").approvals).toEqual([]);
   });
@@ -410,14 +401,14 @@ describe("a_reset_replaces_the_transcript", () => {
   it("leaves other sessions alone", () => {
     applyM([user("a", "x"), user("b", "y")]);
     const b = view("b");
-    applyM([subscribed("a", "start")]);
+    applyM([subscribedFrom("a", "start")]);
     expect(view("a").transcript.entries).toEqual([]);
     expect(view("b")).toBe(b);
   });
 
   it("a replay that arrives across batches ends in the same transcript", () => {
     applyM([user("a", "old")]);
-    applyM([subscribed("a", "start")]);
+    applyM([subscribedFrom("a", "start")]);
     applyM([user("a", "one"), text("a", "two")]);
     applyM([text("a", " three")]);
     expect(view("a").transcript.entries).toMatchObject([{ text: "one" }, { text: "two three" }]);
@@ -432,7 +423,7 @@ describe("a fresh replay keeps the previous transcript on screen", () => {
     const shown = await renderHook(() => hooks.useEntries(k("a")));
     expect(shown.result.current).toBe(before);
     await act(() => {
-      applyM([subscribed("a", "start")]);
+      applyM([subscribedFrom("a", "start")]);
     });
     expect(view("a").replaying).toBe(true);
     expect(view("a").transcript.entries).toEqual([]);
@@ -447,13 +438,13 @@ describe("a fresh replay keeps the previous transcript on screen", () => {
 
   it("holds what the batch had before the reset, stale live records included", () => {
     applyM([user("a", "old")]);
-    applyM([text("a", "late"), subscribed("a", "start")]);
+    applyM([text("a", "late"), subscribedFrom("a", "start")]);
     expect(view("a").held).toMatchObject([{ text: "old" }, { text: "late" }]);
   });
 
   it("holds nothing when the reset and the first page come in one batch", () => {
     applyM([user("a", "old")]);
-    applyM([subscribed("a", "start"), user("a", "new")]);
+    applyM([subscribedFrom("a", "start"), user("a", "new")]);
     expect(view("a").replaying).toBe(false);
     expect(view("a").held).toBeNull();
     expect(view("a").transcript.entries).toMatchObject([{ text: "new" }]);
@@ -464,7 +455,7 @@ describe("a fresh replay keeps the previous transcript on screen", () => {
     applyM([user("a", "old")]);
     const shown = await renderHook(() => hooks.useEntries(k("a")));
     await act(() => {
-      applyM([subscribed("a", "start")]);
+      applyM([subscribedFrom("a", "start")]);
     });
     expect(shown.result.current).toMatchObject([{ text: "old" }]);
     await act(() => {
@@ -483,7 +474,7 @@ describe("a fresh replay keeps the previous transcript on screen", () => {
   it("each reset moves the view's epoch on", () => {
     applyM([user("a", "old")]);
     const before = view("a").epoch;
-    applyM([subscribed("a", "start"), user("a", "new")]);
+    applyM([subscribedFrom("a", "start"), user("a", "new")]);
     expect(view("a").epoch).toBe(before + 1);
     applyM([user("a", "more")]);
     expect(view("a").epoch).toBe(before + 1);
@@ -491,8 +482,8 @@ describe("a fresh replay keeps the previous transcript on screen", () => {
 
   it("a second reset during a replay keeps the transcript first held", () => {
     applyM([user("a", "old")]);
-    applyM([subscribed("a", "start")]);
-    applyM([subscribed("a", "start")]);
+    applyM([subscribedFrom("a", "start")]);
+    applyM([subscribedFrom("a", "start")]);
     expect(view("a").held).toMatchObject([{ text: "old" }]);
   });
 });
@@ -505,9 +496,9 @@ describe("approval ids reused by a new vendor process", () => {
   beforeEach(() => {
     applyM([
       sessions(info("a")),
-      subscribed("a", "start"),
-      ev("a", { type: "approval", data: { id: 1, detail: "{}", summary: { action: "first", files: [], scope: "once" } } }),
-      ev("a", { type: "approval_closed", data: 1 }),
+      subscribedFrom("a", "start"),
+      journalEvent("a", { type: "approval", data: { id: 1, detail: "{}", summary: { action: "first", files: [], scope: "once" } } }),
+      journalEvent("a", { type: "approval_closed", data: 1 }),
     ]);
   });
 
@@ -594,7 +585,7 @@ describe("hasEnded", () => {
   });
 
   it("is true for a session whose view is kept as ended", () => {
-    applyM([sessions(info("a")), subscribed("a", "start")]);
+    applyM([sessions(info("a")), subscribedFrom("a", "start")]);
     applyM([sessions()]);
     expect(store.getState().bySession.get(k("a"))?.ended).toBe(true);
     expect(hasEnded(store.getState(), k("a"))).toBe(true);
@@ -689,7 +680,7 @@ describe("state and catalog", () => {
   it("take the state's approvals as the pending ones", () => {
     applyM([stateFrame("a", { approvals: [{ id: 3, summary: { action: "Edit", files: ["a.rs"], scope: "once" } }] })]);
     expect(view("a").approvals.map((a) => a.id)).toEqual([3]);
-    applyM([ev("a", { type: "approval_closed", data: 3 })]);
+    applyM([journalEvent("a", { type: "approval_closed", data: 3 })]);
     expect(view("a").approvals).toEqual([]);
   });
 
@@ -1275,9 +1266,9 @@ describe("what the Usage screen reads", () => {
     const hooks = bindHooks(store);
     const turns = await renderHook(() => hooks.useTurns(k("a")));
     expect(turns.result.current).toBe(0);
-    await apply(sessions(info("a")), subscribed("a", "start"), ev("a", { type: "finished", data: "completed" }), ev("a", { type: "finished", data: "failed" }));
+    await apply(sessions(info("a")), subscribedFrom("a", "start"), journalEvent("a", { type: "finished", data: "completed" }), journalEvent("a", { type: "finished", data: "failed" }));
     expect(turns.result.current).toBe(2);
-    await apply(subscribed("a", "start"), ev("a", { type: "finished", data: "completed" }));
+    await apply(subscribedFrom("a", "start"), journalEvent("a", { type: "finished", data: "completed" }));
     expect(turns.result.current).toBe(1);
   });
 
@@ -1287,9 +1278,9 @@ describe("what the Usage screen reads", () => {
     expect(usage.result.current).toBeNull();
     await apply(sessions(info("a", { usage: "row usage" })));
     expect(usage.result.current).toBe("row usage");
-    await apply(subscribed("a", "start"), ev("a", { type: "usage", data: "view usage" }));
+    await apply(subscribedFrom("a", "start"), journalEvent("a", { type: "usage", data: "view usage" }));
     expect(usage.result.current).toBe("view usage");
-    await apply(sessions(info("a", { usage: null })), ev("a", { type: "usage", data: "" }));
+    await apply(sessions(info("a", { usage: null })), journalEvent("a", { type: "usage", data: "" }));
     expect(usage.result.current).toBeNull();
   });
 
@@ -1321,7 +1312,7 @@ describe("a fresh start marked in the transcript", () => {
   const lines = (id: string) => view(id).transcript.entries.map((e) => [e.kind, "text" in e ? e.text : ""]);
 
   it("addNote puts the divider after the old conversation once, and new-journal events land below it", async () => {
-    await apply(sessions(info("a")), subscribed("a", "start"), user("a", "old"), text("a", "old reply"), { v: 1, type: "replayed", session: "a" } as never);
+    await apply(sessions(info("a")), subscribedFrom("a", "start"), user("a", "old"), text("a", "old reply"), { v: 1, type: "replayed", session: "a" } as never);
     expect(store.getState().addNote(k("a"), NOTE)).toBe(true);
     expect(store.getState().addNote(k("a"), NOTE)).toBe(true); // a repeated ack: nothing more
     await apply(
@@ -1338,9 +1329,9 @@ describe("a fresh start marked in the transcript", () => {
   });
 
   it("a /new acked while a replay from the start still holds the old entries lands after them and before the new journal", async () => {
-    await apply(sessions(info("a")), subscribed("a", "start"), user("a", "old question"));
+    await apply(sessions(info("a")), subscribedFrom("a", "start"), user("a", "old question"));
     // The screen comes back: a replay from the start begins, and has brought nothing yet.
-    await apply(subscribed("a", "start"));
+    await apply(subscribedFrom("a", "start"));
     expect(view("a").replaying).toBe(true);
     expect(store.getState().addNote(k("a"), NOTE)).toBe(true);
     await apply(user("a", "old question"), { v: 1, type: "replayed", session: "a" } as never);
@@ -1360,7 +1351,7 @@ describe("a fresh start marked in the transcript", () => {
       j2(1, "new"),
       { v: 1, type: "replayed", session: "a" } as never,
     ];
-    await apply(sessions(info("a")), subscribed("a", "start"), user("a", "old"), { v: 1, type: "replayed", session: "a" } as never);
+    await apply(sessions(info("a")), subscribedFrom("a", "start"), user("a", "old"), { v: 1, type: "replayed", session: "a" } as never);
     store.getState().addNote(k("a"), NOTE);
     await apply(j2(1, "new"));
     const placed = [
@@ -1382,7 +1373,7 @@ describe("a fresh start marked in the transcript", () => {
   });
 
   it("changes nothing for the other sessions' views", async () => {
-    await apply(sessions(info("a"), info("b")), subscribed("a", "start"), user("a", "x"), subscribed("b", "start"), user("b", "y"));
+    await apply(sessions(info("a"), info("b")), subscribedFrom("a", "start"), user("a", "x"), subscribedFrom("b", "start"), user("b", "y"));
     const b = view("b");
     store.getState().addNote(k("a"), NOTE);
     expect(view("b")).toBe(b);

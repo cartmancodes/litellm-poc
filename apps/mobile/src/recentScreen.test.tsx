@@ -6,10 +6,13 @@ import { StyleSheet } from "react-native";
 
 import Recent from "../app/recent";
 import Settings from "../app/settings";
-import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import type { RecentInfo } from "./protocol";
 import { dark, light } from "./theme";
 import { k } from "./testing/keys";
+import { info } from "./testing/builders";
+import { ack as replyAck, lastReq, requests } from "./testing/replies";
+import { flush } from "./testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
@@ -41,27 +44,22 @@ async function open(list = [info("live")]) {
   await flush();
   return rig;
 }
-const requests = (rig: Rig, type: string) => rig.sockets.last.commandsOf(type);
-const lastReq = (rig: Rig, type: string) => Number(requests(rig, type).at(-1)?.req);
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 
 /** The Mac answers the newest `recent` request. */
 async function answer(rig: Rig, items: RecentInfo[]) {
   await act(async () => {
-    rig.sockets.last.receive({ type: "recent", req: lastReq(rig, "recent"), items });
+    rig.sockets.last.receive({ type: "recent", req: lastReq(rig.sockets.last, "recent"), items });
     rig.clock.advance(50);
   });
   await flush();
 }
-async function refuse(rig: Rig, type: string, reason: string, code: string, req = lastReq(rig, type)) {
+async function refuse(rig: Rig, type: string, reason: string, code: string, req = lastReq(rig.sockets.last, type)) {
   await act(async () => {
     rig.sockets.last.receive({ type: "refused", req, reason, code });
   });
 }
 async function ack(rig: Rig, type: string, message: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "ack", req: lastReq(rig, type), message });
-  });
+  await act(async () => replyAck(rig.sockets.last, type, message));
 }
 const button = (name: string | RegExp) => screen.queryByRole("button", { name });
 const press = async (name: string | RegExp) => {
@@ -72,8 +70,8 @@ const press = async (name: string | RegExp) => {
 describe("Recent", () => {
   it("asks the Mac once the connection is ready and lists what it answers", async () => {
     const rig = await open();
-    expect(requests(rig, "recent")).toHaveLength(1);
-    expect(requests(rig, "recent")[0]).not.toHaveProperty("workspace");
+    expect(requests(rig.sockets.last, "recent")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "recent")[0]).not.toHaveProperty("workspace");
     await answer(rig, [
       item("one", { title: "Fix the hub", engine: "codex", workspace: "/Users/me/Projects/notes" }),
       item("two", { title: "", started: nowSeconds() - 5 * 86_400 }),
@@ -91,7 +89,7 @@ describe("Recent", () => {
 
   it("matches the answer to its own request", async () => {
     const rig = await open();
-    const req = lastReq(rig, "recent");
+    const req = lastReq(rig.sockets.last, "recent");
     await act(async () => {
       rig.sockets.last.receive({ type: "recent", req: req + 100, items: [item("stranger")] });
     });
@@ -116,7 +114,7 @@ describe("Recent", () => {
     await act(async () => {
       list().props.refreshControl.props.onRefresh();
     });
-    expect(requests(rig, "recent")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "recent")).toHaveLength(2);
     expect(list().props.refreshControl.props.refreshing).toBe(true);
     await answer(rig, [item("one"), item("two")]);
     expect(list().props.refreshControl.props.refreshing).toBe(false);
@@ -129,7 +127,7 @@ describe("Recent", () => {
     await act(async () => {
       screen.getByTestId("recent-list").props.refreshControl.props.onRefresh();
     });
-    const second = lastReq(rig, "recent");
+    const second = lastReq(rig.sockets.last, "recent");
     await act(async () => {
       screen.getByTestId("recent-list").props.refreshControl.props.onRefresh();
     });
@@ -146,7 +144,7 @@ describe("Recent", () => {
     await refuse(rig, "recent", "Too many requests, wait a moment", "rate_limited");
     expect(screen.getByText("Too many requests, wait a moment")).toBeTruthy();
     await press("Try again");
-    expect(requests(rig, "recent")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "recent")).toHaveLength(2);
     expect(screen.queryByText("Too many requests, wait a moment")).toBeNull();
     await answer(rig, [item("one")]);
     expect(screen.getByText("Title of one")).toBeTruthy();
@@ -166,7 +164,7 @@ describe("Recent", () => {
       rig.sockets.last.receive({ type: "welcome", device: "iPhone" });
       rig.clock.advance(50);
     });
-    expect(requests(rig, "recent")).toHaveLength(1); // the new socket's own
+    expect(requests(rig.sockets.last, "recent")).toHaveLength(1); // the new socket's own
     expect(screen.queryByText("Too many requests, wait a moment")).toBeNull();
     expect(button("Try again")).toBeNull();
   });
@@ -182,7 +180,7 @@ describe("Recent", () => {
       rig.sockets.last.receive({ type: "welcome", device: "iPhone" });
       rig.clock.advance(50);
     });
-    expect(requests(rig, "recent")).toHaveLength(1); // asked again on the new link
+    expect(requests(rig.sockets.last, "recent")).toHaveLength(1); // asked again on the new link
     // The reload cleared the failure.
     expect(screen.queryByText(/Not sure this reached the Mac/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -219,10 +217,10 @@ describe("Recent", () => {
       const rig = await open();
       await answer(rig, [item("sess-1", { engine: "codex", workspace: "/Users/me/Projects/notes", model: "gpt-6" })]);
       await press(/^Resume/);
-      expect(requests(rig, "start")).toEqual([
+      expect(requests(rig.sockets.last, "start")).toEqual([
         expect.objectContaining({ type: "start", engine: "codex", workspace: "/Users/me/Projects/notes", resume: "sess-1" }),
       ]);
-      const sent = requests(rig, "start")[0] as Record<string, unknown>;
+      const sent = requests(rig.sockets.last, "start")[0] as Record<string, unknown>;
       expect(sent).not.toHaveProperty("model");
       expect(sent).not.toHaveProperty("mode");
       expect(sent).not.toHaveProperty("confirm");
@@ -306,7 +304,7 @@ describe("Recent", () => {
       await press(/^Resume Title of one/);
       for (const b of screen.getAllByRole("button", { name: /^Resume/ })) expect(b.props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByRole("button", { name: /^Resume Title of two/ }));
-      expect(requests(rig, "start")).toHaveLength(1);
+      expect(requests(rig.sockets.last, "start")).toHaveLength(1);
       await ack(rig, "start", "Starting octet-a1b2c3 in /w");
       for (const b of screen.getAllByRole("button", { name: /^Resume/ })) expect(b.props.accessibilityState.disabled).toBe(true);
       // After 30 seconds the wait is over: the user may start another.

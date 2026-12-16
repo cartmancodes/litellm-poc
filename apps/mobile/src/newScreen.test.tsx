@@ -6,13 +6,16 @@ import { StyleSheet } from "react-native";
 import NewSession from "../app/new";
 import Recent from "../app/recent";
 import Session from "../app/session/[id]";
-import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
-import type { CatalogInfo, RecentInfo } from "./protocol";
+import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import type { CatalogInfo, RecentInfo, RefusalCode } from "./protocol";
 import { STARTED_TOAST } from "./start";
 import { octetStore } from "./store";
 import { hideToast, toastStore } from "./toast";
 import { dark, light } from "./theme";
 import { applyM, k, sessionPath } from "./testing/keys";
+import { info } from "./testing/builders";
+import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "./testing/replies";
+import { flush } from "./testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
@@ -28,11 +31,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
-const requests = (rig: Rig, type: string) => rig.sockets.last.commandsOf(type);
-const lastReq = (rig: Rig, type: string) => Number(requests(rig, type).at(-1)?.req);
-const starts = (rig: Rig) => requests(rig, "start") as Record<string, unknown>[];
-const prompts = (rig: Rig) => requests(rig, "prompt") as Record<string, unknown>[];
+const starts = (rig: Rig) => requests(rig.sockets.last, "start");
+const prompts = (rig: Rig) => requests(rig.sockets.last, "prompt");
 
 const catalog = (models: CatalogInfo["models"]): CatalogInfo => ({
   modes: ["ask", "accept-edits", "auto", "full-access"],
@@ -62,20 +62,16 @@ async function open(list = [info("live")]) {
 }
 async function answerRecent(rig: Rig, items: RecentInfo[]) {
   await act(async () => {
-    rig.sockets.last.receive({ type: "recent", req: lastReq(rig, "recent"), items });
+    rig.sockets.last.receive({ type: "recent", req: lastReq(rig.sockets.last, "recent"), items });
     rig.clock.advance(50);
   });
   await flush();
 }
 async function ack(rig: Rig, type: string, message: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "ack", req: lastReq(rig, type), message });
-  });
+  await act(async () => replyAck(rig.sockets.last, type, message));
 }
-async function refuse(rig: Rig, type: string, reason: string, code: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "refused", req: lastReq(rig, type), reason, code });
-  });
+async function refuse(rig: Rig, type: string, reason: string, code: RefusalCode) {
+  await act(async () => replyRefusal(rig.sockets.last, type, reason, code));
 }
 const button = (name: string | RegExp) => screen.queryByRole("button", { name });
 const press = async (name: string | RegExp) => {
@@ -183,7 +179,7 @@ describe("New session", () => {
         { engine: "claude", workspace: "/Users/me/Projects/live", session: "s2", title: "t", started: 1 },
       ];
       await act(async () => {
-        rig.sockets.last.receive({ type: "recent", req: lastReq(rig, "recent"), items });
+        rig.sockets.last.receive({ type: "recent", req: lastReq(rig.sockets.last, "recent"), items });
         rig.clock.advance(50);
       });
       await flush();

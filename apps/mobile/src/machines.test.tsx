@@ -15,7 +15,9 @@ import { channelOf } from "./testing/fakes";
 import { tokenKeyOf } from "./hub";
 import { keyOf } from "./macs";
 import { loadSettings } from "./persist";
-import { MACS, hearOn, info, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./testing/screenRig";
+import { MACS, hearOn, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./testing/screenRig";
+import { info } from "./testing/builders";
+import { disabled, flush } from "./testing/ui";
 import { octetStore } from "./store";
 
 const [STUDIO, MINI, AIR] = MACS;
@@ -28,9 +30,7 @@ const ROUTES = { settings: Settings };
 afterEach(() => jest.restoreAllMocks());
 
 // renderRouter runs on fake timers.
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 const row = (id: string) => within(screen.getByTestId(`machine-${id}`));
-const disabled = (node: { props: { accessibilityState?: { disabled?: boolean } } }) => node.props.accessibilityState?.disabled === true;
 const minHeight = (node: { props: { style?: unknown } }) => (StyleSheet.flatten(node.props.style as never) as { minHeight?: number }).minHeight ?? 0;
 
 function confirm() {

@@ -14,24 +14,20 @@ import { closeDrawer, openDrawer } from "./drawer";
 import * as inboxWords from "./inbox";
 import * as macWords from "./macs";
 import { keyOf } from "./macs";
-import type { ApprovalInfo, RecentInfo, SessionInfo } from "./protocol";
-import { MACS, hearOn, info, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "./testing/screenRig";
+import type { RecentInfo } from "./protocol";
+import { MACS, hearOn, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "./testing/screenRig";
 import * as recentWords from "./recent";
 import { mergeRecent } from "./recent";
 import { octetStore } from "./store";
 import { hideToast } from "./toast";
 import { k } from "./testing/keys";
+import { gist, info, waiting } from "./testing/builders";
+import { disabled, flush } from "./testing/ui";
 
 const [STUDIO, MINI] = MACS;
 const inStudio = (id: string) => keyOf(STUDIO.id, id);
 const inMini = (id: string) => keyOf(MINI.id, id);
 
-const gist = (id: number): ApprovalInfo => ({
-  id,
-  summary: { action: "Bash", command: `make test-${id}`, files: [], scope: "this command once", cwd: "/w" },
-});
-const waiting = (id: string, approval: ApprovalInfo, extra: Partial<SessionInfo> = {}): SessionInfo =>
-  info(id, { approvals: 1, phase: "running", approval, ...extra });
 
 const ROUTES = {
   settings: () => <Text>Settings screen</Text>,
@@ -48,11 +44,9 @@ afterEach(() => {
 
 // renderRouter runs on fake timers.
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 const card = (key: string) => screen.getByTestId(`inbox-card-${key}`);
 const inCard = (key: string) => within(card(key));
 const style = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
-const disabled = (node: { props: { accessibilityState?: { disabled?: boolean } } }) => node.props.accessibilityState?.disabled === true;
 const tab = (name: RegExp | string) => screen.getByRole("tab", { name });
 const list = () => screen.getByTestId("inbox-list");
 /** Every text under `node`, joined. */
@@ -481,17 +475,17 @@ describe("Recent across Macs", () => {
     title,
     started,
   });
-  const lastReq = (rig: Rig, host: string) => Number(socketTo(rig, host).commandsOf("recent").at(-1)?.req);
+  const lastRecentReq = (rig: Rig, host: string) => Number(socketTo(rig, host).commandsOf("recent").at(-1)?.req);
   async function answer(rig: Rig, host: string, items: RecentInfo[]) {
     await act(async () => {
-      socketTo(rig, host).receive({ type: "recent", req: lastReq(rig, host), items });
+      socketTo(rig, host).receive({ type: "recent", req: lastRecentReq(rig, host), items });
       rig.clock.advance(50);
     });
     await flush();
   }
   async function refuse(rig: Rig, host: string, reason: string) {
     await act(async () => {
-      socketTo(rig, host).receive({ type: "refused", req: lastReq(rig, host), reason, code: "internal" });
+      socketTo(rig, host).receive({ type: "refused", req: lastRecentReq(rig, host), reason, code: "internal" });
     });
     await flush();
   }
@@ -505,8 +499,8 @@ describe("Recent across Macs", () => {
     expect(socketTo(rig, "mini").commandsOf("recent")).toHaveLength(1);
     // Both in one go, so the list draws once (FlashList keeps a recycled cell where it was).
     await act(async () => {
-      socketTo(rig, "studio").receive({ type: "recent", req: lastReq(rig, "studio"), items: [recent("s1", 1_000)] });
-      socketTo(rig, "mini").receive({ type: "recent", req: lastReq(rig, "mini"), items: [recent("m1", 2_000), recent("m2", 500)] });
+      socketTo(rig, "studio").receive({ type: "recent", req: lastRecentReq(rig, "studio"), items: [recent("s1", 1_000)] });
+      socketTo(rig, "mini").receive({ type: "recent", req: lastRecentReq(rig, "mini"), items: [recent("m1", 2_000), recent("m2", 500)] });
       rig.clock.advance(50);
     });
     await flush();

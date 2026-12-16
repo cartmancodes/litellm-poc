@@ -6,19 +6,15 @@ import { Text } from "react-native";
 
 import { freshApprovals } from "./components/ApprovalToasts";
 import { closeDrawer } from "./drawer";
-import type { ApprovalInfo, SessionInfo } from "./protocol";
-import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import type { SessionInfo } from "./protocol";
+import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { hideToast, toastStore } from "./toast";
 import { k, sessionPath } from "./testing/keys";
+import { gist, info, waiting } from "./testing/builders";
+import { flush } from "./testing/ui";
 import { keyOf } from "./macs";
 import { octetStore } from "./store";
 
-const gist = (id: number): ApprovalInfo => ({
-  id,
-  summary: { action: "Bash", command: `make test-${id}`, files: [], scope: "this command once", cwd: "/w" },
-});
-const waiting = (id: string, approvalId: number, extra: Partial<SessionInfo> = {}): SessionInfo =>
-  info(id, { approvals: 1, phase: "running", approval: gist(approvalId), ...extra });
 
 /** The first of `freshApprovals`, or null. */
 const newApproval = (before: readonly SessionInfo[], next: readonly SessionInfo[], toasted?: ReadonlyMap<string, number>): SessionInfo | null =>
@@ -41,14 +37,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const flush = () => act(async () => {});
 const toastText = () => toastStore.getState().toast?.text ?? null;
 /** Opens the app on the Inbox, then moves to `path`. */
 async function openAt(path: string, list: SessionInfo[]): Promise<Rig> {
   const rig = await launch("/", ROUTES, list);
   if (path !== "/") {
     await act(async () => router.push(path as never));
-    await flush();
+    await flush(0);
   }
   return rig;
 }
@@ -93,16 +88,16 @@ describe("the approval toast", () => {
   it("shows '<name> needs approval' with View when a session off screen gets an approval", async () => {
     const rig = await openAt("/settings", [info("b")]);
     expect(toastText()).toBeNull();
-    await hear(rig, [waiting("b", 1)]);
+    await hear(rig, [waiting("b", gist(1))]);
     expect(screen.getByText("b needs approval")).toBeTruthy();
     expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
   it("View opens that session, and the toast goes", async () => {
     const rig = await openAt("/settings", [info("b")]);
-    await hear(rig, [waiting("b", 1)]);
+    await hear(rig, [waiting("b", gist(1))]);
     await fireEvent.press(screen.getByRole("button", { name: "View" }));
-    await flush();
+    await flush(0);
     expect(rig.view.getPathname()).toBe(`/session/${k("b")}`);
     expect(screen.getByTestId("opened").props.children).toBe(k("b"));
     expect(toastText()).toBeNull();
@@ -111,9 +106,9 @@ describe("the approval toast", () => {
   it("View for a session already in the stack goes back to it: no second copy", async () => {
     const rig = await openAt(sessionPath("b"), [info("b")]);
     await act(async () => router.push("/settings"));
-    await hear(rig, [waiting("b", 1)]);
+    await hear(rig, [waiting("b", gist(1))]);
     await fireEvent.press(screen.getByRole("button", { name: "View" }));
-    await flush();
+    await flush(0);
     expect(rig.view.getPathname()).toBe(`/session/${k("b")}`);
     await act(async () => router.back());
     expect(rig.view.getPathname()).toBe("/");
@@ -122,79 +117,79 @@ describe("the approval toast", () => {
 
   it("View from one session to another replaces it: back goes to the Inbox", async () => {
     const rig = await openAt(sessionPath("a"), [info("a"), info("b")]);
-    await hear(rig, [info("a"), waiting("b", 1)]);
+    await hear(rig, [info("a"), waiting("b", gist(1))]);
     await fireEvent.press(screen.getByRole("button", { name: "View" }));
-    await flush();
+    await flush(0);
     expect(rig.view.getPathname()).toBe(`/session/${k("b")}`);
     await act(async () => router.back());
     expect(rig.view.getPathname()).toBe("/");
   });
 
   it("shows when the count rises or the front approval changes, and not otherwise", async () => {
-    const rig = await openAt("/settings", [waiting("b", 1)]);
+    const rig = await openAt("/settings", [waiting("b", gist(1))]);
     expect(toastText()).toBeNull(); // already waiting when the screen opened
-    await hear(rig, [waiting("b", 1, { last_activity: 5 })]);
+    await hear(rig, [waiting("b", gist(1), { last_activity: 5 })]);
     expect(toastText()).toBeNull(); // the same approval
-    await hear(rig, [waiting("b", 2)]);
+    await hear(rig, [waiting("b", gist(2))]);
     expect(toastText()).toBe("b needs approval"); // its front approval changed
     await act(async () => hideToast());
-    await hear(rig, [waiting("b", 2, { approvals: 2 })]);
+    await hear(rig, [waiting("b", gist(2), { approvals: 2 })]);
     expect(toastText()).toBe("b needs approval"); // one more waiting
     await act(async () => hideToast());
-    await hear(rig, [waiting("b", 2, { approvals: 1 })]);
+    await hear(rig, [waiting("b", gist(2), { approvals: 1 })]);
     expect(toastText()).toBeNull(); // fewer waiting
   });
 
   it("announces each approval once: not when its front goes missing and returns, nor when one is answered and the next fronts", async () => {
     const rig = await openAt("/settings", [info("b")]);
-    await hear(rig, [waiting("b", 1, { approvals: 2 })]);
+    await hear(rig, [waiting("b", gist(1), { approvals: 2 })]);
     expect(toastText()).toBe("b needs approval");
     await act(async () => hideToast());
-    await hear(rig, [waiting("b", 2, { approvals: 1 })]); // the Mac answered 1; 2 is at the front
+    await hear(rig, [waiting("b", gist(2), { approvals: 1 })]); // the Mac answered 1; 2 is at the front
     expect(toastText()).toBeNull();
     await hear(rig, [info("b", { approvals: 1, phase: "running" })]); // the front is missing a moment
     expect(toastText()).toBeNull();
-    await hear(rig, [waiting("b", 2)]); // and back
+    await hear(rig, [waiting("b", gist(2))]); // and back
     expect(toastText()).toBeNull();
-    await hear(rig, [waiting("b", 3)]); // another approval
+    await hear(rig, [waiting("b", gist(3))]); // another approval
     expect(toastText()).toBe("b needs approval");
   });
 
   it("stays quiet for the approvals already waiting when the phone connects", async () => {
-    await openAt("/settings", [waiting("b", 1), waiting("c", 4)]);
+    await openAt("/settings", [waiting("b", gist(1)), waiting("c", gist(4))]);
     expect(toastText()).toBeNull();
   });
 
   it("never shows while the Inbox is the current screen", async () => {
     const rig = await openAt("/", [info("b")]);
-    await hear(rig, [waiting("b", 1)]);
+    await hear(rig, [waiting("b", gist(1))]);
     expect(toastText()).toBeNull();
   });
 
   it("does not show for the session on screen, but does for another", async () => {
     const rig = await openAt(sessionPath("a"), [info("a"), info("b")]);
-    await hear(rig, [waiting("a", 1), info("b")]);
+    await hear(rig, [waiting("a", gist(1)), info("b")]);
     expect(toastText()).toBeNull();
-    await hear(rig, [waiting("a", 1), waiting("b", 7)]);
+    await hear(rig, [waiting("a", gist(1)), waiting("b", gist(7))]);
     expect(toastText()).toBe("b needs approval");
   });
 
   it("shows for another session that gets an approval in the same list as the one on screen", async () => {
     const rig = await openAt(sessionPath("a"), [info("a"), info("b")]);
     // One frame, the session on screen first: b's approval is still news.
-    await hear(rig, [waiting("a", 1), waiting("b", 7)]);
+    await hear(rig, [waiting("a", gist(1)), waiting("b", gist(7))]);
     expect(toastText()).toBe("b needs approval");
   });
 
   it("shows from the New session and Recent screens too", async () => {
     const rig = await openAt("/new", [info("b")]);
-    await hear(rig, [waiting("b", 1)]);
+    await hear(rig, [waiting("b", gist(1))]);
     expect(toastText()).toBe("b needs approval");
   });
 
   it("shows hub text as plain text, never as a link", async () => {
     const rig = await openAt("/settings", [info("b")]);
-    await hear(rig, [waiting("b", 1, { workspace: "/w/<b>[go](evil.test)" })]);
+    await hear(rig, [waiting("b", gist(1), { workspace: "/w/<b>[go](evil.test)" })]);
     const shown = screen.getByText("<b>[go](evil.test) needs approval");
     expect(shown.props.onPress).toBeUndefined();
   });
@@ -209,9 +204,9 @@ describe("the approval toast", () => {
 
     it("its first list is its own baseline: an approval already waiting there is not news", async () => {
       await openAt("/settings", [info("b")]);
-      await listOther([waiting("x", 1)]);
+      await listOther([waiting("x", gist(1))]);
       expect(toastText()).toBeNull();
-      await listOther([waiting("x", 2)]);
+      await listOther([waiting("x", gist(2))]);
       expect(toastText()).toBe("x needs approval");
     });
 
@@ -219,18 +214,18 @@ describe("the approval toast", () => {
       await openAt("/settings", [info("b")]);
       await listOther([info("x")]);
       await act(async () => octetStore.getState().reset(OTHER));
-      await listOther([waiting("x", 1)]);
+      await listOther([waiting("x", gist(1))]);
       expect(toastText()).toBeNull();
     });
 
     it("its reset takes its toast down, and leaves another Mac's", async () => {
       const rig = await openAt("/settings", [info("b")]);
       await listOther([info("x")]);
-      await listOther([waiting("x", 1)]);
+      await listOther([waiting("x", gist(1))]);
       expect(toastText()).toBe("x needs approval");
       await act(async () => octetStore.getState().reset(OTHER));
       expect(toastText()).toBeNull();
-      await hear(rig, [waiting("b", 1)]);
+      await hear(rig, [waiting("b", gist(1))]);
       expect(toastText()).toBe("b needs approval");
       await act(async () => octetStore.getState().reset(OTHER));
       expect(toastText()).toBe("b needs approval");

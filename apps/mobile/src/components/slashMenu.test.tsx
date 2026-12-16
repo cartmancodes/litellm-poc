@@ -8,7 +8,8 @@ import { onMenuRequest } from "../convoMenu";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig } from "../testing/controlsRig";
+import { approval, controls, input, key, rig } from "../testing/controlsRig";
+import { disabled, flush } from "../testing/ui";
 import { SLASH_COMMANDS, slashMatches } from "./SlashMenu";
 
 const row = (cmd: string) => screen.getByRole("button", { name: new RegExp(`^${cmd}, `) });
@@ -151,7 +152,7 @@ describe("the slash menu", () => {
     expect(rows()).toHaveLength(0);
     expect(screen.getByText("Slash commands run on the desk")).toBeTruthy();
     await submit();
-    await flush();
+    await flush(0);
     expect(r.send).not.toHaveBeenCalled();
     expect(input().props.value).toBe("/compact");
   });
@@ -173,7 +174,7 @@ describe("the slash menu", () => {
     await fireEvent.press(row("/mode"));
     await fireEvent.changeText(input(), "/model");
     await submit();
-    await flush();
+    await flush(0);
     expect(opened).not.toHaveBeenCalled();
     expect(r.send).not.toHaveBeenCalled();
     expect(input().props.value).toBe("/model");
@@ -190,7 +191,7 @@ describe("the slash menu", () => {
     expect(r.sent.map((b) => b.type)).toEqual(["cancel"]);
     expect(input().props.value).toBe("/mode");
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(disabled(row("/mode"))).toBe(false);
   });
 

@@ -21,6 +21,8 @@ import {
 } from "./activityModel";
 import { FakeClock, Sockets, channelOf, pairingOf, phoneUrlOf, type FakeSocket } from "./testing/fakes";
 import { FakeLive } from "./testing/liveRig";
+import { TOKEN, info } from "./testing/builders";
+import { settle } from "./testing/async";
 import { Fleet, HAND_OVER_MS, tokenKeyOf } from "./hub";
 import { keyOf } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
@@ -29,7 +31,6 @@ import { createOctetStore, type ListedSession } from "./store";
 
 jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: { extra: {} } } }));
 
-const TOKEN = "cd".repeat(32);
 const STUDIO = "m00000001";
 const MINI = "m00000002";
 /** The two Macs, by the names their hubs go by, both reached through the one relay; outside the
@@ -43,21 +44,6 @@ const MINI_CHANNEL = channelOf(MINI_NAME);
 const urlOf = (name: string) => phoneUrlOf(name, RELAY);
 const A = "101-1790000000";
 const B = "202-1790000000";
-
-const settle = async () => {
-  for (let i = 0; i < 60; i++) await Promise.resolve();
-};
-
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/Users/me/Projects/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
 
 const approval = (id: number, command: string | null = "cargo test", action = "Run a command") => ({
   id,

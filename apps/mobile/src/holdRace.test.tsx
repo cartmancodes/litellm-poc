@@ -9,8 +9,9 @@ import { router } from "expo-router";
 import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
-import { info, launch, pairedStorage } from "./testing/screenRig";
+import { launch, pairedStorage } from "./testing/screenRig";
 import { k, sessionPath } from "./testing/keys";
+import { info } from "./testing/builders";
 
 const mockStale = { client: { state: "ready" } };
 jest.mock("./hub", () => {

@@ -18,6 +18,7 @@ import { createOctetStore } from "./store";
 import { dark, light } from "./theme";
 import { hideToast, toastStore } from "./toast";
 import { M, newM } from "./testing/keys";
+import { TOKEN } from "./testing/builders";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};
@@ -53,8 +54,6 @@ jest.mock("expo-constants", () => ({
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 const SECRET = "ab".repeat(32);
 const LINK = pairLinkTo("mac", SECRET, { relay: "relay.example.test" });
-/** The private key, as hex, of the key pair the phone makes when it pairs. */
-const TOKEN = "cd".repeat(32);
 const GRANTED = { granted: true, canAskAgain: true, status: "granted" };
 const DENIED = { granted: false, canAskAgain: false, status: "denied" };
 

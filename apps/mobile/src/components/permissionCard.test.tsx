@@ -7,23 +7,11 @@ import { AccessibilityInfo, StyleSheet } from "react-native";
 import { Refusal } from "../client/HubClient";
 import { EMPTY_VIEW, reduceView, type PendingApproval } from "../model/session";
 import { saveSettings } from "../persist";
-import type { RequestBody } from "../client/HubClient";
 import type { Send } from "./send";
 import { dark, light } from "../theme";
 import { PermissionCard, SHORTENED, usePermission } from "./PermissionCard";
-
-const approval = (id: number, extra: Partial<PendingApproval["summary"]> = {}, detail = ""): PendingApproval => ({
-  id,
-  detail,
-  summary: {
-    action: `Run command ${id}`,
-    command: `make test-${id}`,
-    files: [],
-    cwd: null,
-    scope: "this command once",
-    ...extra,
-  },
-});
+import { approval, rig } from "../testing/controlsRig";
+import { disabled, flush } from "../testing/ui";
 
 interface CardProps {
   approvals: PendingApproval[];
@@ -37,19 +25,6 @@ function Card({ approvals, send, offline = false, covered = false }: CardProps) 
   return <PermissionCard permission={permission} />;
 }
 
-/** A `send` the test settles by hand. */
-function rig() {
-  const sent: RequestBody[] = [];
-  const waiting: { resolve: () => void; reject: (e: unknown) => void }[] = [];
-  const send = jest.fn((body: RequestBody) => {
-    sent.push(body);
-    return new Promise<unknown>((resolve, reject) => waiting.push({ resolve: () => resolve({}), reject }));
-  });
-  return { sent, send, waiting };
-}
-
-const flush = () => act(async () => {});
-const settle = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
 beforeEach(async () => {
@@ -68,8 +43,6 @@ afterEach(() => {
 
 const allow = () => screen.getByRole("button", { name: "Allow" });
 const deny = () => screen.getByRole("button", { name: "Deny" });
-const disabled = (node: { props: { accessibilityState?: { disabled?: boolean }; "aria-disabled"?: boolean } }) =>
-  node.props.accessibilityState?.disabled === true || node.props["aria-disabled"] === true;
 
 describe("approvals_queue_and_close_elsewhere", () => {
   it("leads with the action, the command, five files then the rest, the folder and what it allows", async () => {
@@ -155,10 +128,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
     expect(screen.getByText("Run command 1")).toBeTruthy();
     expect(screen.queryByText("Run command 2")).toBeNull();
     expect(screen.getByText("1 more waiting")).toBeTruthy();
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 1, allow: false }]);
     expect(screen.getByText("Run command 2")).toBeTruthy();
     expect(screen.queryByText("Run command 1")).toBeNull();
@@ -184,22 +157,22 @@ describe("approvals_queue_and_close_elsewhere", () => {
     await fireEvent.press(allow());
     await fireEvent.press(deny());
     expect(r.send).not.toHaveBeenCalled();
-    await settle(399);
+    await flush(399);
     expect(disabled(allow())).toBe(true);
     expect(disabled(deny())).toBe(true);
-    await settle(1);
+    await flush(1);
     expect(disabled(allow())).toBe(false);
     expect(disabled(deny())).toBe(false);
     // the next one re-arms
     await fireEvent.press(allow());
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(screen.getByText("Run command 2")).toBeTruthy();
     expect(disabled(allow())).toBe(true);
     expect(disabled(deny())).toBe(true);
     await fireEvent.press(deny());
     expect(r.send).toHaveBeenCalledTimes(1);
-    await settle(400);
+    await flush(400);
     expect(disabled(allow())).toBe(false);
     expect(disabled(deny())).toBe(false);
   });
@@ -207,14 +180,14 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("arms again, 400 ms on, when the link comes back: a tap in that frame answers nothing", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1)]} send={r.send} offline />);
-    await settle(1_000);
+    await flush(1_000);
     await view.rerender(<Card approvals={[approval(1)]} send={r.send} offline={false} />);
     expect(disabled(deny())).toBe(true);
     await fireEvent.press(deny());
     expect(r.send).not.toHaveBeenCalled();
-    await settle(399);
+    await flush(399);
     expect(disabled(deny())).toBe(true);
-    await settle(1);
+    await flush(1);
     expect(disabled(deny())).toBe(false);
     expect(disabled(allow())).toBe(false);
   });
@@ -222,13 +195,13 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("arms again, 400 ms on, when the menu or drawer over it closes", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1)]} send={r.send} covered />);
-    await settle(1_000);
+    await flush(1_000);
     expect(disabled(deny())).toBe(true);
     await view.rerender(<Card approvals={[approval(1)]} send={r.send} covered={false} />);
     expect(disabled(deny())).toBe(true);
-    await settle(399);
+    await flush(399);
     expect(disabled(allow())).toBe(true);
-    await settle(1);
+    await flush(1);
     expect(disabled(allow())).toBe(false);
     // Covered again, it is dead again.
     await view.rerender(<Card approvals={[approval(1)]} send={r.send} covered />);
@@ -256,10 +229,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("shows an approval whose id comes back after it was answered and closed: it is a new one", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     // Answered: hidden while the Mac has not closed it yet.
     expect(screen.queryByText("Run command 1")).toBeNull();
     await view.rerender(<Card approvals={[]} send={r.send} />);
@@ -268,7 +241,7 @@ describe("approvals_queue_and_close_elsewhere", () => {
       <Card approvals={[approval(1, { action: "Edit main.rs" })]} send={r.send} />,
     );
     expect(screen.getByText("Edit main.rs")).toBeTruthy();
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     expect(r.sent).toEqual([
       { type: "answer", session: "s", approval: 1, allow: true },
@@ -279,10 +252,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("keeps an answered approval hidden while the Mac still lists it", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1), approval(2)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     await view.rerender(<Card approvals={[approval(1), approval(2)]} send={r.send} />);
     expect(screen.queryByText("Run command 1")).toBeNull();
     expect(screen.getByText("Run command 2")).toBeTruthy();
@@ -291,7 +264,7 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("re-arms Deny too when the same approval's request is filled in", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1, { command: null })]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     expect(disabled(deny())).toBe(false);
     await view.rerender(
       <Card approvals={[approval(1, { command: "rm -rf build" })]} send={r.send} />,
@@ -299,7 +272,7 @@ describe("approvals_queue_and_close_elsewhere", () => {
     expect(disabled(deny())).toBe(true);
     await fireEvent.press(deny());
     expect(r.send).not.toHaveBeenCalled();
-    await settle(400);
+    await flush(400);
     expect(disabled(deny())).toBe(false);
   });
 
@@ -307,22 +280,22 @@ describe("approvals_queue_and_close_elsewhere", () => {
     it("disables Allow and Deny, keeps the request on screen, and sends nothing", async () => {
       const r = rig();
       await render(<Card approvals={[approval(1)]} send={r.send} offline />);
-      await settle(400);
+      await flush(400);
       expect(screen.getByText("Run command 1")).toBeTruthy();
       expect(disabled(allow())).toBe(true);
       expect(disabled(deny())).toBe(true);
       await fireEvent.press(allow());
       await fireEvent.press(deny());
-      await flush();
+      await flush(0);
       expect(r.send).not.toHaveBeenCalled();
     });
 
     it("lets the user answer again once the Mac is back", async () => {
       const r = rig();
       const view = await render(<Card approvals={[approval(1)]} send={r.send} offline />);
-      await settle(400);
+      await flush(400);
       await view.rerender(<Card approvals={[approval(1)]} send={r.send} offline={false} />);
-      await settle(400); // armed again 400 ms after the link is back
+      await flush(400); // armed again 400 ms after the link is back
       expect(disabled(allow())).toBe(false);
       await fireEvent.press(deny());
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 1, allow: false }]);
@@ -336,9 +309,9 @@ describe("approvals_queue_and_close_elsewhere", () => {
       );
       const r = rig();
       const view = await render(<Card approvals={[approval(1)]} send={r.send} />);
-      await settle(400);
+      await flush(400);
       await fireEvent.press(allow());
-      await flush();
+      await flush(0);
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
       await view.rerender(<Card approvals={[approval(1)]} send={r.send} offline />);
       await act(async () => pass());
@@ -352,9 +325,9 @@ describe("approvals_queue_and_close_elsewhere", () => {
     await render(
       <Card approvals={[approval(4, { action: "Delete the build folder" })]} send={r.send} />,
     );
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
     expect(auth.authenticateAsync.mock.calls[0]?.[0]?.promptMessage).toContain("Delete the build folder");
     expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 4, allow: true }]);
@@ -365,13 +338,13 @@ describe("approvals_queue_and_close_elsewhere", () => {
     auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: "user_cancel" });
     const r = rig();
     await render(<Card approvals={[approval(4)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(r.send).not.toHaveBeenCalled();
     expect(disabled(allow())).toBe(false);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(r.sent).toHaveLength(1);
   });
 
@@ -380,9 +353,9 @@ describe("approvals_queue_and_close_elsewhere", () => {
     auth.isEnrolledAsync.mockResolvedValueOnce(false);
     const r = rig();
     await render(<Card approvals={[approval(4)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(
       screen.getByText("Face ID isn't set up on this phone. Turn it off in Settings to allow from here."),
     ).toBeTruthy();
@@ -394,7 +367,7 @@ describe("approvals_queue_and_close_elsewhere", () => {
     await saveSettings({ faceId: true });
     const r = rig();
     await render(<Card approvals={[approval(4)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     expect(auth.authenticateAsync).not.toHaveBeenCalled();
     expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 4, allow: false }]);
@@ -404,9 +377,9 @@ describe("approvals_queue_and_close_elsewhere", () => {
     await saveSettings({ faceId: false });
     const r = rig();
     await render(<Card approvals={[approval(5)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(auth.authenticateAsync).not.toHaveBeenCalled();
     expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 5, allow: true }]);
   });
@@ -414,9 +387,9 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("shows a pending state until the ack, sends once, then taps success for an allow", async () => {
     const r = rig();
     await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(allow());
-    await flush();
+    await flush(0);
     expect(screen.getByText("Sending…")).toBeTruthy();
     expect(disabled(allow())).toBe(true);
     expect(disabled(deny())).toBe(true);
@@ -424,7 +397,7 @@ describe("approvals_queue_and_close_elsewhere", () => {
     expect(r.send).toHaveBeenCalledTimes(1);
     expect(Haptics.notificationAsync).not.toHaveBeenCalled();
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(Haptics.notificationAsync).toHaveBeenCalledWith("success");
     expect(screen.queryByText("Sending…")).toBeNull();
   });
@@ -432,20 +405,20 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("does not tap success for a deny", async () => {
     const r = rig();
     await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(Haptics.notificationAsync).not.toHaveBeenCalled();
   });
 
   it("shows the hub's words on a refusal and lets the user answer again", async () => {
     const r = rig();
     await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.reject(new Refusal("invalid", "That approval is already closed"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("That approval is already closed")).toBeTruthy();
     expect(screen.queryByText("Sending…")).toBeNull();
     expect(disabled(deny())).toBe(false);
@@ -455,10 +428,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("says a lost answer may not have reached the Mac, and offers no resend", async () => {
     const r = rig();
     await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.reject(new Refusal("lost", "The Mac did not answer in time"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("Not sure this reached the Mac. Check the session before sending again.")).toBeTruthy();
     expect(screen.queryByText("The Mac did not answer in time")).toBeNull();
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
@@ -467,10 +440,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("clears an old refusal when the next approval comes", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1), approval(2)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await fireEvent.press(deny());
     r.waiting[0]?.reject(new Refusal("busy", "The Mac is busy"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("The Mac is busy")).toBeTruthy();
     await view.rerender(<Card approvals={[approval(2)]} send={r.send} />);
     expect(screen.queryByText("The Mac is busy")).toBeNull();
@@ -493,10 +466,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
       await saveSettings({ faceId: true });
       const r = rig();
       const view = await render(<Card approvals={[approval(1)]} send={r.send} />);
-      await settle(400);
+      await flush(400);
       const pass = deferAuth();
       await fireEvent.press(allow());
-      await flush();
+      await flush(0);
       await view.rerender(<Card approvals={[]} send={r.send} />);
       await pass();
       expect(r.send).not.toHaveBeenCalled();
@@ -507,10 +480,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
       await saveSettings({ faceId: true });
       const r = rig();
       const view = await render(<Card approvals={[approval(1), approval(2)]} send={r.send} />);
-      await settle(400);
+      await flush(400);
       const pass = deferAuth();
       await fireEvent.press(allow());
-      await flush();
+      await flush(0);
       await view.rerender(<Card approvals={[approval(2)]} send={r.send} />);
       await pass();
       expect(r.send).not.toHaveBeenCalled();
@@ -521,10 +494,10 @@ describe("approvals_queue_and_close_elsewhere", () => {
       await saveSettings({ faceId: true });
       const r = rig();
       const view = await render(<Card approvals={[approval(1)]} send={r.send} />);
-      await settle(400);
+      await flush(400);
       const pass = deferAuth();
       await fireEvent.press(allow());
-      await flush();
+      await flush(0);
       await view.unmount();
       await pass();
       expect(r.send).not.toHaveBeenCalled();
@@ -535,11 +508,11 @@ describe("approvals_queue_and_close_elsewhere", () => {
       await saveSettings({ faceId: true });
       const r = rig();
       await render(<Card approvals={[approval(1)]} send={r.send} />);
-      await settle(400);
+      await flush(400);
       const pass = deferAuth();
       await fireEvent.press(allow());
       await fireEvent.press(allow());
-      await flush();
+      await flush(0);
       await pass();
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
       expect(r.send).toHaveBeenCalledTimes(1);
@@ -549,21 +522,21 @@ describe("approvals_queue_and_close_elsewhere", () => {
   it("arms Allow again when the same approval's request is filled in", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1, { command: null })]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     expect(disabled(allow())).toBe(false);
     await view.rerender(
       <Card approvals={[approval(1, { command: "rm -rf build" })]} send={r.send} />,
     );
     expect(screen.getByText("rm -rf build")).toBeTruthy();
     expect(disabled(allow())).toBe(true);
-    await settle(400);
+    await flush(400);
     expect(disabled(allow())).toBe(false);
   });
 
   it("does not re-arm for a rerender with the same content", async () => {
     const r = rig();
     const view = await render(<Card approvals={[approval(1)]} send={r.send} />);
-    await settle(400);
+    await flush(400);
     await view.rerender(<Card approvals={[approval(1)]} send={r.send} />);
     expect(disabled(allow())).toBe(false);
   });

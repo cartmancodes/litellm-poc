@@ -5,6 +5,8 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 
 import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo, phoneUrlOf, type FakeSocket } from "./testing/fakes";
+import { TOKEN, info } from "./testing/builders";
+import { settle } from "./testing/async";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from "./hub";
@@ -19,7 +21,6 @@ jest.mock("expo-constants", () => ({
 }));
 
 const SECRET = "ab".repeat(32);
-const TOKEN = "cd".repeat(32);
 const PUSH = "ExponentPushToken[abc-123_XYZ]";
 const n = Notifications as jest.Mocked<typeof Notifications>;
 
@@ -126,10 +127,6 @@ const linkOf = (r: Pick<Rig, "store">, id: string) => {
   return { state: s.hubs.get(id) ?? "offline", tried: s.tried.has(id) };
 };
 
-const settle = async () => {
-  for (let i = 0; i < 30; i++) await Promise.resolve();
-};
-
 /** The Mac on `host` answers the pairing just sent: its code, then `paired` under its name. */
 function accept(r: Rig, host: string): void {
   const pairing = r.sockets.last;
@@ -151,20 +148,9 @@ async function pairWith(r: Rig, host: string, key = TOKEN): Promise<FakeSocket> 
   const socket = socketOf(r, host);
   socket.open();
   socket.receive({ type: "welcome", device: "iPhone" });
-  await settle();
+  await settle(30);
   return socket;
 }
-
-const info = (id: string, extra: object = {}) => ({
-  id,
-  engine: "claude",
-  workspace: `/w/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -214,12 +200,12 @@ describe("the relay", () => {
     const studio = await pairWith(r, "studio", "aa".repeat(32));
     // The relay has no hub for the channel (the Mac is asleep, or stopped dialling).
     studio.drop(4404);
-    await settle();
+    await settle(30);
     expect(linkOf(r, "m00000001")).toEqual({ state: "offline", tried: true });
     expect(r.fleet.snapshot()).toMatchObject({ status: "paired", notice: null, macs: [{ id: "m00000001" }] });
     r.clock.advance(r.clock.delays[0] ?? 0);
     socketOf(r, "studio").drop(4404);
-    await settle();
+    await settle(30);
     expect(await SecureStore.getItemAsync(tokenKeyOf("m00000001"))).toBe("aa".repeat(32));
     expect((await loadSettings()).pairings.map((p) => p.id)).toEqual(["m00000001"]);
   });
@@ -231,7 +217,7 @@ describe("the relay", () => {
     await pairWith(r, "studio", "aa".repeat(32));
     for (const code of [4401, 4408, 4409, 4429, 4404]) {
       socketOf(r, "studio").drop(code);
-      await settle();
+      await settle(30);
       expect([code, r.fleet.snapshot().status, r.fleet.snapshot().notice]).toEqual([code, "paired", null]);
       r.clock.advance(r.clock.delays[0] ?? 0);
     }
@@ -254,7 +240,7 @@ describe("the relay", () => {
     socket.open();
     const [hello] = socket.commandsOf("hello");
     socket.receive({ type: "refused", req: hello?.req, code: "unpaired", reason: "Unknown device; pair it again" });
-    await settle();
+    await settle(30);
     expect(again.fleet.snapshot()).toMatchObject({ status: "unpaired", notice: unpairedNotice("studio"), macs: [] });
     expect(await SecureStore.getItemAsync(tokenKeyOf("m00000001"))).toBeNull();
     expect((await loadSettings()).pairings).toEqual([]);
@@ -380,7 +366,7 @@ describe("the relay", () => {
       if (notice !== null) notices.push(notice);
     });
     const again = await pairWith(r, "studio", "ee".repeat(32));
-    await settle();
+    await settle(30);
     expect(midSave).toBeNull();
     expect(notices).toEqual([]);
     expect(r.fleet.snapshot()).toMatchObject({ status: "paired", notice: null, macs: [{ id: "m00000001" }] });
@@ -437,7 +423,7 @@ describe("the relay", () => {
       if (fail === "cut") pairing.drop(4404);
       const result = await pending;
       expect([fail, result.ok]).toEqual([fail, false]);
-      await settle();
+      await settle(30);
       expect([fail, old.closed]).toEqual([fail, false]);
       expect([fail, r.fleet.links.client("m00000001")?.state]).toEqual([fail, "ready"]);
       expect([fail, await SecureStore.getItemAsync(tokenKeyOf("m00000001"))]).toEqual([fail, "aa".repeat(32)]);
@@ -629,7 +615,7 @@ describe("cancelling a pairing", () => {
     pairing.receive({ type: "paired", req, device: "iPhone", name: "studio" });
     r.fleet.cancelPair();
     expect(await pending).toEqual(CANCELLED);
-    await settle();
+    await settle(30);
     expect(pairing.closed).toBe(true);
     expect(r.fleet.snapshot().macs).toEqual([]);
     expect((await loadSettings()).pairings).toEqual([]);
@@ -689,7 +675,7 @@ describe("cancelling a pairing", () => {
     expect(pairing.closed).toBe(true);
     // A yes after the cancel is not heard.
     pairing.receive({ type: "paired", req, device: "iPhone", name: "studio" });
-    await settle();
+    await settle(30);
     expect(await loadSettings()).toEqual(before);
     expect(await SecureStore.getItemAsync(tokenKeyOf("m00000001"))).toBe("aa".repeat(32));
     expect(r.fleet.snapshot().macs.map((m) => m.id)).toEqual(["m00000001"]);
@@ -747,9 +733,9 @@ describe("keyFor", () => {
       await r.fleet.init();
       const a = await pairWith(r, "studio", "aa".repeat(32));
       const b = await pairWith(r, "laptop", "bb".repeat(32));
-      const waiting = (id: number) => info("1-2", { approvals: 1, approval: { id, summary: { action: "Run", command: "make", files: [], scope: "once" } } });
-      a.receive({ type: "sessions", sessions: [waiting(studio)] });
-      b.receive({ type: "sessions", sessions: [waiting(laptop)] });
+      const waitingOn = (id: number) => info("1-2", { approvals: 1, approval: { id, summary: { action: "Run", command: "make", files: [], scope: "once" } } });
+      a.receive({ type: "sessions", sessions: [waitingOn(studio)] });
+      b.receive({ type: "sessions", sessions: [waitingOn(laptop)] });
       r.clock.advance(50);
       return r;
     }
@@ -854,7 +840,7 @@ describe("unpair_one_mac", () => {
     for (const s of [studio, laptop]) {
       for (const c of s.commandsOf("register_push")) s.receive({ type: "ack", req: c.req, message: "ok" });
     }
-    await settle();
+    await settle(30);
     studio.receive({ type: "sessions", sessions: [info("1-2")] });
     laptop.receive({ type: "sessions", sessions: [info("3-4")] });
     r.clock.advance(200);
@@ -898,7 +884,7 @@ describe("unpair_one_mac", () => {
     expect(laptop.commandsOf("register_push")).toHaveLength(before);
     expect(studio.closed).toBe(false); // the goodbye is still on its way
     r.clock.advance(2_000);
-    await settle();
+    await settle(30);
     expect(studio.closed).toBe(true);
     expect((await loadSettings()).notifications).toBe(true);
     // Another Mac still pushes to this phone: its registration must stay.
@@ -952,21 +938,21 @@ describe("push across Macs", () => {
     const on = (await loadSettings()).notifications;
     const studio = await pairWith(r, "studio");
     if (on) answerLast(studio);
-    await settle();
+    await settle(30);
     const laptop = await pairWith(r, "laptop");
     if (on) answerLast(laptop);
-    await settle();
+    await settle(30);
     return { r, studio, laptop };
   }
 
   it("on reaches every Mac, in turn, and is saved after their acks", async () => {
     const { r, studio, laptop } = await two();
     const done = r.fleet.turnOnNotifications();
-    await settle();
+    await settle(30);
     expect(studio.commandsOf("register_push")).toEqual([expect.objectContaining({ token: PUSH })]);
     expect(laptop.commandsOf("register_push")).toHaveLength(0); // its turn comes after the first's answer
     answerLast(studio);
-    await settle();
+    await settle(30);
     expect(laptop.commandsOf("register_push")).toEqual([expect.objectContaining({ token: PUSH })]);
     answerLast(laptop);
     await expect(done).resolves.toEqual({ ok: true });
@@ -977,9 +963,9 @@ describe("push across Macs", () => {
   it("one Mac failing gives a notice naming it; the switch follows the Macs that answered", async () => {
     const { r, studio, laptop } = await two();
     const done = r.fleet.turnOnNotifications();
-    await settle();
+    await settle(30);
     answerLast(studio);
-    await settle();
+    await settle(30);
     const last = laptop.commandsOf("register_push").at(-1);
     laptop.receive({ type: "refused", req: last?.req, code: "invalid", reason: "No push here" });
     await expect(done).resolves.toEqual({ ok: true });
@@ -990,9 +976,9 @@ describe("push across Macs", () => {
   it("every Mac failing fails, naming each, and saves nothing", async () => {
     const { r, studio, laptop } = await two();
     const done = r.fleet.turnOnNotifications();
-    await settle();
+    await settle(30);
     studio.receive({ type: "refused", req: studio.commandsOf("register_push").at(-1)?.req, code: "invalid", reason: "No" });
-    await settle();
+    await settle(30);
     laptop.receive({ type: "refused", req: laptop.commandsOf("register_push").at(-1)?.req, code: "invalid", reason: "Nope" });
     await expect(done).resolves.toEqual({ ok: false, message: "studio: No\nlaptop: Nope" });
     expect((await loadSettings()).notifications).toBe(false);
@@ -1003,9 +989,9 @@ describe("push across Macs", () => {
     const { r, studio, laptop } = await two();
     laptop.drop();
     const done = r.fleet.turnOffNotifications();
-    await settle();
+    await settle(30);
     answerLast(studio, "Notifications off");
-    await settle();
+    await settle(30);
     r.clock.advance(8_000); // the laptop does not come back within the wait
     await expect(done).resolves.toEqual({ ok: true });
     expect((await loadSettings()).notifications).toBe(false);
@@ -1015,10 +1001,10 @@ describe("push across Macs", () => {
     expect(back).not.toBe(laptop);
     back.open();
     back.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     expect(back.commandsOf("register_push")).toEqual([expect.objectContaining({ token: null })]);
     answerLast(back, "Notifications off");
-    await settle();
+    await settle(30);
     expect(r.fleet.snapshot().notices).toEqual([]);
   });
 
@@ -1026,9 +1012,9 @@ describe("push across Macs", () => {
     await saveSettings({ notifications: true });
     const { r, studio, laptop } = await two();
     const done = r.fleet.setPushKind("turns", true);
-    await settle();
+    await settle(30);
     answerLast(studio);
-    await settle();
+    await settle(30);
     answerLast(laptop);
     await expect(done).resolves.toEqual({ ok: true });
     for (const s of [studio, laptop]) expect(s.commandsOf("register_push").at(-1)).toMatchObject({ kinds: { approvals: true, errors: true, turns: true } });
@@ -1048,7 +1034,7 @@ describe("the Mac unpairs this phone", () => {
     laptop.receive({ type: "sessions", sessions: [info("3-4")] });
     r.clock.advance(200);
     laptop.receive({ type: "refused", req: 0, reason: "This device was revoked", code: "revoked" });
-    await settle();
+    await settle(30);
     expect(r.fleet.snapshot()).toMatchObject({ status: "paired", macs: [{ id: "m00000001" }], notice: unpairedNotice("laptop") });
     expect(unpairedNotice("laptop")).toBe("This phone was unpaired on laptop");
     expect(r.store.getState().sessions.map((x) => x.id)).toEqual([keyOf("m00000001", "1-2")]);
@@ -1066,7 +1052,7 @@ describe("the Mac unpairs this phone", () => {
     await r.fleet.init();
     const studio = await pairWith(r, "studio");
     studio.receive({ type: "refused", req: 0, reason: "revoked", code: "unpaired" });
-    await settle();
+    await settle(30);
     expect(r.fleet.snapshot()).toMatchObject({ status: "unpaired", notice: unpairedNotice("studio"), macs: [] });
   });
 });
@@ -1159,7 +1145,7 @@ describe("fix round 1", () => {
     accept(r, "studio");
     expect(await pending).toEqual({ ok: true, macName: expect.any(String) });
     await unpaired;
-    await settle();
+    await settle(30);
     expect(r.fleet.snapshot().macs.map((m) => m.id)).toEqual(["m00000001"]);
     expect(await SecureStore.getItemAsync(tokenKeyOf("m00000001"))).toBe("ee".repeat(32));
     expect((await loadSettings()).pairings.map((p) => p.id)).toEqual(["m00000001"]);
@@ -1179,10 +1165,10 @@ describe("fix round 1", () => {
     studio.drop();
     let result: unknown;
     void r.fleet.turnOnNotifications().then((x) => (result = x));
-    await settle();
+    await settle(30);
     expect(result).toBeUndefined(); // waiting for the link to come back
     await r.fleet.unpair("m00000001");
-    await settle();
+    await settle(30);
     expect(result).toEqual({ ok: false, message: "Can't reach your Mac" });
     expect(r.clock.pending).toBe(0);
   });
@@ -1225,9 +1211,9 @@ describe("fix round 1", () => {
     const laptop = await pairWith(r, "laptop");
     const macs = r.fleet.snapshot().macs;
     const done = r.fleet.turnOnNotifications();
-    await settle();
+    await settle(30);
     studio.receive({ type: "ack", req: studio.commandsOf("register_push").at(-1)?.req, message: "ok" });
-    await settle();
+    await settle(30);
     laptop.receive({ type: "refused", req: laptop.commandsOf("register_push").at(-1)?.req, code: "invalid", reason: "No" });
     await done;
     expect(r.fleet.snapshot().notices).toEqual(["laptop: No"]);
@@ -1263,17 +1249,17 @@ describe("unpairing the last pairing, one with no link", () => {
     const r = await relaunch("m00000001", "m00000002");
     expect(r.fleet.snapshot().status).toBe("unpaired");
     await r.fleet.unpair("m00000001");
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).not.toHaveBeenCalled(); // laptop's pairing is still kept
     await r.fleet.unpair("m00000002");
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
   });
 
   it("drops it once when all go at once and none has a link", async () => {
     const r = await relaunch("m00000001", "m00000002");
     await r.fleet.unpair();
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
   });
 
@@ -1282,18 +1268,18 @@ describe("unpairing the last pairing, one with no link", () => {
     const studio = socketOf(r, "studio");
     studio.open();
     studio.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     await r.fleet.unpair();
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).not.toHaveBeenCalled(); // the goodbye is out
     const [bye] = studio.commandsOf("register_push").filter((c) => c.token === null);
     studio.receive({ type: "ack", req: bye?.req, message: "Notifications off" });
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).not.toHaveBeenCalled();
 
     const other = await relaunch("m00000002");
     await other.fleet.unpair(); // studio is not ready: its goodbye drops the registration
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
   });
 });

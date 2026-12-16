@@ -1,20 +1,9 @@
 import type { SessionState } from "./model/session";
 import type { Entry } from "./model/transcript";
-import type { SessionInfo } from "./protocol";
 import { goalTurns, nowLine, queueWords, rowRole } from "./session";
+import { info } from "./testing/builders";
 
 const state = (extra: Partial<SessionState> = {}): SessionState => ({ phase: "running", queue: [], queued: 0, mode: "ask", ...extra });
-const info = (extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id: "a",
-  engine: "claude",
-  workspace: "/w/a",
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
-
 describe("rowRole", () => {
   it.each<[Entry, string]>([
     [{ kind: "user", key: "1", text: "x" }, "YOU"],
@@ -44,8 +33,8 @@ describe("the Task strip's words", () => {
     expect(queueWords(null)).toEqual({ lines: [], more: 0, count: 0 });
   });
   it("NOW: the state's, else the list's, else the phase", () => {
-    expect(nowLine(state({ now: "Thinking" }), info({ now: "Old" }))).toBe("Thinking");
-    expect(nowLine(state(), info({ now: "Writing reply" }))).toBe("Writing reply");
+    expect(nowLine(state({ now: "Thinking" }), info("a", { now: "Old" }))).toBe("Thinking");
+    expect(nowLine(state(), info("a", { now: "Writing reply" }))).toBe("Writing reply");
     expect(nowLine(state({ phase: "stopped" }), undefined)).toBe("Stopped");
     expect(nowLine(null, undefined)).toBe("Idle");
   });

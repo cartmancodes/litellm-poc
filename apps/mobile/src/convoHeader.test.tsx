@@ -7,7 +7,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { Profiler } from "react";
 import { AppState, StyleSheet } from "react-native";
 
-import { Refusal, type BatchItem, type RequestBody } from "./client/HubClient";
+import { Refusal, type BatchItem } from "./client/HubClient";
 import { ConvoHeader } from "./components/ConvoHeader";
 import { APPROVAL_WAITING, FULL_ACCESS_ON, MENU_DISMISS_MS, MODE_HELP, ModelModeMenu, WAITING_FOR_MAC } from "./components/ModelModeMenu";
 import { closeDrawer, drawerStore, setDrawerEnabled } from "./drawer";
@@ -18,6 +18,9 @@ import { octetStore } from "./store";
 import { applyM, k } from "./testing/keys";
 import { textSizeStore } from "./textSize";
 import { resetTextSize } from "./testing/textSizeRig";
+import { info } from "./testing/builders";
+import { rig, type Rig } from "./testing/controlsRig";
+import { flush } from "./testing/ui";
 import { dark, light } from "./theme";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
@@ -38,37 +41,15 @@ const CATALOG: CatalogInfo = {
 const RAW = "a1b2c3d4e5";
 const SESSION = k(RAW);
 
-const info = (extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id: RAW,
-  engine: "claude",
-  workspace: "/Users/me/Projects/octet",
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
-
-/** A `send` the test settles by hand. */
-function rig() {
-  const sent: RequestBody[] = [];
-  const waiting: { resolve: () => void; reject: (e: unknown) => void }[] = [];
-  const send = jest.fn((body: RequestBody) => {
-    sent.push(body);
-    return new Promise<unknown>((resolve, reject) => waiting.push({ resolve: () => resolve({}), reject }));
-  });
-  return { sent, send, waiting };
-}
-type Rig = ReturnType<typeof rig>;
+/** The session under test: `RAW`, in a workspace named "octet". */
+const subject = (extra: Partial<SessionInfo> = {}): SessionInfo => info(RAW, { workspace: "/Users/me/Projects/octet", ...extra });
 
 /** The store, as the hub would fill it: the session listed and, when given, its catalog. */
 async function hear(catalog: CatalogInfo | null, extra: Partial<SessionInfo> = {}) {
-  const frames: object[] = [{ v: 1, type: "sessions", sessions: [info(extra)] }];
+  const frames: object[] = [{ v: 1, type: "sessions", sessions: [subject(extra)] }];
   if (catalog) frames.push({ v: 1, type: "catalog", session: RAW, catalog });
   await act(async () => void applyM(octetStore, frames as BatchItem[]));
 }
-
-const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
 interface Opts {
   onUsage?: () => void;
@@ -99,23 +80,24 @@ const noop = () => undefined;
 const button = (name: string | RegExp) => screen.queryByRole("button", { name });
 const press = async (name: string | RegExp) => {
   await fireEvent.press(screen.getByRole("button", { name }));
-  await flush();
+  await flush(0);
 };
 const title = () => screen.getByRole("button", { name: /^octet, / });
 const openMenu = async () => {
   await fireEvent.press(title());
-  await flush();
+  await flush(0);
 };
 /** Session info, by way of the ▾ menu, once the menu's Modal has gone. */
 const openInfo = async () => {
   await openMenu();
   await press("Session info, a1b2c3");
-  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, MENU_DISMISS_MS + 50))));
+  await flush(MENU_DISMISS_MS + 50);
 };
 const color = (node: { props: { style?: unknown } }): unknown =>
   (StyleSheet.flatten(node.props.style as never) as { color?: unknown } | undefined)?.color;
 
 beforeEach(async () => {
+  jest.useFakeTimers();
   await AsyncStorage.clear();
   await saveSettings({ faceId: false });
   octetStore.getState().reset();
@@ -128,6 +110,7 @@ beforeEach(async () => {
 afterEach(() => {
   closeDrawer();
   setDrawerEnabled(false);
+  jest.useRealTimers();
 });
 
 describe("the conversation header", () => {
@@ -199,7 +182,7 @@ describe("the conversation header", () => {
     }
     await act(async () => {
       applyM(octetStore, [
-        { v: 1, type: "sessions", sessions: [info(), { ...info(), id: "other", phase: "running" }] },
+        { v: 1, type: "sessions", sessions: [subject(), { ...subject(), id: "other", phase: "running" }] },
         { v: 1, type: "state", session: RAW, state: { phase: "running", queue: [], queued: 0, mode: "ask", approvals: [], now: "Thinking" } },
       ] as BatchItem[]);
     });
@@ -282,7 +265,7 @@ describe("the conversation header", () => {
       // The info sheet waits for the menu's Modal to go (iOS drops a Modal shown over one leaving).
       expect(screen.queryByTestId("menu")).toBeNull();
       expect(screen.queryByTestId("info")).toBeNull();
-      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, MENU_DISMISS_MS + 50))));
+      await flush(MENU_DISMISS_MS + 50);
       expect(within(screen.getByTestId("info")).getByText(RAW)).toBeTruthy();
     });
   });
@@ -332,7 +315,7 @@ describe("the conversation header", () => {
       await press("End session");
       await press("Yes, end it");
       r.waiting[0]?.reject(new Refusal("turn_open", "A turn is still open"));
-      await flush();
+      await flush(0);
       expect([dark.fg, light.fg]).toContain(color(screen.getByText("A turn is still open")));
       expect(screen.queryByText("End this session?")).toBeNull();
     });
@@ -368,7 +351,7 @@ describe("the conversation header", () => {
       await press("End session");
       await press("Yes, end it");
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(button("End session")).toBeNull();
       expect(disabledNow("Ending…")).toBe(true);
       await press("Ending…");
@@ -465,7 +448,7 @@ describe("the ▾ menu", () => {
     await openMenu();
     await press("Sonnet, current");
     await fireEvent.press(screen.getByRole("tab", { name: "ask" }));
-    await flush();
+    await flush(0);
     expect(r.send).not.toHaveBeenCalled();
   });
 
@@ -499,7 +482,7 @@ describe("the ▾ menu", () => {
     expect(screen.getByText(MODE_HELP.ask)).toBeTruthy();
     expect(MODE_HELP.ask).toBe("Ask before every command and edit.");
     await fireEvent.press(screen.getByRole("tab", { name: "auto" }));
-    await flush();
+    await flush(0);
     expect(r.sent).toEqual([{ type: "set_mode", session: SESSION, mode: "auto" }]);
     expect(auth.authenticateAsync).not.toHaveBeenCalled();
     await act(async () => r.waiting[0]?.resolve());
@@ -525,7 +508,7 @@ describe("the ▾ menu", () => {
     await render(header(r));
     await openMenu();
     await fireEvent.press(screen.getByRole("tab", { name: "auto" }));
-    await flush();
+    await flush(0);
     await act(async () => r.waiting[0]?.reject(new Refusal("busy", "Finish or cancel the current turn first")));
     const note = screen.getByText("Finish or cancel the current turn first");
     expect([dark.fg, light.fg]).toContain(color(note));
@@ -776,7 +759,7 @@ describe("full access from the menu", () => {
     const r = rig();
     const view = await render(menu(r));
     await fireEvent.press(screen.getByRole("button", { name: FULL }));
-    await flush();
+    await flush(0);
     await view.rerender(menu(r, { ...CATALOG, current_mode: "auto" }));
     await act(async () => finish({ success: true }));
     expect(screen.queryByLabelText("Type full access to confirm")).toBeNull();
@@ -818,7 +801,7 @@ describe("full access from the menu", () => {
     await render(header(r));
     await openMenu();
     await fireEvent.press(screen.getByRole("button", { name: FULL }));
-    await flush();
+    await flush(0);
     await act(async () => screen.getByTestId("menu").props.onRequestClose());
     await openMenu();
     await act(async () => finish({ success: true }));
@@ -834,7 +817,7 @@ describe("full access from the menu", () => {
     const view = await render(header(r));
     await openMenu();
     await fireEvent.press(screen.getByRole("button", { name: FULL }));
-    await flush();
+    await flush(0);
     await view.rerender(header(r, { live: false }));
     await act(async () => finish({ success: true }));
     expect(screen.queryByLabelText("Type full access to confirm")).toBeNull();
@@ -917,7 +900,7 @@ describe("full access from the menu", () => {
       const state = jest.replaceProperty(AppState, "currentState", "background");
       try {
         await fireEvent.press(screen.getByRole("button", { name: FULL }));
-        await flush();
+        await flush(0);
         expect(auth.authenticateAsync).not.toHaveBeenCalled();
         expect(screen.queryByLabelText("Type full access to confirm")).toBeNull();
       } finally {

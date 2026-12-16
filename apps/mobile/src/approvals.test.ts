@@ -3,10 +3,9 @@ import * as LocalAuthentication from "expo-local-authentication";
 
 import { allowAll, approvalKey, createAnswerLedger } from "./approvals";
 import { saveSettings } from "./persist";
-import type { ApprovalInfo } from "./protocol";
+import { gist } from "./testing/builders";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
-const gist = (id: number): ApprovalInfo => ({ id, summary: { action: `Run ${id}`, command: "make", files: [], scope: "once" } });
 
 beforeEach(async () => {
   await AsyncStorage.clear();

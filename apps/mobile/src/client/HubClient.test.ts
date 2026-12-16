@@ -65,7 +65,8 @@ const event = (session: string, journal: string, seq: number, data = "x") => ({
   event: { type: "text", data },
 });
 
-const flush = (r: Rig) => r.clock.advance(50);
+/** The batch window passes: what the client held is delivered. */
+const deliverBatch = (r: Rig) => r.clock.advance(50);
 /** `ms` of a link that speaks every second (events of a session nobody wants: heard, then dropped). */
 let noise = 0;
 const chatter = (r: Rig, ms: number) => {
@@ -93,7 +94,7 @@ describe("connecting", () => {
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
     expect(r.states).toEqual(["connecting", "authenticating", "ready"]);
     r.sockets.last.receive({ type: "sessions", sessions: [] });
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -275,7 +276,7 @@ describe("requests", () => {
     expect(refusal).toMatchObject({ code: "turn_open", message: "A turn is running" });
 
     // Answers are consumed, not forwarded as transcript traffic.
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -463,7 +464,7 @@ describe("requests", () => {
     r.sockets.last.receive({ type: "diff", req: diffReq, path: "a", text: "", clipped: false, binary: false });
     // An answer to nothing asked is dropped too.
     r.sockets.last.receive({ type: "changes", req: 9_999, ahead: 0, behind: 0, files: [], more: 0 });
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -496,7 +497,7 @@ describe("requests", () => {
     const req = r.sockets.all[0]?.commandsOf("prompt")[0]?.req;
     r.sockets.all[0]?.receive({ type: "ack", req, message: "late" });
     r.sockets.all[0]?.receive({ type: "refused", req, code: "busy", reason: "late" });
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -521,7 +522,7 @@ describe("requests", () => {
     first.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     first.receive(event("s1", "a", 1));
     first.receive(event("s1", "a", 2));
-    flush(r);
+    deliverBatch(r);
     const other = r.client.request({ type: "cancel", session: "s1" });
     chatter(r, 10_000);
     const timedOut = r.client.request({ type: "prompt", session: "s1", text: "x" });
@@ -762,7 +763,7 @@ describe("reconnecting", () => {
     first.receive({ type: "subscribed", session: "s2", from: "start", journals: ["x"] });
     first.receive(event("s2", "x", 7));
     first.receive(event("s1", "a", 3)); // seen twice
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:1", "a:2", "a:3", "x:7"]);
 
     // The network drops; the client comes back and asks for each session after its cursor.
@@ -788,7 +789,7 @@ describe("reconnecting", () => {
     second.receive(event("s2", "x", 8)); // the old journal's last words arrive once
     second.receive(event("s2", "x", 8));
     r.batches.length = 0;
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toContain("subscribed");
     expect(eventSeqs(delivered(r))).toEqual(["a:4", "y:1", "x:8"]);
 
@@ -810,7 +811,7 @@ describe("reconnecting", () => {
     r.client.unsubscribe("s1");
     expect(r.sockets.last.commandsOf("unsubscribe").map((c) => c.session)).toEqual(["s1"]);
     r.sockets.last.receive(event("s1", "a", 1));
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual([]);
     r.sockets.last.drop();
     r.clock.advance(500);
@@ -828,7 +829,7 @@ describe("reconnecting", () => {
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
     expect(r.sockets.last.commandsOf("subscribe")[0]).toMatchObject({ session: "s1", after: { journal: "a", seq: 9 } });
     r.sockets.last.receive(event("s1", "a", 9));
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual([]);
   });
 
@@ -838,7 +839,7 @@ describe("reconnecting", () => {
     r.client.subscribe("s1", true);
     expect(r.sockets.last.commandsOf("subscribe")[0]?.after).toBeUndefined();
     r.sockets.last.receive(event("s1", "a", 1));
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:1"]);
   });
 
@@ -850,7 +851,7 @@ describe("reconnecting", () => {
     socket.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     socket.receive(event("s1", "a", 1));
     socket.receive(event("s1", "a", 2));
-    flush(r);
+    deliverBatch(r);
     r.batches.length = 0;
 
     // The hub did not know the cursor (its journals were rotated): it replays from the start.
@@ -863,7 +864,7 @@ describe("reconnecting", () => {
     next.receive({ type: "subscribed", session: "s1", from: "start", journals: ["b"] });
     next.receive(event("s1", "b", 1));
     next.receive(event("s1", "a", 1)); // seq 1 of "a" again: new after a reset
-    flush(r);
+    deliverBatch(r);
 
     // The consumer sees the reset, in order, before the replay it should replace the transcript with.
     expect(delivered(r).flatMap((f) => (f.type === "subscribed" ? [`${f.from}`] : f.type === "event" ? [`${f.journal}:${f.seq}`] : [f.type]))).toEqual([
@@ -875,7 +876,7 @@ describe("reconnecting", () => {
 
     // The cursor was cleared, not carried over: a reset with no events leaves none.
     next.receive({ type: "subscribed", session: "s1", from: "start", journals: ["b"] });
-    flush(r);
+    deliverBatch(r);
     expect(r.cursors.at(-1)).toEqual(["s1", null]);
     next.drop();
     r.clock.advance(r.clock.delays[0] ?? 0); // the reconnect wait
@@ -890,9 +891,9 @@ describe("reconnecting", () => {
     r.client.subscribe("s1");
     r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     for (let seq = 1; seq <= 5; seq++) r.sockets.last.receive(event("s1", "a", seq));
-    flush(r);
+    deliverBatch(r);
     expect(r.cursors).toEqual([["s1", { journal: "a", seq: 5 }]]);
-    flush(r);
+    deliverBatch(r);
     expect(r.cursors).toHaveLength(1);
   });
 });
@@ -933,7 +934,7 @@ describe("keepalive", () => {
     const first = r.sockets.last;
     first.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     first.receive(event("s1", "a", 1));
-    flush(r);
+    deliverBatch(r);
     r.clock.advance(PING_INTERVAL_MS - 50); // the flush above took 50 ms of the interval
     expect(pings(first)).toBe(1);
     const waiting = r.client.request({ type: "cancel", session: "s1" }).catch((e: unknown) => e);
@@ -997,13 +998,13 @@ describe("keepalive", () => {
     const first = r.sockets.last;
     r.clock.advance(PING_INTERVAL_MS);
     first.pong();
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r)).toEqual([]);
     r.clock.advance(PING_INTERVAL_MS);
     r.clock.advance(PING_TIMEOUT_MS); // missed: reconnects
     expect(first.closed).toBe(true);
     first.pong();
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r)).toEqual([]);
     expect(r.states.at(-1)).toBe("offline");
   });
@@ -1093,7 +1094,7 @@ describe("unpairing", () => {
       expect(r.sockets.all).toHaveLength(1);
       expect(r.states.at(-1)).toBe("unpaired");
       // The refusal is also shown to the consumer.
-      flush(r);
+      deliverBatch(r);
       expect(delivered(r).some((f) => f.type === "refused" && f.code === code)).toBe(true);
     },
   );
@@ -1128,7 +1129,7 @@ describe("unpairing", () => {
     ready(r);
     r.sockets.last.receive({ type: "refused", req: 0, code: "rate_limited", reason: "Slow down" });
     expect(r.states.at(-1)).toBe("ready");
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).some((f) => f.type === "refused" && f.code === "rate_limited")).toBe(true);
   });
 
@@ -1136,7 +1137,7 @@ describe("unpairing", () => {
     const r = rig();
     ready(r);
     r.sockets.last.receive({ type: "refused", req: 4242, code: "busy", reason: "stray" });
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -1147,7 +1148,7 @@ describe("unpairing", () => {
     r.sockets.last.receive({ type: "subscribed", session: "live", from: "start", journals: ["j"] });
     r.sockets.last.receive(event("live", "j", 1));
     r.sockets.last.receive({ type: "ack", req: r.sockets.last.commandsOf("subscribe")[0]?.req, message: "ok" });
-    flush(r);
+    deliverBatch(r);
     // The hub acks a subscribe after the replay's last record: the mark follows it, in order.
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions", "subscribed", "event", "replayed"]);
     expect(delivered(r)[3]).toEqual({ type: "replayed", session: "live" });
@@ -1160,7 +1161,7 @@ describe("unpairing", () => {
     const req = r.sockets.last.commandsOf("subscribe")[0]?.req;
     r.client.unsubscribe("live");
     r.sockets.last.receive({ type: "ack", req, message: "ok" });
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
@@ -1195,11 +1196,11 @@ describe("subscribing again on a live connection", () => {
     r.client.subscribe("s1");
     r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     for (const seq of [1, 2, 3]) r.sockets.last.receive(event("s1", "a", seq));
-    flush(r);
+    deliverBatch(r);
     r.batches.length = 0;
     return r;
   }
-  const lastReq = (r: Rig, type: string) => r.sockets.last.commandsOf(type).at(-1)?.req;
+  const lastReqOf = (r: Rig, type: string) => r.sockets.last.commandsOf(type).at(-1)?.req;
 
   it("a fresh subscribe unsubscribes first, drops stale events, and loses no replayed row", () => {
     const r = live();
@@ -1213,13 +1214,13 @@ describe("subscribing again on a live connection", () => {
     socket.receive({ type: "subscribed", session: "s1", from: "cursor", journals: ["a"] });
     expect(socket.commandsOf("subscribe")).toHaveLength(1);
 
-    socket.receive({ type: "ack", req: lastReq(r, "unsubscribe"), message: "ok" });
+    socket.receive({ type: "ack", req: lastReqOf(r, "unsubscribe"), message: "ok" });
     expect(socket.commandsOf("subscribe")).toHaveLength(2);
     expect(socket.commandsOf("subscribe")[1]?.after).toBeUndefined();
 
     socket.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     for (const seq of [1, 2, 3, 4]) socket.receive(event("s1", "a", seq));
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => (f.type === "event" ? `${f.journal}:${f.seq}` : f.type))).toEqual([
       "subscribed",
       "a:1",
@@ -1237,12 +1238,12 @@ describe("subscribing again on a live connection", () => {
     expect(socket.commandsOf("unsubscribe")).toHaveLength(1);
     expect(socket.commandsOf("subscribe")).toHaveLength(1);
     socket.receive(event("s1", "a", 500));
-    socket.receive({ type: "ack", req: lastReq(r, "unsubscribe"), message: "ok" });
+    socket.receive({ type: "ack", req: lastReqOf(r, "unsubscribe"), message: "ok" });
     expect(socket.commandsOf("subscribe")).toHaveLength(2);
     expect(socket.commandsOf("subscribe")[1]?.after).toBeUndefined();
     socket.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
     socket.receive(event("s1", "a", 1));
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:1"]);
   });
 
@@ -1253,27 +1254,27 @@ describe("subscribing again on a live connection", () => {
     r.client.subscribe("s1");
     socket.receive(event("s1", "a", 4)); // stale: dropped, and not remembered
     expect(socket.commandsOf("subscribe")).toHaveLength(1);
-    socket.receive({ type: "ack", req: lastReq(r, "unsubscribe"), message: "ok" });
+    socket.receive({ type: "ack", req: lastReqOf(r, "unsubscribe"), message: "ok" });
     expect(socket.commandsOf("subscribe")[1]?.after).toEqual({ journal: "a", seq: 3 });
     socket.receive({ type: "subscribed", session: "s1", from: "cursor", journals: ["a"] });
     socket.receive(event("s1", "a", 4));
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:4"]);
   });
 
   it("an unsubscribe nobody wants subscribed again sends no subscribe", () => {
     const r = live();
     r.client.unsubscribe("s1");
-    r.sockets.last.receive({ type: "ack", req: lastReq(r, "unsubscribe"), message: "ok" });
+    r.sockets.last.receive({ type: "ack", req: lastReqOf(r, "unsubscribe"), message: "ok" });
     expect(r.sockets.last.commandsOf("subscribe")).toHaveLength(1);
   });
 
   it("a refused unsubscribe still lets the subscribe go", () => {
     const r = live();
     r.client.subscribe("s1", true);
-    r.sockets.last.receive({ type: "refused", req: lastReq(r, "unsubscribe"), code: "invalid", reason: "x" });
+    r.sockets.last.receive({ type: "refused", req: lastReqOf(r, "unsubscribe"), code: "invalid", reason: "x" });
     expect(r.sockets.last.commandsOf("subscribe")).toHaveLength(2);
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r)).toEqual([]);
   });
 
@@ -1323,7 +1324,7 @@ describe("a refused subscribe", () => {
     expect(failed[0]?.[1]).toMatchObject({ code: "unavailable", message: "no: unavailable" });
     r.clock.advance(20_000); // short of the first ping
     expect(r.sockets.last.commandsOf("subscribe")).toHaveLength(1); // no retry
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
     // The consumer can ask again.
     r.client.subscribe("gone");
@@ -1442,7 +1443,7 @@ describe("hostile input", () => {
 
     // Still works, and nothing garbage got through.
     socket.receive(event("s1", "a", 1));
-    flush(r);
+    deliverBatch(r);
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions", "event"]);
     expect(r.client.garbageFrames).toBe(garbage.length);
   });
@@ -1469,7 +1470,7 @@ describe("hostile input", () => {
     const text = frame("目".repeat(chars));
     expect(utf8Length(text)).toBeGreaterThan(MAX_MESSAGE - 3 * MAX_SESSION_ROWS);
     r.sockets.last.receive(text);
-    flush(r);
+    deliverBatch(r);
     const sessions = delivered(r).filter((f) => f.type === "sessions").at(-1);
     expect(sessions?.type === "sessions" ? sessions.sessions.length : -1).toBe(MAX_SESSION_ROWS);
     expect(r.client.garbageFrames).toBe(0);
@@ -1483,7 +1484,7 @@ describe("hostile input", () => {
     const text = JSON.stringify({ v: 1, ...event("s1", "a", 1, "y".repeat(256 * 1024 - head.length)) });
     expect(text.length).toBe(256 * 1024);
     r.sockets.last.receive(text);
-    flush(r);
+    deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual(["a:1"]);
     expect(r.client.garbageFrames).toBe(0);
   });
@@ -1493,7 +1494,7 @@ describe("hostile input", () => {
     ready(r);
     r.client.subscribe("__proto__");
     r.sockets.last.receive('{"v":1,"type":"event","session":"__proto__","journal":"__proto__","seq":1,"event":{"type":"text","data":"x"},"__proto__":{"polluted":1}}');
-    flush(r);
+    deliverBatch(r);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(eventSeqs(delivered(r))).toEqual(["__proto__:1"]);
   });
@@ -1506,7 +1507,7 @@ describe("hostile input", () => {
     const seen: BatchItem[][] = [];
     r.client.onBatch((frames) => seen.push(frames));
     ready(r);
-    expect(() => flush(r)).not.toThrow();
+    expect(() => deliverBatch(r)).not.toThrow();
     expect(seen).toHaveLength(1);
   });
 });
@@ -1519,7 +1520,7 @@ describe("batching", () => {
     ready(r);
     r.client.subscribe("s1");
     r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
-    flush(r);
+    deliverBatch(r);
     r.batches.length = 0;
     calls.length = 0;
 
@@ -1550,7 +1551,7 @@ describe("batching", () => {
   it("an idle ready client has only the keepalive timer", () => {
     const r = rig();
     ready(r);
-    flush(r);
+    deliverBatch(r);
     expect(r.clock.pending).toBe(1); // only the keepalive
   });
 
@@ -1560,7 +1561,7 @@ describe("batching", () => {
     const off = r.client.onBatch((f) => seen.push(f.length));
     off();
     ready(r);
-    flush(r);
+    deliverBatch(r);
     expect(seen).toEqual([]);
   });
 });

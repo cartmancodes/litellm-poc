@@ -1,28 +1,23 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent, within } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { renderRouter, screen } from "expo-router/testing-library";
-import * as SecureStore from "expo-secure-store";
-import { AppState, ScrollView, StyleSheet } from "react-native";
+import { screen } from "expo-router/testing-library";
+import { ScrollView, StyleSheet } from "react-native";
 
-import RootLayout from "../app/_layout";
-import Pair from "../app/pair";
-import Sessions from "../app/index";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
-import { FakeClock, Sockets, pairingOf } from "./testing/fakes";
-import { HubContext, Fleet, tokenKeyOf } from "./hub";
 import { DRAWER_MS } from "./components/Drawer";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
 import { closeDrawer, openDrawer } from "./drawer";
 import { saveSettings } from "./persist";
-import type { JournalEvent, SessionInfo, StateInfo, ToolData } from "./protocol";
+import type { SessionInfo, StateInfo, ToolData } from "./protocol";
 import * as words from "./session";
 import * as cardWords from "./inbox";
 import { octetStore } from "./store";
-import { M, applyM, k, newM, sessionPath } from "./testing/keys";
+import { applyM, k, sessionPath } from "./testing/keys";
 import { resetTextSize } from "./testing/textSizeRig";
+import { info, journal } from "./testing/builders";
+import { launch as launchApp, pairedStorage } from "./testing/screenRig";
 import { dark, light } from "./theme";
 
 jest.mock("expo-constants", () => ({
@@ -35,64 +30,22 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: false, canAskAgain: false, status: "denied" }, jest.fn()],
 }));
 
-const TOKEN = "cd".repeat(32);
-
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/Users/me/Projects/${id}`,
-  mode: "ask",
-  phase: "running",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
+/** A session in the middle of a turn, as most of these tests open it. */
+const running = (id: string, extra: Partial<SessionInfo> = {}) => info(id, { phase: "running", ...extra });
 
 beforeEach(async () => {
-  await AsyncStorage.clear();
-  await SecureStore.setItemAsync(tokenKeyOf(M), TOKEN);
-  await saveSettings({ pairings: [pairingOf(M, "mac", "relay.example.test")] });
-  octetStore.getState().reset();
+  await pairedStorage();
   resetTextSize();
-  jest.spyOn(AppState, "addEventListener").mockImplementation(() => ({ remove: jest.fn() }));
 });
 afterEach(() => {
   closeDrawer();
   jest.restoreAllMocks();
 });
 
-let seq = 0;
+const ROUTES = { "session/[id]": Session, usage: Usage };
 
 /** Opens the app connected to a Mac that lists `list`; `at` deep-links straight to a screen. */
-async function launch(list: SessionInfo[], at?: string) {
-  seq = 0;
-  const sockets = new Sockets();
-  const clock = new FakeClock();
-  const hub = new Fleet({
-    factory: () => sockets.factory,
-    store: octetStore,
-    platform: "ios",
-    clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
-    newId: newM,
-  });
-  const Layout = () => (
-    <HubContext.Provider value={hub}>
-      <RootLayout />
-    </HubContext.Provider>
-  );
-  const view = renderRouter(
-    { _layout: Layout, index: Sessions, pair: Pair, "session/[id]": Session, recent: () => null, new: () => null, settings: () => null, usage: Usage, changes: () => null },
-    at ? { initialUrl: at } : undefined,
-  );
-  await view;
-  await act(async () => {
-    sockets.last.open();
-    sockets.last.receive({ type: "welcome", device: "iPhone" });
-    sockets.last.receive({ type: "sessions", sessions: list });
-    clock.advance(50);
-  });
-  return { hub, sockets, clock, view };
-}
+const launch = (list: SessionInfo[], at?: string) => launchApp(at ?? "/", ROUTES, list);
 type Rig = Awaited<ReturnType<typeof launch>>;
 
 /** The hub sends `frames`, then a batch is delivered. */
@@ -103,8 +56,8 @@ async function feed({ sockets, clock }: Rig, ...frames: object[]) {
   });
 }
 
-const ev = (event: JournalEvent, session = "a") => ({ type: "event", session, journal: "j1", seq: ++seq, event });
-const subscribed = (session = "a") => ({ type: "subscribed", session, from: "start", journals: ["j1"] });
+const { ev, subscribed } = journal("a");
+const other = journal("b");
 const tool = (id: string, name: string, target: string, phase: ToolData["phase"], detail = "") =>
   ev({ type: "tool", data: { id, name, target, phase, detail } });
 const stateFrame = (state: Partial<StateInfo>, session = "a") => ({
@@ -151,7 +104,7 @@ function pressHandler(element: { unstable_fiber?: unknown }): (() => void) | und
 
 describe("the Session screen", () => {
   it("streams the session while shown, and stops when the user leaves", async () => {
-    const rig = await launch([info("a")]);
+    const rig = await launch([running("a")]);
     await open(rig, "a");
     expect(rig.sockets.last.commandsOf("subscribe")).toEqual([expect.objectContaining({ session: "a" })]);
     expect(rig.sockets.last.commandsOf("subscribe")[0]).not.toHaveProperty("after"); // fresh: nothing held
@@ -160,7 +113,7 @@ describe("the Session screen", () => {
   });
 
   it("shows the prompt, the reply, and notes and errors", async () => {
-    const rig = await launch([info("a")]);
+    const rig = await launch([running("a")]);
     await open(rig, "a");
     await feed(
       rig,
@@ -178,7 +131,7 @@ describe("the Session screen", () => {
 
   describe("grouped tools", () => {
     it("are one collapsed row in words, and open with a tap", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(
         rig,
@@ -202,7 +155,7 @@ describe("the Session screen", () => {
     });
 
     it("a fresh replay closes the groups the user opened", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), tool("1", "Read", "a.rs", "done"));
       await fireEvent.press(screen.getByRole("button", { name: /Read 1 file/ }));
@@ -213,7 +166,7 @@ describe("the Session screen", () => {
     });
 
     it("show a running call with its target", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), tool("1", "Read", "a.rs", "done"), tool("2", "Bash", "cargo test", "running"));
       expect(screen.getByText("▸ Read 1 file")).toBeTruthy();
@@ -221,14 +174,14 @@ describe("the Session screen", () => {
     });
 
     it("say stopped for a call its turn ended under", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), tool("2", "Bash", "cargo test", "running"), ev({ type: "stopped", data: null }));
       expect(screen.getByText("… Bash cargo test · stopped")).toBeTruthy();
     });
 
     it("open a failed call in amber, with its last 8 lines and a count of the rest", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       const out = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n");
       await feed(rig, subscribed(), tool("1", "Read", "a.rs", "done"), tool("2", "Bash", "cargo test", "failed", out));
@@ -241,7 +194,7 @@ describe("the Session screen", () => {
   });
 
   it("draws a reply as Markdown while it streams, and once done", async () => {
-    const rig = await launch([info("a")]);
+    const rig = await launch([running("a")]);
     await open(rig, "a");
     await feed(rig, subscribed(), ev({ type: "text", data: "Use **bold** and " }), ev({ type: "text", data: "`code`" }));
     expect(screen.queryByText("Use **bold** and `code`")).toBeNull();
@@ -252,7 +205,7 @@ describe("the Session screen", () => {
   });
 
   it("draws a streaming reply in paragraphs, so a chunk lays out only the last", async () => {
-    const rig = await launch([info("a")]);
+    const rig = await launch([running("a")]);
     await open(rig, "a");
     await feed(rig, subscribed(), ev({ type: "text", data: "First paragraph.\n\nSecond" }));
     // Each paragraph is its own <Text>: the one a chunk grows is the only one with new text.
@@ -291,7 +244,7 @@ describe("the Session screen", () => {
     };
 
     it("sticks to the bottom while new output streams in", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), ev({ type: "text", data: "one" }));
       const spy = scrollToEnd();
@@ -302,7 +255,7 @@ describe("the Session screen", () => {
     });
 
     it("keeps following at the entry limit, when a new entry is shorter than the old one dropped above", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), ev({ type: "text", data: "one" }));
       await grew(3_000);
@@ -323,7 +276,7 @@ describe("the Session screen", () => {
     };
 
     it("keeps the end in view when the area gets shorter (the keyboard opens, a card shows)", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), ev({ type: "text", data: "a question?" }));
       await grew(3_000);
@@ -334,7 +287,7 @@ describe("the Session screen", () => {
     });
 
     it("scrolled up, a shorter area moves nothing", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), ev({ type: "text", data: "one" }));
       await resized(900);
@@ -346,7 +299,7 @@ describe("the Session screen", () => {
     });
 
     it("stays put when the user scrolled up, offers New output below, and the pill scrolls down", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), ev({ type: "text", data: "one" }));
       await scrolled(2_100);
@@ -365,7 +318,7 @@ describe("the Session screen", () => {
     });
 
     it("scrolled up, content that only grew (a group opened, sizes measured) shows no pill", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "go" }), tool("1", "Read", "a.rs", "done"));
       await scrolled(400);
@@ -379,7 +332,7 @@ describe("the Session screen", () => {
     });
 
     it("follows again once the user scrolls back to the bottom", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "text", data: "one" }));
       await scrolled(400);
@@ -451,7 +404,7 @@ describe("the Session screen", () => {
     });
 
     it("⋯ opens Usage for this session, and back returns to the conversation", async () => {
-      const rig = await launch([info("a", { usage: "5h 12%" })]);
+      const rig = await launch([running("a", { usage: "5h 12%" })]);
       await open(rig, "a");
       await fireEvent.press(screen.getByRole("button", { name: "Usage" }));
       expect(rig.view.getPathname()).toBe("/usage");
@@ -461,7 +414,7 @@ describe("the Session screen", () => {
     });
 
     it("⋯ pressed twice in one frame opens Usage once", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       const more = screen.getByRole("button", { name: "Usage" });
       // Two presses in one frame: the handler runs twice inside one act, with no render between
@@ -478,7 +431,7 @@ describe("the Session screen", () => {
     });
 
     it("⋯ passes the workspace on, and the conversation keeps streaming under Usage", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "usage", data: "5h 1%" }));
       await fireEvent.press(screen.getByRole("button", { name: "Usage" }));
@@ -502,10 +455,10 @@ describe("the Session screen", () => {
     });
 
     it("an ended session keeps what it left while Usage is open over it", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "usage", data: "5h 9%" }));
-      await feed(rig, { type: "sessions", sessions: [info("b")] });
+      await feed(rig, { type: "sessions", sessions: [running("b")] });
       await fireEvent.press(screen.getByRole("button", { name: "Usage" }));
       expect(within(screen.getByTestId("this-session")).getByText("5h 9%")).toBeTruthy();
       expect(octetStore.getState().bySession.has(k("a"))).toBe(true);
@@ -561,7 +514,7 @@ describe("the Session screen", () => {
       await fireEvent.press(screen.getByTestId(`drawer-row-${k("b")}`));
       expect(rig.view.getPathname()).toBe(`/session/${k("b")}`);
       await act(async () => void jest.advanceTimersByTime(DRAWER_MS + 20));
-      await feed(rig, subscribed("b"));
+      await feed(rig, other.subscribed());
       await fireEvent.press(screen.getByRole("button", { name: /^b, / }));
       expect(screen.getByText("Waiting for the Mac…")).toBeTruthy();
       expect(screen.queryByText(/^MODEL · /)).toBeNull();
@@ -571,7 +524,7 @@ describe("the Session screen", () => {
 
   describe("the Task strip", () => {
     it("shows the goal and its turns, NOW, and the queue's first lines and count, and collapses", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(
         rig,
@@ -608,7 +561,7 @@ describe("the Session screen", () => {
     });
 
     it("remembers being opened for the next session's screen", async () => {
-      const rig = await launch([info("a"), info("b")]);
+      const rig = await launch([running("a"), running("b")]);
       await open(rig, "a");
       await fireEvent.press(within(screen.getByTestId("task-strip")).getByRole("button", { name: /^Task/ }));
       await act(async () => router.back());
@@ -634,10 +587,10 @@ describe("the Session screen", () => {
 
   describe("states", () => {
     it("an ended session says so and keeps its transcript, and leaving drops it", async () => {
-      const rig = await launch([info("a"), info("b")]);
+      const rig = await launch([running("a"), running("b")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "Fix the hub" }));
-      await feed(rig, { type: "sessions", sessions: [info("b")] });
+      await feed(rig, { type: "sessions", sessions: [running("b")] });
       expect(screen.getByText("This session ended")).toBeTruthy();
       expect(screen.getByText("Fix the hub")).toBeTruthy();
       expect(octetStore.getState().bySession.has(k("a"))).toBe(true);
@@ -646,7 +599,7 @@ describe("the Session screen", () => {
     });
 
     it("a session the hub refused to stream shows the reason", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       const [command] = rig.sockets.last.commandsOf("subscribe");
       await feed(rig, { type: "refused", req: command?.req, reason: "That session is not available", code: "unavailable" });
@@ -654,7 +607,7 @@ describe("the Session screen", () => {
     });
 
     it("a session the phone knows nothing of and the Mac does not list is gone, with a way back", async () => {
-      const rig = await launch([info("a")], sessionPath("zzz"));
+      const rig = await launch([running("a")], sessionPath("zzz"));
       expect(await screen.findByText("This session isn't running anymore")).toBeTruthy();
       expect(screen.getByText("Back to the Inbox")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Back to the Inbox" }));
@@ -662,7 +615,7 @@ describe("the Session screen", () => {
     });
 
     it("a deep-linked session the hub refuses is gone too, with a way back, and its view is dropped on leaving", async () => {
-      const rig = await launch([info("a")], sessionPath("zzz"));
+      const rig = await launch([running("a")], sessionPath("zzz"));
       const [command] = rig.sockets.last.commandsOf("subscribe");
       expect(command).toMatchObject({ session: "zzz" });
       await feed(rig, { type: "refused", req: command?.req, reason: "No such session", code: "invalid" });
@@ -675,7 +628,7 @@ describe("the Session screen", () => {
     });
 
     it("offline, the transcript stays under a banner", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "Fix the hub" }));
       await act(async () => {
@@ -686,7 +639,7 @@ describe("the Session screen", () => {
     });
 
     it("a fresh replay keeps the old transcript up until its first page arrives", async () => {
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), ev({ type: "user", data: "before" }));
       await feed(rig, subscribed());
@@ -698,7 +651,7 @@ describe("the Session screen", () => {
   });
 
   it("100 text deltas re-render only the streaming row, once per batch, and no Inbox card", async () => {
-    const rig = await launch([info("a"), info("b"), info("c")]);
+    const rig = await launch([running("a"), running("b"), running("c")]);
     await open(rig, "a");
     await feed(
       rig,
@@ -725,7 +678,7 @@ describe("the Session screen", () => {
     rows.mockClear();
     await act(async () => {
       applyM(octetStore, 
-        Array.from({ length: 50 }, (_, i) => ({ v: 1, ...ev({ type: "text", data: `b${i}` }, "b") }) as never),
+        Array.from({ length: 50 }, (_, i) => ({ v: 1, ...other.ev({ type: "text", data: `b${i}` }) }) as never),
       );
     });
     expect(octetStore.getState().bySession.get(k("b"))?.transcript.entries).toHaveLength(1);
@@ -768,7 +721,7 @@ describe("the Session screen", () => {
 
     it("keys_follow_state_and_never_double_send: esc with an approval waiting denies exactly the front one, once", async () => {
       await saveSettings({ faceId: false });
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"), approvalEvent(2, "Edit config"));
       await wait(450);
@@ -785,7 +738,7 @@ describe("the Session screen", () => {
 
     it("text sent while an approval waits denies it, then goes as a prompt after the deny's ack", async () => {
       await saveSettings({ faceId: false });
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"));
       await wait(450);
@@ -879,7 +832,7 @@ describe("the Session screen", () => {
 
     it("shows an approval, answers it over the wire, and drops one closed elsewhere", async () => {
       await saveSettings({ faceId: false });
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"), approvalEvent(2, "Edit config"));
       expect(screen.getByText("Run tests")).toBeTruthy();
@@ -897,11 +850,11 @@ describe("the Session screen", () => {
     });
 
     it("hides the composer, the controls and the approvals once the session has ended", async () => {
-      const rig = await launch([info("a", { phase: "idle" }), info("b")]);
+      const rig = await launch([info("a", { phase: "idle" }), running("b")]);
       await open(rig, "a");
       await feed(rig, subscribed(), stateFrame({ phase: "idle" }), approvalEvent(1, "Run tests"));
       expect(screen.getByText("Run tests")).toBeTruthy();
-      await feed(rig, { type: "sessions", sessions: [info("b")] });
+      await feed(rig, { type: "sessions", sessions: [running("b")] });
       expect(screen.getByText("This session ended")).toBeTruthy();
       expect(screen.queryByLabelText("Message")).toBeNull();
       expect(screen.queryByRole("button", { name: "Cancel (esc)" })).toBeNull();
@@ -975,7 +928,7 @@ describe("the Session screen", () => {
 
     it("an approval under the drawer: a tap that closes the drawer answers nothing, and it arms 400 ms later", async () => {
       await saveSettings({ faceId: false });
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"));
       await wait(450);
@@ -997,7 +950,7 @@ describe("the Session screen", () => {
 
     it("an approval out of sight behind another screen arms again 400 ms after coming back", async () => {
       await saveSettings({ faceId: false });
-      const rig = await launch([info("a")]);
+      const rig = await launch([running("a")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"));
       await wait(450);
@@ -1019,7 +972,7 @@ describe("the Session screen", () => {
     });
 
     it("has none of them for a session that is gone", async () => {
-      await launch([info("a")], sessionPath("zzz"));
+      await launch([running("a")], sessionPath("zzz"));
       expect(await screen.findByText("This session isn't running anymore")).toBeTruthy();
       expect(screen.queryByLabelText("Message")).toBeNull();
     });
@@ -1082,7 +1035,7 @@ describe("the Session screen", () => {
         jest.mocked(LocalAuthentication.authenticateAsync).mockImplementationOnce(
           () => new Promise((resolve) => void (pass = () => resolve({ success: true }))),
         );
-        const rig = await launch([info("a")]);
+        const rig = await launch([running("a")]);
         await open(rig, "a");
         await feed(rig, subscribed(), approvalEvent(1, "Run tests"));
         await wait(450);
@@ -1104,13 +1057,13 @@ describe("the Session screen", () => {
       jest.mocked(LocalAuthentication.authenticateAsync).mockImplementationOnce(
         () => new Promise((resolve) => void (pass = () => resolve({ success: true }))),
       );
-      const rig = await launch([info("a"), info("b")]);
+      const rig = await launch([running("a"), running("b")]);
       await open(rig, "a");
       await feed(rig, subscribed(), approvalEvent(1, "Run tests"));
       await wait(450);
       await fireEvent.press(screen.getByRole("button", { name: "Allow" }));
       await act(async () => {});
-      await feed(rig, { type: "sessions", sessions: [info("b")] });
+      await feed(rig, { type: "sessions", sessions: [running("b")] });
       expect(screen.getByText("This session ended")).toBeTruthy();
       await act(async () => pass());
       expect(rig.sockets.last.commandsOf("answer")).toEqual([]);

@@ -6,19 +6,14 @@ import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "reac
 import Session from "../app/session/[id]";
 import { DRAWER_MS, DRAWER_WIDTH, EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/Drawer";
 import { clearEdgeBottom, closeDrawer, drawerStore, openDrawer, setEdgeBottom } from "./drawer";
-import { hear, info, launch, mount, pairedStorage } from "./testing/screenRig";
-import type { ApprovalInfo, SessionInfo } from "./protocol";
+import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
+import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
 import { TOKEN_KEY } from "./hub";
 import { dark, light } from "./theme";
 import { k, sessionPath } from "./testing/keys";
+import { gist, info, waiting } from "./testing/builders";
 
-const gist = (id: number): ApprovalInfo => ({
-  id,
-  summary: { action: "Bash", command: `make test-${id}`, files: [], scope: "this command once", cwd: "/w" },
-});
-const waiting = (id: string, approval: ApprovalInfo, extra: Partial<SessionInfo> = {}): SessionInfo =>
-  info(id, { approvals: 1, phase: "running", approval, ...extra });
 
 const ROUTES = {
   settings: () => <Text>Settings screen</Text>,

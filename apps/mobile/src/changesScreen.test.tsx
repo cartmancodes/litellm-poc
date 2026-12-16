@@ -12,10 +12,13 @@ import Usage from "../app/usage";
 import { BINARY_NOTE, CLIPPED_NOTE, NO_TESTS } from "./changes";
 import type { BatchItem } from "./client/HubClient";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
-import type { FileChange, JournalEvent, SessionInfo, ToolData } from "./protocol";
-import { info, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import type { FileChange, SessionInfo, ToolData } from "./protocol";
+import { launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { octetStore } from "./store";
 import { applyM, k } from "./testing/keys";
+import { info, journal } from "./testing/builders";
+import { lastReq, requests } from "./testing/replies";
+import { flush } from "./testing/ui";
 import { dark, light, type Theme } from "./theme";
 
 const SESSION = "a1b2c3d4";
@@ -28,7 +31,6 @@ beforeEach(async () => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 const tones = (role: keyof Theme) => [dark[role], light[role]];
 type Look = { color?: unknown; backgroundColor?: unknown; textDecorationLine?: unknown; opacity?: unknown };
 const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
@@ -43,11 +45,9 @@ async function open(params: Record<string, string> = {}, list: SessionInfo[] = [
   await flush();
   return rig;
 }
-const requests = (rig: Rig, type: string) => rig.sockets.last.commandsOf(type);
-const lastReq = (rig: Rig, type: string) => Number(requests(rig, type).at(-1)?.req);
 
 /** The Mac answers the newest `changes` request. */
-async function answer(rig: Rig, files: FileChange[] = FILES, extra: object = {}, req = lastReq(rig, "changes")) {
+async function answer(rig: Rig, files: FileChange[] = FILES, extra: object = {}, req = lastReq(rig.sockets.last, "changes")) {
   await act(async () => {
     rig.sockets.last.receive({ type: "changes", req, branch: "main", upstream: "origin/main", ahead: 0, behind: 0, files, more: 0, ...extra });
   });
@@ -55,13 +55,13 @@ async function answer(rig: Rig, files: FileChange[] = FILES, extra: object = {},
 }
 /** The Mac answers the newest `diff` request. */
 async function answerDiff(rig: Rig, text: string, extra: object = {}) {
-  const sent = requests(rig, "diff").at(-1);
+  const sent = requests(rig.sockets.last, "diff").at(-1);
   await act(async () => {
     rig.sockets.last.receive({ type: "diff", req: Number(sent?.req), path: sent?.path, text, clipped: false, binary: false, ...extra });
   });
   await flush();
 }
-async function refuse(rig: Rig, type: string, reason: string, code: string, req = lastReq(rig, type)) {
+async function refuse(rig: Rig, type: string, reason: string, code: string, req = lastReq(rig.sockets.last, type)) {
   await act(async () => {
     rig.sockets.last.receive({ type: "refused", req, reason, code });
   });
@@ -80,13 +80,12 @@ async function pull() {
   await flush();
 }
 
-let seq = 0;
-const ev = (event: JournalEvent) => ({ type: "event", session: SESSION, journal: "a-1.jsonl", seq: ++seq, event });
+const { ev, subscribed } = journal(SESSION, "a-1.jsonl");
 const tool = (id: string, name: string, target: string, phase: ToolData["phase"]) => ev({ type: "tool", data: { id, name, target, phase, detail: "" } });
 /** Frames for the session straight into the store, as the hub would deliver them. */
 async function feed(...frames: object[]) {
   await act(async () =>
-    void applyM(octetStore, [{ type: "subscribed", session: SESSION, from: "start", journals: ["a-1.jsonl"] }, ...frames].map((f) => ({ v: 1, ...f })) as BatchItem[]),
+    void applyM(octetStore, [subscribed(), ...frames].map((f) => ({ v: 1, ...f })) as BatchItem[]),
   );
 }
 
@@ -133,7 +132,7 @@ describe("the header", () => {
 describe("the files", () => {
   it("asks the Mac for the session's changes once the connection is ready", async () => {
     const rig = await open();
-    expect(requests(rig, "changes")).toEqual([{ v: 1, type: "changes", req: expect.any(Number), session: SESSION }]);
+    expect(requests(rig.sockets.last, "changes")).toEqual([{ v: 1, type: "changes", req: expect.any(Number), session: SESSION }]);
     expect(screen.getByText("Loading changes…")).toBeTruthy();
   });
 
@@ -172,7 +171,7 @@ describe("the files", () => {
     const rig = await open();
     await answer(rig);
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toEqual([{ v: 1, type: "diff", req: expect.any(Number), session: SESSION, path: "src/app.ts" }]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([{ v: 1, type: "diff", req: expect.any(Number), session: SESSION, path: "src/app.ts" }]);
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ expanded: true });
     expect(screen.getByText("Loading the diff…")).toBeTruthy();
     await answerDiff(rig, DIFF);
@@ -207,7 +206,7 @@ describe("the files", () => {
     expect(screen.queryAllByTestId("diff-line")).toHaveLength(0);
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ expanded: false });
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(1);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
   });
 
@@ -217,7 +216,7 @@ describe("the files", () => {
     await tap("src/app.ts");
     await tap("src/app.ts");
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(1);
     await answerDiff(rig, DIFF);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
   });
@@ -229,7 +228,7 @@ describe("the files", () => {
     await answerDiff(rig, DIFF, { clipped: true });
     expect(screen.getByText(CLIPPED_NOTE)).toBeTruthy();
     await tap("logo.png");
-    expect(requests(rig, "diff").at(-1)).toMatchObject({ path: "logo.png" });
+    expect(requests(rig.sockets.last, "diff").at(-1)).toMatchObject({ path: "logo.png" });
     await answerDiff(rig, "diff --git a/logo.png b/logo.png\nBinary files /dev/null and b/logo.png differ\n", { binary: true });
     expect(screen.getByText(BINARY_NOTE)).toBeTruthy();
     expect(screen.queryByText(/^Binary files/)).toBeNull();
@@ -244,7 +243,7 @@ describe("the files", () => {
     expect(tones("fg")).toContain(look(words).color);
     await tap("src/app.ts");
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
     await answerDiff(rig, DIFF);
     expect(screen.queryByText("fatal: bad object HEAD")).toBeNull();
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
@@ -262,7 +261,7 @@ describe("the files", () => {
     expect(screen.queryByText(/\u001b/)).toBeNull();
     // The diff is asked for by the hub's own path, never drawn.
     await tap(`docs/${name}`);
-    expect(requests(rig, "diff").at(-1)?.path).toBe(hostile);
+    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(hostile);
     await answerDiff(rig, "@@ -0,0 +1 @@\n+<script>alert(1)</script>\u001b]8;;https://evil.test\u0007x\u001b]8;;\u0007\n");
     expect(screen.getByText("<script>alert(1)</script>x").type).toBe("Text");
     expect(screen.queryAllByRole("link")).toHaveLength(0);
@@ -278,7 +277,7 @@ describe("the hub's own path", () => {
     expect(screen.getByText("zwx\ny.ts")).toBeTruthy();
     expect(screen.queryByText(/[\u200b\u200f\r]/)).toBeNull();
     await tap(shown);
-    expect(requests(rig, "diff").at(-1)?.path).toBe(raw);
+    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(raw);
     await answerDiff(rig, DIFF);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
     expect(screen.queryByText(/[\u200b\u200f\r]/)).toBeNull();
@@ -293,11 +292,11 @@ describe("the hub's own path", () => {
     expect(rows()).toHaveLength(2);
     await fireEvent.press(rows()[0]!);
     await flush();
-    expect(requests(rig, "diff").at(-1)?.path).toBe(first);
+    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(first);
     await answerDiff(rig, "@@ -0,0 +1 @@\n+first\n");
     await fireEvent.press(rows()[1]!);
     await flush();
-    expect(requests(rig, "diff").at(-1)?.path).toBe(second);
+    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(second);
     await answerDiff(rig, "@@ -0,0 +1 @@\n+second\n");
     expect(screen.getByText("first")).toBeTruthy();
     expect(screen.getByText("second")).toBeTruthy();
@@ -313,7 +312,7 @@ describe("the hub's own path", () => {
     const rig = await open({ file: "/Users/me/Projects/octet/a.ts" });
     await answer(rig, [file("a\u200b.ts"), file("a\u200f.ts")]);
     expect(screen.getAllByRole("button", { name: /^a\.ts, / }).map((r) => r.props.accessibilityState.expanded)).toEqual([false, false]);
-    expect(requests(rig, "diff")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
   });
 });
 
@@ -335,7 +334,7 @@ describe("late answers", () => {
     const rig = await open();
     await answer(rig);
     await tap("src/app.ts");
-    const before = requests(rig, "diff").at(-1);
+    const before = requests(rig.sockets.last, "diff").at(-1);
     await pull();
     await act(async () => {
       rig.sockets.last.receive({ type: "diff", req: Number(before?.req), path: "src/app.ts", text: "@@ -1 +1 @@\n+stale\n", clipped: false, binary: false });
@@ -343,7 +342,7 @@ describe("late answers", () => {
     await flush();
     expect(screen.queryByText("stale")).toBeNull();
     await answer(rig);
-    expect(requests(rig, "diff")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
     await answerDiff(rig, "@@ -1 +1 @@\n+fresh\n");
     expect(screen.getByText("fresh")).toBeTruthy();
     expect(screen.queryByText("stale")).toBeNull();
@@ -383,7 +382,7 @@ describe("a reload that is not a pull", () => {
     await reconnect(rig);
     await answer(rig);
     // The same counts can hide a new edit: the open file's diff is asked for again.
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
     expect(screen.queryByText(LOADING_DIFF)).toBeNull();
     await answerDiff(rig, DIFF.replace("const b = 3;", "const b = 4;"));
@@ -399,9 +398,9 @@ describe("a reload that is not a pull", () => {
     await tap("src/app.ts");
     await reconnect(rig);
     await answer(rig);
-    expect(requests(rig, "diff")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
     expect(screen.getByText(LOADING_DIFF)).toBeTruthy();
   });
 
@@ -416,7 +415,7 @@ describe("a reload that is not a pull", () => {
     await answerDiff(rig, DIFF);
     await reconnect(rig);
     await answer(rig, [file("src/app.ts", 3, 1, change), FILES[1]!]);
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
     expect(screen.getByText(LOADING_DIFF)).toBeTruthy();
   });
 });
@@ -429,15 +428,15 @@ describe("pull to refresh", () => {
     await answerDiff(rig, DIFF);
     expect(list().props.refreshControl.props.refreshing).toBe(false);
     await pull();
-    expect(requests(rig, "changes")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(2);
     expect(list().props.refreshControl.props.refreshing).toBe(true);
-    expect(requests(rig, "diff")).toHaveLength(1); // not before the new listing
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(1); // not before the new listing
     await answer(rig, [file("src/app.ts", 4, 1), file("new.ts", 1, 0, { status: "?" })]);
     expect(list().props.refreshControl.props.refreshing).toBe(false);
     expect(screen.getByText("octet · 2 files · +5 −1")).toBeTruthy();
     expect(within(row("new.ts")).getByText("?")).toBeTruthy();
-    expect(requests(rig, "diff")).toHaveLength(2);
-    expect(requests(rig, "diff").at(-1)).toMatchObject({ path: "src/app.ts" });
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "diff").at(-1)).toMatchObject({ path: "src/app.ts" });
   });
 
   it("closes a file the new listing no longer has", async () => {
@@ -447,15 +446,15 @@ describe("pull to refresh", () => {
     await answerDiff(rig, DIFF);
     await pull();
     await answer(rig, [file("README.md")]);
-    expect(requests(rig, "diff")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(1);
     expect(screen.queryAllByTestId("diff-line")).toHaveLength(0);
   });
 
   it("ignores a superseded refusal while a newer request is out", async () => {
     const rig = await open();
-    const first = lastReq(rig, "changes");
+    const first = lastReq(rig.sockets.last, "changes");
     await pull();
-    expect(requests(rig, "changes")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(2);
     await refuse(rig, "changes", "Superseded; ask again", "busy", first);
     expect(screen.queryByText("Superseded; ask again")).toBeNull();
     await answer(rig);
@@ -469,7 +468,7 @@ describe("pull to refresh", () => {
 describe("two diffs at a time", () => {
   const FIVE = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"].map((p) => file(p));
   /** The diffs sent and not yet answered. */
-  const out = (rig: Rig, answered: Set<number>) => requests(rig, "diff").filter((d) => !answered.has(Number(d.req)));
+  const out = (rig: Rig, answered: Set<number>) => requests(rig.sockets.last, "diff").filter((d) => !answered.has(Number(d.req)));
   /** The Mac answers the diff request `sent`. */
   async function answerOne(rig: Rig, sent: Record<string, unknown>, answered: Set<number>) {
     answered.add(Number(sent.req));
@@ -496,10 +495,10 @@ describe("two diffs at a time", () => {
     const rig = await open();
     await answer(rig, FIVE);
     for (const f of FIVE) await tap(f.path);
-    expect(requests(rig, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
+    expect(requests(rig.sockets.last, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
     const answered = new Set<number>();
     await answerAll(rig, answered);
-    expect(requests(rig, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+    expect(requests(rig.sockets.last, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
   });
 
   it("a pull with five files open keeps at most two diffs in flight", async () => {
@@ -510,7 +509,7 @@ describe("two diffs at a time", () => {
     await answer(rig, FIVE);
     expect(out(rig, answered).map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
     await answerAll(rig, answered);
-    expect(requests(rig, "diff").slice(5).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+    expect(requests(rig.sockets.last, "diff").slice(5).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
     expect(screen.queryByText(LOADING_DIFF)).toBeNull();
     expect(screen.queryByText("Git is busy; try again")).toBeNull();
   });
@@ -530,7 +529,7 @@ describe("two diffs at a time", () => {
     for (const sent of before) await answerOne(rig, sent, answered);
     expect(out(rig, answered).map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
     await answerAll(rig, answered);
-    expect(requests(rig, "diff").slice(7).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+    expect(requests(rig.sockets.last, "diff").slice(7).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
   });
 
   it("asks again for a diff the Mac was too busy for, at most three times, then shows its words", async () => {
@@ -542,11 +541,11 @@ describe("two diffs at a time", () => {
       expect(screen.queryByText("Git is busy; try again")).toBeNull();
       expect(screen.getByText(LOADING_DIFF)).toBeTruthy();
       await act(async () => void jest.advanceTimersByTime(1_000));
-      expect(requests(rig, "diff")).toHaveLength(tries + 1);
+      expect(requests(rig.sockets.last, "diff")).toHaveLength(tries + 1);
     }
     await refuse(rig, "diff", "Git is busy; try again", "busy");
     await act(async () => void jest.advanceTimersByTime(5_000));
-    expect(requests(rig, "diff")).toHaveLength(4);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(4);
     expect(screen.getByText("Git is busy; try again")).toBeTruthy();
   });
 
@@ -573,9 +572,9 @@ describe("two diffs at a time", () => {
     await flush();
     await act(async () => void jest.advanceTimersByTime(5_000));
     expect(sent()).toHaveLength(1);
-    expect(requests(rig, "changes")).toHaveLength(1);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(1);
     await answer(rig);
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
     await answerDiff(rig, DIFF);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
   });
@@ -586,7 +585,7 @@ describe("two diffs at a time", () => {
     await tap("src/app.ts");
     await refuse(rig, "diff", "Git is busy; try again", "busy");
     await act(async () => void jest.advanceTimersByTime(1_000));
-    expect(requests(rig, "diff")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
     await answerDiff(rig, DIFF);
     expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
   });
@@ -610,14 +609,14 @@ describe("refusals", () => {
     await pull();
     await refuse(rig, "changes", "Git is busy; try again", "busy");
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
     expect(screen.getByText(ASK_AGAIN)).toBeTruthy();
     expect(screen.queryByText(LOADING_DIFF)).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     await flush();
     expect(screen.queryByText(ASK_AGAIN)).toBeNull();
     await answer(rig);
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
   });
 
   it("the not-a-repository words under another code are an ordinary refusal", async () => {
@@ -634,7 +633,7 @@ describe("refusals", () => {
     expect(tones("fg")).toContain(look(words).color);
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     await flush();
-    expect(requests(rig, "changes")).toHaveLength(2);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(2);
     expect(screen.queryByText("Git is busy; try again")).toBeNull();
     await answer(rig);
     expect(row("src/app.ts")).toBeTruthy();
@@ -669,12 +668,12 @@ describe("offline", () => {
     });
     await flush();
     expect(look(screen.getByTestId("changes-body")).opacity).toBeUndefined();
-    expect(requests(rig, "changes")).toHaveLength(1); // the new socket's own
-    expect(requests(rig, "diff")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "changes")).toHaveLength(1); // the new socket's own
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
     await tap("src/app.ts");
-    expect(requests(rig, "diff")).toHaveLength(0); // the listing is not in yet
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0); // the listing is not in yet
     await answer(rig);
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
   });
 });
 
@@ -732,18 +731,17 @@ describe("the ways there", () => {
     const rig = await open({ file: "/Users/me/Projects/octet/src/app.ts" });
     await answer(rig);
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ expanded: true });
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
   });
 
   it("opens with nothing expanded when the file is not listed", async () => {
     const rig = await open({ file: "/Users/me/Projects/octet/gone.ts" });
     await answer(rig);
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ expanded: false });
-    expect(requests(rig, "diff")).toHaveLength(0);
+    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
   });
 
   it("a file-edit tool entry ends in view ›, which opens Changes with that file expanded", async () => {
-    seq = 0;
     const rig = await launch(`/session/${encodeURIComponent(k(SESSION))}`, { "session/[id]": Session, changes: Changes, usage: Usage }, [A()]);
     await flush();
     await feed(tool("e1", "Read", "/Users/me/Projects/octet/README.md", "done"), tool("e2", "Edit", "/Users/me/Projects/octet/src/app.ts", "done"));
@@ -760,7 +758,7 @@ describe("the ways there", () => {
     expect(rig.view.getPathname()).toBe("/changes");
     await answer(rig);
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ expanded: true });
-    expect(requests(rig, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts", session: SESSION })]);
+    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts", session: SESSION })]);
   });
 
   it("Usage has a Changes › row", async () => {
@@ -771,7 +769,7 @@ describe("the ways there", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Changes" }));
     await flush();
     expect(rig.view.getPathname()).toBe("/changes");
-    expect(requests(rig, "changes").at(-1)).toMatchObject({ session: SESSION });
+    expect(requests(rig.sockets.last, "changes").at(-1)).toMatchObject({ session: SESSION });
   });
 
   it("Session info has a Changes › row", async () => {
@@ -784,6 +782,6 @@ describe("the ways there", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Changes" }));
     await flush();
     expect(rig.view.getPathname()).toBe("/changes");
-    expect(requests(rig, "changes").at(-1)).toMatchObject({ session: SESSION });
+    expect(requests(rig.sockets.last, "changes").at(-1)).toMatchObject({ session: SESSION });
   });
 });

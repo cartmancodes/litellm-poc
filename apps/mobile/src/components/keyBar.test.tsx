@@ -9,7 +9,8 @@ import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig, settle } from "../testing/controlsRig";
+import { approval, controls, input, key, rig } from "../testing/controlsRig";
+import { disabled, flush } from "../testing/ui";
 import { nextMode } from "./PromptLine";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
@@ -67,12 +68,12 @@ describe("the key bar", () => {
         await fireEvent.press(key(name));
       }
       await view.rerender(controls(r.send, { phase: "running", offline: true, approvals: [approval(1)] }));
-      await settle(1_000);
+      await flush(1_000);
       for (const name of [ALLOW, DENY, ESC_DENY]) {
         expect(disabled(key(name))).toBe(true);
         await fireEvent.press(key(name));
       }
-      await flush();
+      await flush(0);
       expect(r.send).not.toHaveBeenCalled();
       expect(input().props.value).toBe("words");
     });
@@ -92,7 +93,7 @@ describe("the key bar", () => {
       await fireEvent(input(), "submitEditing");
       expect(r.send).toHaveBeenCalledTimes(1);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(disabled(key(ESC))).toBe(false);
       await fireEvent.press(key("Queue (⏎)"));
       expect(r.sent[1]).toEqual({ type: "prompt", session: "s", text: "queued words" });
@@ -114,16 +115,16 @@ describe("the key bar", () => {
       expect(disabled(key(ESC_DENY))).toBe(true);
       await fireEvent.press(key(ESC_DENY));
       expect(r.send).not.toHaveBeenCalled();
-      await settle(400);
+      await flush(400);
       expect(disabled(key(ESC_DENY))).toBe(false);
       await fireEvent.press(key(ESC_DENY));
       await fireEvent.press(key(ESC_DENY));
       await fireEvent.press(key(DENY));
       await fireEvent.press(key(ALLOW));
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 3, allow: false }]);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       // The next one is at the front, and arms again before a key answers it.
       expect(screen.getByText("Run command 4")).toBeTruthy();
       expect(disabled(key(ESC_DENY))).toBe(true);
@@ -134,14 +135,14 @@ describe("the key bar", () => {
     it("n denies and y allows the front approval, like the card's buttons", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3), approval(4)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.press(key(DENY));
-      await flush();
+      await flush(0);
       r.waiting[0]?.resolve();
-      await flush();
-      await settle(400);
+      await flush(0);
+      await flush(400);
       await fireEvent.press(key(ALLOW));
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([
         { type: "answer", session: "s", approval: 3, allow: false },
         { type: "answer", session: "s", approval: 4, allow: true },
@@ -152,9 +153,9 @@ describe("the key bar", () => {
       await saveSettings({ faceId: true });
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.press(key(ALLOW));
-      await flush();
+      await flush(0);
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 3, allow: true }]);
     });
@@ -165,12 +166,12 @@ describe("the key bar", () => {
       auth.authenticateAsync.mockImplementationOnce(() => new Promise((resolve) => void (pass = () => resolve({ success: true }))));
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.press(key(ALLOW));
       await fireEvent.press(screen.getByRole("button", { name: "Allow" }));
-      await flush();
+      await flush(0);
       await act(async () => pass());
-      await flush();
+      await flush(0);
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
       expect(r.send).toHaveBeenCalledTimes(1);
     });
@@ -178,14 +179,14 @@ describe("the key bar", () => {
     it("covered by the menu or the drawer, y n esc send nothing, and arm 400 ms after", async () => {
       const r = rig();
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)], covered: true }));
-      await settle(1_000);
+      await flush(1_000);
       for (const name of [ALLOW, DENY, ESC_DENY]) {
         expect(disabled(key(name))).toBe(true);
         await fireEvent.press(key(name));
       }
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)] }));
       expect(disabled(key(ESC_DENY))).toBe(true);
-      await settle(400);
+      await flush(400);
       expect(disabled(key(ESC_DENY))).toBe(false);
       expect(r.send).not.toHaveBeenCalled();
     });
@@ -205,29 +206,29 @@ describe("the key bar", () => {
       expect(busy(MODE)).toBe(false);
       expect(busy("Queue (⏎)")).toBe(false);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(busy(ESC)).toBe(false);
       await fireEvent.press(key(MODE));
       expect(busy(MODE)).toBe(true);
       expect(busy(ESC)).toBe(false);
       r.waiting[1]?.resolve();
-      await flush();
+      await flush(0);
       expect(busy(MODE)).toBe(false);
       await fireEvent.changeText(input(), "more");
       await fireEvent.press(key("Queue (⏎)"));
       expect(busy("Queue (⏎)")).toBe(true);
       r.waiting[2]?.resolve();
-      await flush();
+      await flush(0);
       expect(busy("Queue (⏎)")).toBe(false);
     });
 
     it("y n esc while the answer is out", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       for (const name of [ALLOW, DENY, ESC_DENY]) expect(busy(name)).toBe(false);
       await fireEvent.press(key(DENY));
-      await flush();
+      await flush(0);
       for (const name of [ALLOW, DENY, ESC_DENY]) expect(busy(name)).toBe(true);
     });
   });
@@ -294,11 +295,11 @@ describe("the key bar", () => {
       await fireEvent.press(key(ESC));
       expect(r.send).toHaveBeenCalledTimes(1);
       r.waiting[0]?.reject(new Refusal("not_allowed", "Cancel is not allowed from a phone"));
-      await flush();
+      await flush(0);
       expect(screen.getByText("Cancel is not allowed from a phone")).toBeTruthy();
       await fireEvent.press(key(ESC));
       r.waiting[1]?.resolve();
-      await flush();
+      await flush(0);
       expect(screen.queryByText("Cancel is not allowed from a phone")).toBeNull();
     });
 
@@ -307,7 +308,7 @@ describe("the key bar", () => {
       await render(controls(r.send, { phase: "running" }));
       await fireEvent.press(key(ESC));
       r.waiting[0]?.reject(new Refusal("busy", "The Mac is busy"));
-      await flush();
+      await flush(0);
       const colour = (StyleSheet.flatten(screen.getByText("The Mac is busy").props.style) as { color?: string }).color;
       expect([dark.fg, light.fg]).toContain(colour);
     });
@@ -334,12 +335,12 @@ describe("the key bar", () => {
       await fireEvent.press(key(MODE));
       expect(r.sent).toEqual([{ type: "set_mode", session: "s", mode: "accept-edits" }]);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       // Acked; the catalog frame has not come yet.
       await fireEvent.press(key(MODE));
       expect(r.sent[1]).toEqual({ type: "set_mode", session: "s", mode: "auto" });
       r.waiting[1]?.resolve();
-      await flush();
+      await flush(0);
       await view.rerender(controls(r.send, { mode: "auto", modes: ["ask", "accept-edits", "auto", "full-access"] }));
       await fireEvent.press(key(MODE));
       expect(r.sent[2]).toEqual({ type: "set_mode", session: "s", mode: "ask" });
@@ -366,7 +367,7 @@ describe("the key bar", () => {
       await render(controls(r.send));
       await fireEvent.press(key(MODE));
       r.waiting[0]?.reject(new Refusal("not_allowed", "Modes are the desk's"));
-      await flush();
+      await flush(0);
       expect(screen.getByText("Modes are the desk's")).toBeTruthy();
     });
   });
@@ -376,7 +377,7 @@ describe("the key bar", () => {
       await fireEvent.changeText(input(), text);
       await fireEvent.press(key(SEND));
       r.waiting.at(-1)?.resolve();
-      await flush();
+      await flush(0);
     }
 
     it("is off before anything was sent from this phone", async () => {
@@ -415,7 +416,7 @@ describe("the key bar", () => {
       await fireEvent.changeText(input(), "refused");
       await fireEvent.press(key(SEND));
       r.waiting[0]?.reject(new Refusal("busy", "busy"));
-      await flush();
+      await flush(0);
       await fireEvent.changeText(input(), "");
       expect(disabled(key(UP))).toBe(true);
       await sendText(r, "for s");

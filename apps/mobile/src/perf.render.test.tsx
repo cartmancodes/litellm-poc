@@ -16,7 +16,7 @@ import { TranscriptRow } from "./components/TranscriptRow";
 import * as cardWords from "./inbox";
 import { bindHooks, createOctetStore } from "./store";
 import { applyM, k } from "./testing/keys";
-import type { SessionInfo } from "./protocol";
+import { info } from "./testing/builders";
 import * as rowWords from "./session";
 
 const BATCHES = 10;
@@ -55,16 +55,6 @@ const { useEntries, useSessions, useApprovals, useCatalog, useSessionState } = b
 let seq = 0;
 const event = (session: string, data: string): BatchItem =>
   ({ v: 1, type: "event", session, journal: "j1", seq: ++seq, event: { type: "text", data } }) as BatchItem;
-
-const info = (id: string): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/work/${id}`,
-  mode: "ask",
-  phase: "running",
-  approvals: 0,
-  from_phone: false,
-});
 
 function Transcript({ session }: { session: string }) {
   const entries = useEntries(k(session));
@@ -159,7 +149,7 @@ describe("one long reply", () => {
 describe("render budgets", () => {
   it("streams 100 text events into session A: its transcript draws once per batch, B's not at all", async () => {
     applyM(store, [
-      { v: 1, type: "sessions", sessions: [info("a"), info("b")] },
+      { v: 1, type: "sessions", sessions: [info("a", { phase: "running" }), info("b", { phase: "running" })] },
       { v: 1, type: "subscribed", session: "a", from: "start", journals: ["j1"] },
       event("a", "start"),
       event("b", "quiet"),
@@ -205,7 +195,7 @@ describe("render budgets", () => {
     await act(async () => {
       applyM(store, [
         event("b", " more"),
-        { v: 1, type: "sessions", sessions: [info("a"), { ...info("b"), phase: "idle" }] },
+        { v: 1, type: "sessions", sessions: [info("a", { phase: "running" }), info("b", { phase: "idle" })] },
       ] as BatchItem[]);
     });
     expect(commits.b).toBeGreaterThan(0);
@@ -215,7 +205,7 @@ describe("render budgets", () => {
 
   it("streams 100 entries into a conversation: its prompt line and key bar draw 0 times", async () => {
     applyM(store, [
-      { v: 1, type: "sessions", sessions: [info("c")] },
+      { v: 1, type: "sessions", sessions: [info("c", { phase: "running" })] },
       { v: 1, type: "subscribed", session: "c", from: "start", journals: ["j1"] },
       event("c", "start"),
     ] as BatchItem[]);

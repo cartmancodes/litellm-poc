@@ -12,6 +12,8 @@ import type { Pairing } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
 import { M, newM } from "./testing/keys";
+import { TOKEN } from "./testing/builders";
+import { settle } from "./testing/async";
 
 let mockProject: string | undefined = "11111111-2222-3333-4444-555555555555";
 jest.mock("expo-constants", () => ({
@@ -30,7 +32,6 @@ const LINK = pairLinkTo("mac", SECRET, { relay: RELAY });
 /** Where its phone sockets go. */
 const URL_ = phoneUrlOf("mac", RELAY);
 /** The private key, as hex, of the key pair the phone makes when it pairs. */
-const TOKEN = "cd".repeat(32);
 /** The one pairing's keychain entry; `TOKEN_KEY` is where a version from before keys kept its token. */
 const KEY = tokenKeyOf(M);
 const UNPAIRED_NOTICE = unpairedNotice("mac");
@@ -554,7 +555,7 @@ describe("unpair", () => {
     // The connection stays open just long enough for the Mac to hear "notifications off".
     expect(socket.commandsOf("register_push")).toEqual([expect.objectContaining({ token: null })]);
     socket.receive({ type: "ack", req: socket.commandsOf("register_push")[0]?.req, message: "Notifications off" });
-    await settle();
+    await settle(30);
     expect(client?.state).toBe("offline");
     expect(socket.closed).toBe(true);
   });
@@ -650,10 +651,6 @@ describe("unpair", () => {
 const n = Notifications as jest.Mocked<typeof Notifications>;
 const PUSH = "ExponentPushToken[abc-123_XYZ]";
 
-/** Lets the promise chains of storage reads and permission checks run. */
-const settle = async () => {
-  for (let i = 0; i < 30; i++) await Promise.resolve();
-};
 const registrations = (r: Rig) => r.sockets.all.flatMap((s) => s.commandsOf("register_push"));
 const answer = (r: Rig, message = "Notifications on") => {
   const last = r.sockets.last.commandsOf("register_push").at(-1);
@@ -668,7 +665,7 @@ async function readyWithPush(on = true): Promise<Rig> {
   await r.hub.init();
   r.sockets.last.open();
   r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-  await settle();
+  await settle(30);
   return r;
 }
 
@@ -678,7 +675,7 @@ describe("registering for push", () => {
     expect(registrations(r)).toEqual([expect.objectContaining({ type: "register_push", v: 1, token: PUSH })]);
     expect(n.requestPermissionsAsync).not.toHaveBeenCalled(); // registering never prompts
     answer(r);
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(1);
     expect(r.hub.snapshot().notices).toEqual([]);
   });
@@ -696,7 +693,7 @@ describe("registering for push", () => {
     r.clock.advance(500);
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(2);
     expect(r.sockets.all).toHaveLength(2);
   });
@@ -708,11 +705,11 @@ describe("registering for push", () => {
     expect(rotated).toBeDefined();
     n.getExpoPushTokenAsync.mockResolvedValueOnce({ type: "expo", data: "ExponentPushToken[rotated-1]" } as never);
     rotated?.({} as never);
-    await settle();
+    await settle(30);
     expect(registrations(r).map((c) => c.token)).toEqual([PUSH, "ExponentPushToken[rotated-1]"]);
     r.sockets.last.drop();
     rotated?.({} as never);
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(2); // the next ready sends it
   });
 
@@ -730,7 +727,7 @@ describe("registering for push", () => {
     expect(registrations(r)).toEqual([expect.objectContaining({ type: "register_push", token: null })]);
     expect(n.getExpoPushTokenAsync).not.toHaveBeenCalled();
     answer(r, "Notifications off");
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual(["Notifications are off for Octet in the phone's settings."]);
     // The setting stays on, so that a permission given back registers again on the next ready.
     expect((await loadSettings()).notifications).toBe(true);
@@ -738,10 +735,10 @@ describe("registering for push", () => {
     r.clock.advance(500);
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     expect(registrations(r).map((c) => c.token)).toEqual([null, PUSH]);
     answer(r);
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual([]);
   });
 
@@ -749,7 +746,7 @@ describe("registering for push", () => {
     n.getPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: false, status: "denied" } as never);
     const r = await readyWithPush();
     r.sockets.last.receive({ type: "refused", req: registrations(r)[0]?.req, code: "invalid", reason: "No" });
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual(["Notifications are off for Octet in the phone's settings."]);
   });
 
@@ -758,7 +755,7 @@ describe("registering for push", () => {
     const r = await readyWithPush();
     const last = registrations(r).at(-1);
     r.sockets.last.receive({ type: "refused", req: last?.req, code: "invalid", reason: "That is not a push token" });
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual(["That is not a push token"]);
     expect(alert).not.toHaveBeenCalled();
     expect(r.hub.snapshot().status).toBe("paired");
@@ -768,15 +765,15 @@ describe("registering for push", () => {
   it("clears an old notice when a later registration works", async () => {
     const r = await readyWithPush();
     r.sockets.last.receive({ type: "refused", req: registrations(r)[0]?.req, code: "invalid", reason: "No" });
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual(["No"]);
     r.sockets.last.drop();
     r.clock.advance(500);
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     answer(r);
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().notices).toEqual([]);
   });
 });
@@ -790,7 +787,7 @@ describe("turning notifications on and off", () => {
   it("on: asks permission, sends the token, and saves it on after the ack", async () => {
     const r = await ready();
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     expect(n.requestPermissionsAsync).toHaveBeenCalledTimes(1);
     expect(registrations(r)).toEqual([expect.objectContaining({ token: PUSH })]);
     expect((await loadSettings()).notifications).toBe(false); // not before the Mac says so
@@ -824,7 +821,7 @@ describe("turning notifications on and off", () => {
   it("on, refused by the Mac: shows its words and stays off", async () => {
     const r = await ready();
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     r.sockets.last.receive({ type: "refused", req: registrations(r)[0]?.req, code: "invalid", reason: "Bad token" });
     await expect(done).resolves.toEqual({ ok: false, message: "Bad token" });
     expect((await loadSettings()).notifications).toBe(false);
@@ -834,7 +831,7 @@ describe("turning notifications on and off", () => {
     const r = await ready();
     r.sockets.last.drop();
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     r.clock.advance(8_000);
     await expect(done).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
     expect((await loadSettings()).notifications).toBe(false);
@@ -844,11 +841,11 @@ describe("turning notifications on and off", () => {
     const r = await ready();
     r.sockets.last.drop();
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     r.clock.advance(500);
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     answer(r);
     await expect(done).resolves.toEqual({ ok: true });
   });
@@ -857,7 +854,7 @@ describe("turning notifications on and off", () => {
     const r = await readyWithPush();
     answer(r);
     const done = r.hub.turnOffNotifications();
-    await settle();
+    await settle(30);
     const off = registrations(r).at(-1);
     expect(off).toMatchObject({ type: "register_push", token: null });
     expect(JSON.parse(r.sockets.last.sent.at(-1) ?? "")).toHaveProperty("token", null);
@@ -873,7 +870,7 @@ describe("turning notifications on and off", () => {
     const r = await readyWithPush();
     answer(r);
     const done = r.hub.turnOffNotifications();
-    await settle();
+    await settle(30);
     answer(r, "Notifications off");
     await done;
     expect(LocalAuthentication.authenticateAsync).not.toHaveBeenCalled();
@@ -884,7 +881,7 @@ describe("turning notifications on and off", () => {
     answer(r);
     r.sockets.last.drop();
     const done = r.hub.turnOffNotifications();
-    await settle();
+    await settle(30);
     r.clock.advance(8_000);
     await expect(done).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
     expect((await loadSettings()).notifications).toBe(true);
@@ -905,7 +902,7 @@ describe("per-kind notifications", () => {
     await saveSettings({ pushKinds: kinds });
     const r = await readyWithPush(true);
     answer(r);
-    await settle();
+    await settle(30);
     return r;
   };
   const last = (r: Rig) => registrations(r).at(-1);
@@ -913,7 +910,7 @@ describe("per-kind notifications", () => {
   it("turning a kind on sends the token with all three kinds, and saves them after the ack", async () => {
     const r = await on();
     const done = r.hub.setPushKind("turns", true);
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ type: "register_push", token: PUSH, kinds: { approvals: true, errors: true, turns: true } });
     expect((await loadSettings()).pushKinds).toEqual(KINDS); // not before the Mac says so
     answer(r);
@@ -925,7 +922,7 @@ describe("per-kind notifications", () => {
   it("turning a kind off sends the rest as they are and keeps notifications on", async () => {
     const r = await on();
     const done = r.hub.setPushKind("errors", false);
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ token: PUSH, kinds: { approvals: true, errors: false, turns: false } });
     answer(r);
     await expect(done).resolves.toEqual({ ok: true });
@@ -936,7 +933,7 @@ describe("per-kind notifications", () => {
   it("turning the last kind off sends a null token: notifications are off", async () => {
     const r = await on({ approvals: false, errors: true, turns: false });
     const done = r.hub.setPushKind("errors", false);
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ type: "register_push", token: null });
     answer(r, "Notifications off");
     await expect(done).resolves.toEqual({ ok: true });
@@ -948,7 +945,7 @@ describe("per-kind notifications", () => {
   it("turning a kind on while notifications are off asks permission, turns them on, and sends the defaults plus that kind", async () => {
     const r = await readyWithPush(false);
     const done = r.hub.setPushKind("turns", true);
-    await settle();
+    await settle(30);
     expect(n.requestPermissionsAsync).toHaveBeenCalledTimes(1);
     expect(registrations(r)).toEqual([expect.objectContaining({ token: PUSH, kinds: { approvals: true, errors: true, turns: true } })]);
     expect((await loadSettings()).notifications).toBe(false);
@@ -963,7 +960,7 @@ describe("per-kind notifications", () => {
     await saveSettings({ pushKinds: { approvals: false, errors: false, turns: false } });
     const r = await readyWithPush(false);
     const done = r.hub.setPushKind("approvals", true);
-    await settle();
+    await settle(30);
     expect(registrations(r)).toEqual([expect.objectContaining({ kinds: { approvals: true, errors: true, turns: false } })]);
     answer(r);
     await done;
@@ -993,7 +990,7 @@ describe("per-kind notifications", () => {
   it("the Mac refusing it leaves the kinds as they were and says the Mac's words", async () => {
     const r = await on();
     const done = r.hub.setPushKind("turns", true);
-    await settle();
+    await settle(30);
     r.sockets.last.receive({ type: "refused", req: last(r)?.req, code: "invalid", reason: "Bad kinds" });
     await expect(done).resolves.toEqual({ ok: false, message: "Bad kinds" });
     expect((await loadSettings()).pushKinds).toEqual(KINDS);
@@ -1003,7 +1000,7 @@ describe("per-kind notifications", () => {
     const r = await on();
     r.sockets.last.drop();
     const done = r.hub.setPushKind("turns", true);
-    await settle();
+    await settle(30);
     r.clock.advance(8_000);
     await expect(done).resolves.toEqual({ ok: false, message: "Can't reach your Mac" });
     expect((await loadSettings()).pushKinds).toEqual(KINDS);
@@ -1020,11 +1017,11 @@ describe("per-kind notifications", () => {
     const r = await on();
     const a = r.hub.setPushKind("turns", true);
     const b = r.hub.setPushKind("errors", false);
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(2); // the one at ready, and the first
     answer(r);
     await expect(a).resolves.toEqual({ ok: true });
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ kinds: { approvals: true, errors: false, turns: true } });
     answer(r);
     await expect(b).resolves.toEqual({ ok: true });
@@ -1040,13 +1037,13 @@ describe("per-kind notifications", () => {
   it("turning notifications on (the step after pairing) sends the saved kinds, or the defaults when none is on", async () => {
     const r = await readyWithPush(false);
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ token: PUSH, kinds: KINDS });
     answer(r);
     await done;
     await saveSettings({ notifications: false, pushKinds: { approvals: false, errors: false, turns: false } });
     const again = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     expect(last(r)).toMatchObject({ token: PUSH, kinds: KINDS });
     answer(r);
     await again;
@@ -1091,7 +1088,7 @@ describe("the notifications step after pairing", () => {
     await pending;
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     answer(r);
     await expect(done).resolves.toEqual({ ok: true });
     expect((await loadSettings()).notifications).toBe(true);
@@ -1109,7 +1106,7 @@ describe("unpair and push", () => {
     expect(socket.commandsOf("register_push").at(-1)).toMatchObject({ token: null });
     expect(socket.closed).toBe(false); // the goodbye is still on its way
     answer(r, "Notifications off");
-    await settle();
+    await settle(30);
     expect(socket.closed).toBe(true);
     expect((await loadSettings()).notifications).toBe(false);
     // The Mac heard it, so the phone keeps its registration with the push service.
@@ -1129,7 +1126,7 @@ describe("unpair and push", () => {
     const sent = socket.commandsOf("clear_activity")[0];
     socket.receive({ type: "refused", req: sent?.req, code: "invalid", reason: "no" });
     answer(r, "Notifications off");
-    await settle();
+    await settle(30);
     expect(socket.closed).toBe(true);
     expect(n.unregisterForNotificationsAsync).not.toHaveBeenCalled();
   });
@@ -1143,7 +1140,7 @@ describe("unpair and push", () => {
     expect(socket.closed).toBe(false);
     expect(n.unregisterForNotificationsAsync).not.toHaveBeenCalled();
     r.clock.advance(1);
-    await settle();
+    await settle(30);
     expect(socket.closed).toBe(true);
     expect(r.clock.pending).toBe(0);
     // Expo then reports the token as gone, and the hub drops it.
@@ -1156,7 +1153,7 @@ describe("unpair and push", () => {
     await r.hub.unpair();
     const last = registrations(r).at(-1);
     r.sockets.last.receive({ type: "refused", req: last?.req, code: "invalid", reason: "no" });
-    await settle();
+    await settle(30);
     expect(r.sockets.last.closed).toBe(true);
     expect(r.hub.snapshot()).toMatchObject({ status: "unpaired", notice: null });
     expect(await SecureStore.getItemAsync(KEY)).toBeNull();
@@ -1169,7 +1166,7 @@ describe("unpair and push", () => {
     r.sockets.last.drop();
     const socket = r.sockets.last;
     await r.hub.unpair();
-    await settle();
+    await settle(30);
     expect(socket.commandsOf("register_push").filter((c) => c.token === null)).toHaveLength(0);
     expect(socket.commandsOf("clear_activity")).toHaveLength(0);
     expect(r.hub.snapshot().status).toBe("unpaired");
@@ -1182,7 +1179,7 @@ describe("unpair and push", () => {
     answer(r);
     r.sockets.last.drop();
     await r.hub.unpair();
-    await settle();
+    await settle(30);
     expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(r.hub.snapshot()).toMatchObject({ status: "unpaired", notice: null });
   });
@@ -1213,14 +1210,14 @@ describe("push operations run one at a time", () => {
     await r.hub.init();
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle(); // the registration waits for its token
+    await settle(30); // the registration waits for its token
     const off = r.hub.turnOffNotifications();
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(0); // nothing went out of turn
     giveToken({ type: "expo", data: PUSH });
-    await settle();
+    await settle(30);
     answer(r);
-    await settle();
+    await settle(30);
     answer(r, "Notifications off");
     await expect(off).resolves.toEqual({ ok: true });
     expect(registrations(r).map((c) => c.token)).toEqual([PUSH, null]);
@@ -1236,10 +1233,10 @@ describe("push operations run one at a time", () => {
     await r.hub.init();
     r.sockets.last.open();
     r.sockets.last.receive({ type: "welcome", device: "iPhone" });
-    await settle();
+    await settle(30);
     await saveSettings({ notifications: false });
     giveToken({ type: "expo", data: PUSH });
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(0);
   });
 });
@@ -1267,7 +1264,7 @@ describe("a push token that never comes", () => {
     const r = await readyWithPush();
     let result: unknown;
     void r.hub.turnOffNotifications().then((value) => (result = value));
-    await settle();
+    await settle(30);
     expect(registrations(r)).toHaveLength(0); // waiting its turn behind the hung fetch
     await jest.advanceTimersByTimeAsync(15_000);
     expect(registrations(r).map((c) => c.token)).toEqual([null]);
@@ -1283,12 +1280,12 @@ describe("a stale answer", () => {
     const r = await readyWithPush(false);
     const socket = r.sockets.last;
     const done = r.hub.turnOnNotifications();
-    await settle();
+    await settle(30);
     const turnOn = registrations(r)[0];
     await r.hub.unpair();
     socket.receive({ type: "ack", req: turnOn?.req, message: "Notifications on" });
     await expect(done).resolves.toMatchObject({ ok: false });
-    await settle();
+    await settle(30);
     expect((await loadSettings()).notifications).toBe(false);
   });
 });
@@ -1299,7 +1296,7 @@ describe("a revoke", () => {
     answer(r);
     expect((await loadSettings()).notifications).toBe(true);
     r.sockets.last.receive({ type: "refused", req: 0, reason: "This device was revoked", code: "revoked" });
-    await settle();
+    await settle(30);
     expect(r.hub.snapshot().status).toBe("unpaired");
     expect((await loadSettings()).notifications).toBe(false);
   });

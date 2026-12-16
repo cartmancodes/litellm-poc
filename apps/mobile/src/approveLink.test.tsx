@@ -1,51 +1,35 @@
 // The Island's Allow: `octet://approve/<channel id>/<raw session>/<approval>` opens that approval in its
 // session, where Allow still asks for Face ID and waits out the arm. A forged, stale or unknown
 // link opens the Inbox and sends nothing.
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { renderRouter, screen } from "expo-router/testing-library";
-import * as SecureStore from "expo-secure-store";
-import { AppState } from "react-native";
+import { screen } from "expo-router/testing-library";
 
-import RootLayout from "../app/_layout";
 import { redirectSystemPath } from "../app/+native-intent";
-import Pair from "../app/pair";
-import Sessions from "../app/index";
 import Session from "../app/session/[id]";
-import { FakeClock, Sockets, channelOf, pairingOf } from "./testing/fakes";
-import { APPROVE_WAIT_MS, HubContext, Fleet, tokenKeyOf } from "./hub";
+import { channelOf } from "./testing/fakes";
+import { k } from "./testing/keys";
+import { info, journal, waiting } from "./testing/builders";
+import { launch as launchApp, pairedStorage } from "./testing/screenRig";
+import { APPROVE_WAIT_MS } from "./hub";
 import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "./navigation";
-import { saveSettings } from "./persist";
 import type { SessionInfo } from "./protocol";
 import { octetStore } from "./store";
-import { M, k, newM } from "./testing/keys";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [{ granted: false, canAskAgain: false, status: "denied" }, jest.fn()],
 }));
 
-const TOKEN = "cd".repeat(32);
-/** The relay the one Mac is reached through, and that Mac's channel id there. */
-const RELAY = "relay.example.test";
+/** The one Mac's channel id on the relay. */
 const CHANNEL = channelOf("mac");
 const S = "4821-1790000000";
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
 const summary = { action: "Run tests", command: "make test", files: [], cwd: "/w", scope: "once" };
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/Users/me/Projects/${id}`,
-  mode: "ask",
-  phase: "running",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
-const waiting = (id = S, approval = 3) => info(id, { approvals: 1, approval: { id: approval, summary } });
+/** Session `id` running, with approval `approval` waiting on its row. */
+const waitingOn = (id = S, approval = 3) => waiting(id, { id: approval, summary });
 const link = (channel: string, raw: string, approval: string | number) => `octet://approve/${channel}/${raw}/${approval}`;
 
 describe("parseApproveLink", () => {
@@ -104,57 +88,19 @@ describe("the system path of an approve link", () => {
 });
 
 beforeEach(async () => {
-  await AsyncStorage.clear();
-  await SecureStore.setItemAsync(tokenKeyOf(M), TOKEN);
-  await saveSettings({ pairings: [pairingOf(M, "mac", RELAY)] });
-  octetStore.getState().reset();
+  await pairedStorage();
   auth.authenticateAsync.mockResolvedValue({ success: true });
   auth.authenticateAsync.mockClear();
-  jest.spyOn(AppState, "addEventListener").mockImplementation(() => ({ remove: jest.fn() }));
 });
 afterEach(() => jest.restoreAllMocks());
 
-let seq = 0;
 // renderRouter runs on fake timers.
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
 
+const ROUTES = { "session/[id]": Session };
+
 /** The app, paired to one Mac; it connects, and lists `list` unless that is null. */
-async function launch(list: SessionInfo[] | null) {
-  seq = 0;
-  const sockets = new Sockets();
-  const clock = new FakeClock();
-  const hub = new Fleet({
-    factory: () => sockets.factory,
-    store: octetStore,
-    platform: "ios",
-    clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
-    newId: newM,
-  });
-  const Layout = () => (
-    <HubContext.Provider value={hub}>
-      <RootLayout />
-    </HubContext.Provider>
-  );
-  const view = renderRouter({
-    _layout: Layout,
-    index: Sessions,
-    pair: Pair,
-    "session/[id]": Session,
-    recent: () => null,
-    new: () => null,
-    settings: () => null,
-    usage: () => null,
-    changes: () => null,
-  });
-  await view;
-  await act(async () => {
-    sockets.last.open();
-    sockets.last.receive({ type: "welcome", device: "iPhone" });
-    if (list) sockets.last.receive({ type: "sessions", sessions: list });
-    clock.advance(50);
-  });
-  return { hub, sockets, clock, view };
-}
+const launch = (list: SessionInfo[] | null) => launchApp("/", ROUTES, list);
 type Rig = Awaited<ReturnType<typeof launch>>;
 
 async function feed({ sockets, clock }: Rig, ...frames: object[]) {
@@ -166,12 +112,11 @@ async function feed({ sockets, clock }: Rig, ...frames: object[]) {
 
 const open = async (url: string) => act(async () => handOverApproveLink(url));
 const answers = (rig: Rig) => rig.sockets.last.commandsOf("answer");
-const ev = (event: object, session = S) => ({ type: "event", session, journal: "j1", seq: ++seq, event });
-const subscribed = (session = S) => ({ type: "subscribed", session, from: "start", journals: ["j1"] });
+const { ev, subscribed } = journal(S);
 
 describe("approve_link_never_allows_alone", () => {
   it("opens the approval in its session; nothing is sent until the arm and Face ID", async () => {
-    const rig = await launch([waiting()]);
+    const rig = await launch([waitingOn()]);
     await open(link(CHANNEL, S, 3));
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
     await wait(2_000);
@@ -202,7 +147,7 @@ describe("approve_link_never_allows_alone", () => {
   });
 
   it("opens the approval's session from any screen, as a tap does", async () => {
-    const rig = await launch([waiting()]);
+    const rig = await launch([waitingOn()]);
     await act(async () => router.push("/settings"));
     await open(link(CHANNEL, S, 3));
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
@@ -213,7 +158,7 @@ describe("approve_link_never_allows_alone", () => {
     const rig = await launch(null);
     await open(link(CHANNEL, S, 3));
     await open("octet://approve/garbage");
-    await feed(rig, { type: "sessions", sessions: [waiting()] });
+    await feed(rig, { type: "sessions", sessions: [waitingOn()] });
     expect(rig.view.getPathname()).toBe("/");
   });
 
@@ -221,14 +166,14 @@ describe("approve_link_never_allows_alone", () => {
     const rig = await launch(null);
     await open(link(CHANNEL, S, 3));
     expect(rig.view.getPathname()).toBe("/");
-    await feed(rig, { type: "sessions", sessions: [waiting()] });
+    await feed(rig, { type: "sessions", sessions: [waitingOn()] });
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
     expect(answers(rig)).toEqual([]);
   });
 
   it("a cold start from the link opens it once the app knows it is paired", async () => {
     handOverApproveLink(link(CHANNEL, S, 3)); // before the shell listens
-    const rig = await launch([waiting()]);
+    const rig = await launch([waitingOn()]);
     await wait(100);
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
     expect(answers(rig)).toEqual([]);
@@ -237,7 +182,7 @@ describe("approve_link_never_allows_alone", () => {
   it("an_allow_link_naming_a_hostname_only_opens_the_app", async () => {
     // A link from an activity left from before the relay, naming the Mac by its host: not even the
     // only Mac paired, whose session does wait on that approval, takes it.
-    const rig = await launch([waiting()]);
+    const rig = await launch([waitingOn()]);
     await act(async () => router.push("/settings"));
     await open(`octet://approve/mac.tail1234.ts.net/${S}/3`);
     await wait(10_000);
@@ -254,7 +199,7 @@ describe("approve_link_never_allows_alone", () => {
     ["for a session its Mac doesn't list", link(CHANNEL, "4822-1790000000", 3)],
     ["for an approval that waits behind the front one", link(CHANNEL, "4824-1790000000", 4)],
   ])("a link %s opens the Inbox and sends nothing", async (_what, url) => {
-    const rig = await launch([waiting(), info("4823-1790000000"), info("4824-1790000000", { approvals: 2, approval: { id: 3, summary } })]);
+    const rig = await launch([waitingOn(), info("4823-1790000000", { phase: "running" }), info("4824-1790000000", { phase: "running", approvals: 2, approval: { id: 3, summary } })]);
     await act(async () => router.push("/settings"));
     expect(rig.view.getPathname()).toBe("/settings");
     await open(url);
@@ -265,7 +210,7 @@ describe("approve_link_never_allows_alone", () => {
   });
 
   it("a link for an approval behind the front one opens the Inbox, even with the stream holding it", async () => {
-    const rig = await launch([info(S, { approvals: 2, approval: { id: 3, summary } })]);
+    const rig = await launch([info(S, { phase: "running", approvals: 2, approval: { id: 3, summary } })]);
     await open(link(CHANNEL, S, 3));
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
     await feed(rig, subscribed(), ev({ type: "approval", data: { id: 3, detail: "", summary } }), ev({ type: "approval", data: { id: 4, detail: "", summary } }));
@@ -278,7 +223,7 @@ describe("approve_link_never_allows_alone", () => {
   });
 
   it("a link for a session that ended (its view kept, marked ended) opens the Inbox", async () => {
-    const rig = await launch([waiting()]);
+    const rig = await launch([waitingOn()]);
     await open(link(CHANNEL, S, 3));
     expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
     await feed(rig, subscribed());
@@ -294,7 +239,7 @@ describe("approve_link_never_allows_alone", () => {
   });
 
   it("a session with nothing waiting opens the Inbox", async () => {
-    const rig = await launch([info(S)]);
+    const rig = await launch([info(S, { phase: "running" })]);
     await open(link(CHANNEL, S, 3));
     await wait(10_000);
     expect(rig.view.getPathname()).toBe("/");
@@ -315,44 +260,44 @@ describe("approve_link_never_allows_alone", () => {
     };
 
     it("a link opened at once, for an approval answered while away, opens the Inbox once the fresh list comes", async () => {
-      const rig = await launch([waiting(S, 7)]);
+      const rig = await launch([waitingOn(S, 7)]);
       await away(rig);
       await open(link(CHANNEL, S, 7));
       expect(rig.view.getPathname()).toBe("/");
       // The fresh list: 7 was answered at the desk, and 8 waits now.
-      await relist(rig, [waiting(S, 8)]);
+      await relist(rig, [waitingOn(S, 8)]);
       await wait(10_000);
       expect(rig.view.getPathname()).toBe("/");
       expect(answers(rig)).toEqual([]);
     });
 
     it("a link opened once the link is ready again, before its list, waits for that list", async () => {
-      const rig = await launch([waiting(S, 7)]);
+      const rig = await launch([waitingOn(S, 7)]);
       await away(rig);
       await feed(rig, { type: "welcome", device: "iPhone" });
       await open(link(CHANNEL, S, 7));
       expect(rig.view.getPathname()).toBe("/");
-      await feed(rig, { type: "sessions", sessions: [waiting(S, 8)] });
+      await feed(rig, { type: "sessions", sessions: [waitingOn(S, 8)] });
       await wait(10_000);
       expect(rig.view.getPathname()).toBe("/");
     });
 
     it("a link for the approval still waiting opens it once the fresh list comes", async () => {
-      const rig = await launch([waiting(S, 7)]);
+      const rig = await launch([waitingOn(S, 7)]);
       await away(rig);
       await open(link(CHANNEL, S, 7));
       expect(rig.view.getPathname()).toBe("/");
-      await relist(rig, [waiting(S, 7)]);
+      await relist(rig, [waitingOn(S, 7)]);
       expect(rig.view.getPathname()).toBe(`/session/${k(S)}`);
       expect(answers(rig)).toEqual([]);
     });
 
     it("with no fresh list within the wait, the Inbox, and nothing opens later", async () => {
-      const rig = await launch([waiting(S, 7)]);
+      const rig = await launch([waitingOn(S, 7)]);
       await away(rig);
       await open(link(CHANNEL, S, 7));
       await act(async () => rig.clock.advance(APPROVE_WAIT_MS + 1_000));
-      await relist(rig, [waiting(S, 7)]);
+      await relist(rig, [waitingOn(S, 7)]);
       expect(rig.view.getPathname()).toBe("/");
     });
   });
@@ -362,7 +307,7 @@ describe("approve_link_never_allows_alone", () => {
     await open(link(CHANNEL, S, 3));
     // The Fleet's clock: past the wait for the list, short of the link's keepalive.
     await act(async () => rig.clock.advance(APPROVE_WAIT_MS + 1_000));
-    await feed(rig, { type: "sessions", sessions: [waiting()] });
+    await feed(rig, { type: "sessions", sessions: [waitingOn()] });
     expect(rig.view.getPathname()).toBe("/");
   });
 });

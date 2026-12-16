@@ -11,7 +11,8 @@ import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { applyM, k } from "../testing/keys";
 import { toastStore, hideToast } from "../toast";
-import { approval, controls, disabled, flush, input, rig, settle } from "../testing/controlsRig";
+import { approval, controls, input, rig } from "../testing/controlsRig";
+import { disabled, flush } from "../testing/ui";
 import { FRESH_QUESTION } from "./CommandSheet";
 import { FRESH_NOTE } from "./deskCommand";
 
@@ -69,7 +70,7 @@ describe("/new", () => {
     // The words clear when the Mac took it.
     expect(input().props.value).toBe("/new");
     r.waiting[0]?.resolve({ message: "Starting a fresh conversation" });
-    await flush();
+    await flush(0);
     expect(input().props.value).toBe("");
     expect(screen.queryByText(FRESH_QUESTION)).toBeNull();
   });
@@ -90,7 +91,7 @@ describe("/new", () => {
     await fireEvent.press(row("/new"));
     await fireEvent.press(button("Start fresh") as never);
     r.waiting[0]?.reject(new Refusal("turn_open", "A turn is running; wait or cancel it first"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("A turn is running; wait or cancel it first")).toBeTruthy();
     expect(input().props.value).toBe("/new");
     expect(button("Try again")).toBeNull();
@@ -116,7 +117,7 @@ describe("/new marks the fresh start", () => {
     await fireEvent.press(button("Start fresh") as never);
     expect(notes()).toHaveLength(0); // nothing until the Mac took it
     r.waiting[0]?.resolve({ message: "Starting a fresh conversation" });
-    await flush();
+    await flush(0);
     // The old journal's last words are still to come: they go above it.
     applyM(octetStore, [{ v: 1, type: "event", session: "s", journal: "j1", seq: 2, event: { type: "error", data: "last words" } }]);
     expect(notes()).toHaveLength(0);
@@ -140,7 +141,7 @@ describe("/new marks the fresh start", () => {
     await fireEvent.press(button("Start fresh") as never);
     expect(asking()).toBe(true); // nothing until the Mac took it
     r.waiting[0]?.resolve({ message: "Starting a fresh conversation" });
-    await flush();
+    await flush(0);
     expect(asking()).toBeUndefined();
   });
 
@@ -152,11 +153,11 @@ describe("/new marks the fresh start", () => {
     await fireEvent.press(row("/new"));
     await fireEvent.press(button("Start fresh") as never);
     r.waiting[0]?.reject(new Refusal("turn_open", "A turn is running"));
-    await flush();
+    await flush(0);
     await type("/export");
     await submit();
     r.waiting[1]?.resolve({ message: "Exported" });
-    await flush();
+    await flush(0);
     // The next journal's first record finds no fresh start to mark.
     applyM(octetStore, [{ v: 1, type: "event", session: "s", journal: "j2", seq: 1, event: { type: "user", data: "new question" } }]);
     expect(notes()).toHaveLength(0);
@@ -182,7 +183,7 @@ describe("/session and /help", () => {
     expect(r.sent).toEqual([{ type: "command", session: "s", name: "session" }]);
     expect(screen.queryByTestId("command-sheet")).toBeNull();
     r.waiting[0]?.resolve({ message: "Session s1\nclaude / Sonnet\n3 turns" });
-    await flush();
+    await flush(0);
     const sheet = within(screen.getByTestId("command-sheet"));
     const text = sheet.getByText("Session s1\nclaude / Sonnet\n3 turns");
     expect(text.props.selectable).toBe(true);
@@ -200,7 +201,7 @@ describe("/session and /help", () => {
     await submit();
     expect(r.sent).toEqual([{ type: "command", session: "s", name: "help" }]);
     r.waiting[0]?.resolve({ message: "Commands from the phone: /model · /mode · /new · /session · /export · /help." });
-    await flush();
+    await flush(0);
     expect(within(screen.getByTestId("command-sheet")).getByText(/^Commands from the phone: /)).toBeTruthy();
   });
 
@@ -210,7 +211,7 @@ describe("/session and /help", () => {
     await type("/session");
     await submit();
     r.waiting[0]?.resolve({ message: "\u001b[31mred\u001b[0m <b>bold</b> [x](http://evil.example) \u0007end" });
-    await flush();
+    await flush(0);
     const sheet = within(screen.getByTestId("command-sheet"));
     expect(sheet.getByText("red <b>bold</b> [x](http://evil.example) end")).toBeTruthy();
     expect(sheet.queryByRole("link")).toBeNull();
@@ -222,7 +223,7 @@ describe("/session and /help", () => {
     await type("/session");
     await submit();
     r.waiting[0]?.reject(new Refusal("not_connected", "The desk is not connected"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("The desk is not connected")).toBeTruthy();
     expect(screen.queryByTestId("command-sheet")).toBeNull();
     expect(input().props.value).toBe("/session");
@@ -234,7 +235,7 @@ describe("/session and /help", () => {
     await type("/help");
     await submit();
     r.waiting[0]?.resolve({});
-    await flush();
+    await flush(0);
     expect(within(screen.getByTestId("command-sheet")).getByText("The desk sent no details")).toBeTruthy();
   });
 });
@@ -248,7 +249,7 @@ describe("/export", () => {
     expect(r.sent).toEqual([{ type: "command", session: "s", name: "export" }]);
     expect(toastText()).toBeNull();
     r.waiting[0]?.resolve({ message: "Exported the journal to /Users/me/w/j1.jsonl" });
-    await flush();
+    await flush(0);
     expect(toastText()).toBe("Exported the journal to /Users/me/w/j1.jsonl");
     expect(screen.queryByTestId("command-sheet")).toBeNull();
     expect(input().props.value).toBe("");
@@ -260,7 +261,7 @@ describe("/export", () => {
     await type("/export");
     await submit();
     r.waiting[0]?.reject(new Refusal("busy", "Wait for: a shell command"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("Wait for: a shell command")).toBeTruthy();
     expect(toastText()).toBeNull();
     expect(input().props.value).toBe("/export");
@@ -275,7 +276,7 @@ describe("the words", () => {
     await submit();
     await type("and then fix the hub");
     r.waiting[0]?.resolve({ message: "done" });
-    await flush();
+    await flush(0);
     expect(input().props.value).toBe("and then fix the hub");
   });
 });
@@ -330,7 +331,7 @@ describe("the rows are off", () => {
     expect(r.sent.map((b) => (b as { name?: string }).name)).toEqual(["export"]);
     expect(input().props.value).toBe("/session");
     r.waiting[0]?.resolve({ message: "done" });
-    await flush();
+    await flush(0);
     await type("/");
     expect(disabled(row("/help"))).toBe(false);
   });
@@ -364,12 +365,12 @@ describe("a sheet over an approval", () => {
       await type("/session");
       await submit();
       r.waiting[0]?.resolve({ message: "Session s" });
-      await flush();
+      await flush(0);
       await view.rerender(controls(r.send, { approvals: [approval(1)] }));
-      await settle(1_000);
+      await flush(1_000);
       expect(disabled(screen.getByRole("button", { name: "Allow" }))).toBe(true);
       await fireEvent.press(within(screen.getByTestId("command-sheet")).getByRole("button", { name: "Close" }));
-      await settle(450);
+      await flush(450);
       expect(disabled(screen.getByRole("button", { name: "Allow" }))).toBe(false);
     } finally {
       jest.useRealTimers();

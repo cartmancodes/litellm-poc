@@ -11,7 +11,7 @@ import { AppState, Text } from "react-native";
 
 import RootLayout from "../app/_layout";
 import Pair from "../app/pair";
-import { FakeClock, Sockets, channelOf, pairLinkTo, pairingOf } from "./testing/fakes";
+import { Sockets, channelOf, pairLinkTo, pairingOf } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "./hub";
@@ -19,7 +19,9 @@ import { drawerScreen } from "./drawer";
 import { saveSettings } from "./persist";
 import { createOctetStore, octetStore } from "./store";
 import { dark, light } from "./theme";
-import { M, k, newM, sessionPath } from "./testing/keys";
+import { M, k, sessionPath } from "./testing/keys";
+import { TOKEN } from "./testing/builders";
+import { mount } from "./testing/screenRig";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,
@@ -43,8 +45,6 @@ jest.mock("expo-constants", () => ({
   },
 }));
 
-/** The private key, as hex, of the saved pairing and of the key pair a pairing makes. */
-const TOKEN = "cd".repeat(32);
 const n = Notifications as jest.Mocked<typeof Notifications>;
 const LINK = pairLinkTo("mac", "ab".repeat(32), { relay: "relay.example.test" });
 
@@ -63,41 +63,20 @@ beforeEach(async () => {
 
 afterEach(() => jest.restoreAllMocks());
 
+const ROUTES = {
+  index: () => <Text>Sessions list</Text>,
+  "session/[id]": () => null,
+  usage: () => <Text>Usage x</Text>,
+};
+
 async function launch(opts: { paired?: boolean } = {}) {
   if (opts.paired) {
     await SecureStore.setItemAsync(tokenKeyOf(M), TOKEN);
     await saveSettings({ pairings: [pairingOf(M, "mac", "relay.example.test")] });
   }
-  const sockets = new Sockets();
-  const clock = new FakeClock();
   // The app's store: the screens read each Mac's link from it.
   octetStore.getState().reset();
-  const hub = new Fleet({
-    factory: () => sockets.factory,
-    newKey: () => newKeyPair(() => fromHex(TOKEN) ?? new Uint8Array(32)),
-    store: octetStore,
-    platform: "ios",
-    clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
-    newId: newM,
-  });
-  const Layout = () => (
-    <HubContext.Provider value={hub}>
-      <RootLayout />
-    </HubContext.Provider>
-  );
-  const view = renderRouter({
-    _layout: Layout,
-    index: () => <Text>Sessions list</Text>,
-    pair: Pair,
-    "session/[id]": () => null,
-    recent: () => null,
-    new: () => null,
-    settings: () => null,
-    usage: () => <Text>Usage x</Text>,
-    changes: () => null,
-  });
-  await view;
-  return { hub, sockets, clock, view };
+  return mount("/", ROUTES, { newKey: () => newKeyPair(() => fromHex(TOKEN) ?? new Uint8Array(32)) });
 }
 
 /** Walks the connection to ready: hello, welcome. */

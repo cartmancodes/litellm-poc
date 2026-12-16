@@ -9,8 +9,9 @@ import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
 import { isSessionPath, openSession } from "./navigation";
-import { info, launch, pairedStorage } from "./testing/screenRig";
+import { launch, pairedStorage } from "./testing/screenRig";
 import { M } from "./testing/keys";
+import { info } from "./testing/builders";
 
 const KEY = `${M}/123-456`;
 

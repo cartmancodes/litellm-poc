@@ -1,16 +1,6 @@
-import type { SessionInfo } from "./protocol";
 import { clipLabel, folderName, poseOf, sessionName, sessionPose } from "./sessions";
+import { info } from "./testing/builders";
 
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/work/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
 
 describe("folderName", () => {
   it.each([

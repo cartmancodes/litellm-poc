@@ -13,10 +13,12 @@ import Pair from "../../app/pair";
 import Sessions from "../../app/index";
 import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
 import { LiveApiContext, type LiveApi } from "../activity";
+import type { KeyPair } from "../client/noise";
 import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf } from "../hub";
 import { saveSettings } from "../persist";
 import type { SessionInfo } from "../protocol";
 import { octetStore } from "../store";
+import { TOKEN } from "./builders";
 import { M, newM } from "./keys";
 
 jest.mock("expo-camera", () => ({
@@ -24,41 +26,36 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: false, canAskAgain: false, status: "denied" }, jest.fn()],
 }));
 
-/** The private key, as hex, each saved pairing's keychain entry holds. */
-export const TOKEN = "cd".repeat(32);
 /** The relay host the one Mac is reached through. */
 export const RELAY = "relay.example.test";
 
-export const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/Users/me/Projects/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
-
 /** Call in `beforeEach`: the one Mac paired (its key in its keychain entry, its pairing in
- * settings), an empty store. */
-export async function pairedStorage(): Promise<void> {
+ * settings), an empty store. `faceId` is saved as the setting when a test sets it; otherwise the
+ * setting keeps its default. */
+export async function pairedStorage({ faceId }: { faceId?: boolean } = {}): Promise<void> {
   await AsyncStorage.clear();
   await SecureStore.setItemAsync(tokenKeyOf(M), TOKEN);
-  await saveSettings({ pairings: [pairingOf(M, "mac", RELAY, { deviceName: "Shubh's iPhone" })], deviceName: "Shubh's iPhone" });
+  await saveSettings({
+    pairings: [pairingOf(M, "mac", RELAY, { deviceName: "Shubh's iPhone" })],
+    deviceName: "Shubh's iPhone",
+    ...(faceId === undefined ? {} : { faceId }),
+  });
   octetStore.getState().reset();
   jest.spyOn(AppState, "addEventListener").mockImplementation(() => ({ remove: jest.fn() }));
 }
 
 /** What a rig may change: `live`, the Live Activity's native module (none, as in jest, unless a
- * test gives a fake). */
+ * test gives a fake); `newKey`, the key pair a pairing makes (to know its private key); `hear`,
+ * whether `launch` has the Mac welcome the phone and list the sessions (default true). */
 export interface RigOptions {
   live?: LiveApi;
+  newKey?: () => KeyPair;
+  hear?: boolean;
 }
 
 /** Opens the app at `url` with `routes` beside the shell, Sessions and Pair. Nothing is waited for:
  * a phone that is not paired never opens a socket. */
-export async function mount(url: string, routes: Record<string, ComponentType>, { live }: RigOptions = {}) {
+export async function mount(url: string, routes: Record<string, ComponentType>, { live, newKey }: RigOptions = {}) {
   const sockets = new Sockets();
   const clock = new FakeClock();
   const hub = new Fleet({
@@ -67,6 +64,7 @@ export async function mount(url: string, routes: Record<string, ComponentType>, 
     platform: "ios",
     clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
     newId: newM,
+    ...(newKey ? { newKey } : {}),
   });
   const Layout = () =>
     live ? (
@@ -102,25 +100,26 @@ export async function mount(url: string, routes: Record<string, ComponentType>, 
 }
 
 /** Opens the app at `url` with `routes` beside the shell, Sessions and Pair. The Mac welcomes the
- * phone and lists `list`. */
-export async function launch(url: string, routes: Record<string, ComponentType>, list: SessionInfo[] = [], options: RigOptions = {}) {
+ * phone and lists `list` (`null`: it welcomes the phone but has listed nothing yet), unless
+ * `options.hear` is false. */
+export async function launch(url: string, routes: Record<string, ComponentType>, list: SessionInfo[] | null = [], options: RigOptions = {}) {
   const rig = await mount(url, routes, options);
   const { sockets } = rig;
   await waitFor(() => expect(sockets.all.length).toBeGreaterThan(0));
-  await hear(rig, list);
+  if (options.hear !== false) await hear(rig, list);
   return rig;
 }
 
 export type Rig = Awaited<ReturnType<typeof launch>>;
 
-/** The Mac welcomes the phone (once) and lists `list`. */
-export async function hear({ sockets, clock }: Rig, list: SessionInfo[]) {
+/** The Mac welcomes the phone (once) and lists `list` (`null` lists nothing yet). */
+export async function hear({ sockets, clock }: Rig, list: SessionInfo[] | null) {
   await act(async () => {
     if (sockets.last.sent.length === 0) {
       sockets.last.open();
       sockets.last.receive({ type: "welcome", device: "iPhone" });
     }
-    sockets.last.receive({ type: "sessions", sessions: list });
+    if (list) sockets.last.receive({ type: "sessions", sessions: list });
     clock.advance(50);
   });
 }

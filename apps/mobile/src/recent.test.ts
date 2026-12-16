@@ -1,5 +1,6 @@
-import type { CatalogInfo, RecentInfo, SessionInfo } from "./protocol";
+import type { CatalogInfo, RecentInfo } from "./protocol";
 import { modelsFor, recentItems, startedAgo, tmuxOfAck, workspaceChoices } from "./recent";
+import { info } from "./testing/builders";
 
 const NOW = 1_800_000_000_000; // ms
 
@@ -25,31 +26,22 @@ describe("startedAgo", () => {
   });
 });
 
-const info = (id: string, workspace: string): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-});
 const recent = (workspace: string): RecentInfo => ({ engine: "claude", workspace, session: "s", title: "t", started: 1 });
 
 describe("workspaceChoices", () => {
   it("is the live sessions' and the recent items' workspaces, deduped and sorted by folder name", () => {
     const got = workspaceChoices(
-      [info("a", "/Users/me/zeta"), info("b", "/Users/me/alpha")],
+      [info("a", { workspace: "/Users/me/zeta" }), info("b", { workspace: "/Users/me/alpha" })],
       [recent("/Users/me/alpha"), recent("/work/Beta"), recent("/Users/me/zeta")],
     );
     expect(got).toEqual(["/Users/me/alpha", "/work/Beta", "/Users/me/zeta"]);
   });
   it("is empty when nothing is known, and drops blank paths", () => {
     expect(workspaceChoices([], [])).toEqual([]);
-    expect(workspaceChoices([info("a", "")], [recent("")])).toEqual([]);
+    expect(workspaceChoices([info("a", { workspace: "" })], [recent("")])).toEqual([]);
   });
   it("keeps two folders of the same name apart, in path order", () => {
-    expect(workspaceChoices([info("a", "/b/app"), info("b", "/a/app")], [])).toEqual(["/a/app", "/b/app"]);
+    expect(workspaceChoices([info("a", { workspace: "/b/app" }), info("b", { workspace: "/a/app" })], [])).toEqual(["/a/app", "/b/app"]);
   });
 });
 

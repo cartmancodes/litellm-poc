@@ -6,11 +6,14 @@ import { StyleSheet } from "react-native";
 
 import Usage from "../app/usage";
 import { FRESH_QUESTION } from "./components/CommandSheet";
-import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
+import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import type { BatchItem } from "./client/HubClient";
-import type { JournalEvent, SessionInfo } from "./protocol";
+import type { JournalEvent, RefusalCode, SessionInfo } from "./protocol";
 import { octetStore } from "./store";
 import { applyM, k } from "./testing/keys";
+import { info } from "./testing/builders";
+import { ack as replyAck, refuse as replyRefusal, requests } from "./testing/replies";
+import { flush } from "./testing/ui";
 import { hideToast, toastStore } from "./toast";
 
 const SESSION = "a1b2c3d4";
@@ -24,9 +27,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const flush = () => act(async () => void jest.advanceTimersByTime(60));
 let seq = 0;
-const ev = (event: JournalEvent, session = SESSION, journal = "a-2.jsonl") => ({ type: "event", session, journal, seq: ++seq, event });
+const evIn = (event: JournalEvent, session = SESSION, journal = "a-2.jsonl") => ({ type: "event", session, journal, seq: ++seq, event });
 /** Frames for the session, as the hub would deliver them (the conversation behind this screen is
  * not streaming, so they go straight to the store). */
 async function feed(_rig: Rig, ...frames: object[]) {
@@ -39,7 +41,7 @@ async function socketFeed({ sockets, clock }: Rig, ...frames: object[]) {
     clock.advance(50);
   });
 }
-const subscribed = (journals: string[] = ["a-1.jsonl", "a-2.jsonl"], session = SESSION) => ({ type: "subscribed", session, from: "start", journals });
+const subscribedTo = (journals: string[] = ["a-1.jsonl", "a-2.jsonl"], session = SESSION) => ({ type: "subscribed", session, from: "start", journals });
 
 const A = (extra: Partial<SessionInfo> = {}) => info("a1b2c3d4", { workspace: "/Users/me/Projects/octet", last_activity: 1_000, ...extra });
 
@@ -56,18 +58,12 @@ const press = async (name: string | RegExp) => {
   await fireEvent.press(screen.getByRole("button", { name }));
   await flush();
 };
-const requests = (rig: Rig, type: string) => rig.sockets.last.commandsOf(type);
-const lastReq = (rig: Rig, type: string) => Number(requests(rig, type).at(-1)?.req);
 async function ack(rig: Rig, message: string) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "ack", req: lastReq(rig, "command"), message });
-  });
+  await act(async () => replyAck(rig.sockets.last, "command", message));
   await flush();
 }
-async function refuse(rig: Rig, reason: string, code = "turn_open") {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "refused", req: lastReq(rig, "command"), reason, code });
-  });
+async function refuse(rig: Rig, reason: string, code: RefusalCode = "turn_open") {
+  await act(async () => replyRefusal(rig.sockets.last, "command", reason, code));
   await flush();
 }
 /** The words a node draws, nested text included. */
@@ -98,11 +94,11 @@ describe("This session", () => {
     const rig = await open([A({ usage: "row usage" })]);
     await feed(
       rig,
-      subscribed(),
-      ev({ type: "usage", data: "5h 12% · week 3%" }),
-      ev({ type: "finished", data: "completed" }),
-      ev({ type: "finished", data: "completed" }),
-      ev({ type: "usage", data: "5h 20% · week 4%" }),
+      subscribedTo(),
+      evIn({ type: "usage", data: "5h 12% · week 3%" }),
+      evIn({ type: "finished", data: "completed" }),
+      evIn({ type: "finished", data: "completed" }),
+      evIn({ type: "usage", data: "5h 20% · week 4%" }),
     );
     expect(screen.getByText("This session")).toBeTruthy();
     for (const label of ["ENGINE", "USAGE", "TURNS", "JOURNAL"]) expect(screen.getByText(label)).toBeTruthy();
@@ -147,7 +143,7 @@ describe("This session", () => {
 
   it("draws hub text as plain text only", async () => {
     const rig = await open([A()]);
-    await feed(rig, subscribed(["<b>x</b>.jsonl"]), ev({ type: "usage", data: "\u001b[31m5h\u001b[0m <i>12%</i> [a](http://evil.example)\u0007" }, SESSION, "<b>x</b>.jsonl"));
+    await feed(rig, subscribedTo(["<b>x</b>.jsonl"]), evIn({ type: "usage", data: "\u001b[31m5h\u001b[0m <i>12%</i> [a](http://evil.example)\u0007" }, SESSION, "<b>x</b>.jsonl"));
     expect(within(screen.getByTestId("this-session")).getByText("5h <i>12%</i> [a](http://evil.example)")).toBeTruthy();
     expect(within(screen.getByTestId("today")).getByText("octet 5h <i>12%</i> [a](http://evil.example)")).toBeTruthy();
     expect(screen.getByText("<b>x</b>.jsonl")).toBeTruthy();
@@ -238,7 +234,7 @@ describe("live", () => {
 describe("Today", () => {
   it("uses the view's usage for this session, and lists it though its row reports none", async () => {
     const rig = await open([A({ usage: "old row usage", last_activity: 500 }), info("other", { workspace: "/w/other", usage: "5h 1%", last_activity: 100 })]);
-    await feed(rig, subscribed(), ev({ type: "usage", data: "fresh view usage" }));
+    await feed(rig, subscribedTo(), evIn({ type: "usage", data: "fresh view usage" }));
     const lines = within(screen.getByTestId("today")).getAllByTestId("today-line").map(textOf);
     expect(lines).toEqual(["octet fresh view usage", "other 5h 1%"]);
     await hear(rig, [A({ usage: null, last_activity: 500 }), info("other", { workspace: "/w/other", usage: "5h 1%", last_activity: 100 })]);
@@ -278,9 +274,9 @@ describe("Today", () => {
 describe("Export journal /export", () => {
   it("sends the export command and toasts the ack", async () => {
     const rig = await open();
-    expect(requests(rig, "command")).toEqual([]);
+    expect(requests(rig.sockets.last, "command")).toEqual([]);
     await press("Export journal /export");
-    expect(requests(rig, "command")).toEqual([expect.objectContaining({ session: SESSION, name: "export" })]);
+    expect(requests(rig.sockets.last, "command")).toEqual([expect.objectContaining({ session: SESSION, name: "export" })]);
     expect(toastStore.getState().toast).toBeNull();
     await ack(rig, "Exported the journal to /w/a-2.jsonl");
     expect(toastStore.getState().toast?.text).toBe("Exported the journal to /w/a-2.jsonl");
@@ -300,13 +296,13 @@ describe("Fresh context /new", () => {
     const rig = await open();
     await press("Fresh context /new");
     expect(screen.getByText(FRESH_QUESTION)).toBeTruthy();
-    expect(requests(rig, "command")).toEqual([]);
+    expect(requests(rig.sockets.last, "command")).toEqual([]);
     await press("Cancel");
     expect(screen.queryByText(FRESH_QUESTION)).toBeNull();
-    expect(requests(rig, "command")).toEqual([]);
+    expect(requests(rig.sockets.last, "command")).toEqual([]);
     await press("Fresh context /new");
     await press("Start fresh");
-    expect(requests(rig, "command")).toEqual([expect.objectContaining({ session: SESSION, name: "new" })]);
+    expect(requests(rig.sockets.last, "command")).toEqual([expect.objectContaining({ session: SESSION, name: "new" })]);
     expect(rig.view.getPathname()).toBe("/usage");
     await ack(rig, "Starting a fresh conversation");
     expect(rig.view.getPathname()).toBe("/");
@@ -343,7 +339,7 @@ describe("the buttons are off", () => {
     for (const name of ["Export journal /export", "Fresh context /new"]) {
       expect(screen.getByRole("button", { name }).props.accessibilityState?.disabled).toBe(true);
     }
-    expect(requests(rig, "command")).toEqual([]);
+    expect(requests(rig.sockets.last, "command")).toEqual([]);
   });
 
   it("when the session is no longer listed", async () => {

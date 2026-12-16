@@ -13,7 +13,8 @@ import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { applyM, k } from "../testing/keys";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig, settle } from "../testing/controlsRig";
+import { approval, controls, input, key, rig } from "../testing/controlsRig";
+import { disabled, flush } from "../testing/ui";
 import { JUST_APPEARED, PLACEHOLDER, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD, placeholderFor } from "./PromptLine";
 import { APPROVAL_DEMO, isSlash } from "./send";
 
@@ -65,21 +66,21 @@ describe("the prompt line", () => {
     await render(controls(r.send, { question: true, session: k("s") }));
     await fireEvent.changeText(input(), "yes");
     await fireEvent.press(sendKey());
-    await flush();
+    await flush(0);
     r.waiting[0]?.reject(new Refusal("invalid", "No"));
-    await flush();
+    await flush(0);
     expect(octetStore.getState().sessions[0]?.question).toBe(true);
     await fireEvent.press(sendKey());
-    await flush();
+    await flush(0);
     r.waiting[1]?.resolve();
-    await flush();
+    await flush(0);
     expect(octetStore.getState().sessions[0]?.question).toBeUndefined();
   });
 
   it("focuses the field when the Inbox's Reply asked for it, and the ask is spent once used", async () => {
     octetStore.getState().setReplyTo("s");
     const view = await render(controls(rig().send));
-    await flush();
+    await flush(0);
     // It was on as the field mounted (that is what focuses it), and is spent now.
     expect(input().props.autoFocus).toBe(true);
     expect(octetStore.getState().replyTo).toBeNull();
@@ -218,7 +219,7 @@ describe("the prompt line", () => {
     await submit();
     expect(r.send).toHaveBeenCalledTimes(1);
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(input().props.value).toBe("");
   });
 
@@ -236,14 +237,14 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "fix the hub");
     await fireEvent.press(sendKey());
     r.waiting[0]?.reject(new Refusal("unsent", "Can't reach your Mac"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("Can't reach your Mac")).toBeTruthy();
     expect(input().props.value).toBe("fix the hub");
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(r.sent).toHaveLength(2);
     expect(r.sent[1]).toEqual({ type: "prompt", session: "s", text: "fix the hub" });
     r.waiting[1]?.resolve();
-    await flush();
+    await flush(0);
     expect(input().props.value).toBe("");
     expect(screen.queryByText("Can't reach your Mac")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -255,7 +256,7 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "go left");
     await fireEvent.press(sendKey("Steer (⏎)"));
     r.waiting[0]?.reject(new Refusal("unsent", "Can't reach your Mac"));
-    await flush();
+    await flush(0);
     await view.rerender(controls(r.send, { phase: "idle", engine: "codex" }));
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(r.sent).toEqual([
@@ -270,7 +271,7 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "fix the hub");
     await fireEvent.press(sendKey("Queue (⏎)"));
     r.waiting[0]?.reject(new Refusal("lost", "The Mac did not answer in time"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("Not sure this reached the Mac. Check the session before sending again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(input().props.value).toBe("fix the hub");
@@ -282,7 +283,7 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "hi");
     await fireEvent.press(sendKey());
     r.waiting[0]?.reject(new Refusal("busy", "A turn is already open <b>here</b>"));
-    await flush();
+    await flush(0);
     expect(screen.getByText("A turn is already open <b>here</b>")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(input().props.value).toBe("hi");
@@ -308,7 +309,7 @@ describe("the prompt line", () => {
     await fireEvent.press(sendKey());
     await fireEvent.changeText(input(), "first, and more");
     r.waiting[0]?.resolve();
-    await flush();
+    await flush(0);
     expect(input().props.value).toBe("first, and more");
   });
 
@@ -318,7 +319,7 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "hi");
     await fireEvent.press(sendKey());
     r.waiting[0]?.reject(new Refusal("busy", "The Mac is busy"));
-    await flush();
+    await flush(0);
     const colour = (StyleSheet.flatten(screen.getByText("The Mac is busy").props.style) as { color?: string }).color;
     expect([dark.fg, light.fg]).toContain(colour);
   });
@@ -346,7 +347,7 @@ describe("the prompt line", () => {
     await fireEvent.changeText(input(), "hi");
     await fireEvent.press(sendKey());
     r.waiting[0]?.reject(new Refusal("unsent", "Can't reach your Mac"));
-    await flush();
+    await flush(0);
     await view.rerender(controls(r.send, { offline: true }));
     const retry = screen.getByRole("button", { name: "Try again" });
     expect(disabled(retry)).toBe(true);
@@ -373,7 +374,7 @@ describe("the prompt line", () => {
       expect(r.sent).toEqual([{ type: "steer", session: "s", text: "use the other crate" }]);
       expect(input().props.value).toBe("use the other crate");
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(input().props.value).toBe("");
     });
 
@@ -396,12 +397,12 @@ describe("the prompt line", () => {
       await fireEvent.changeText(input(), "go left");
       await fireEvent.press(sendKey("Steer (⏎)"));
       r.waiting[0]?.reject(new Refusal("unsent", "Can't reach your Mac"));
-      await flush();
+      await flush(0);
       expect(screen.getByText("Can't reach your Mac")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
       expect(r.sent[1]).toEqual({ type: "steer", session: "s", text: "go left" });
       r.waiting[1]?.reject(new Refusal("lost", "The Mac did not answer in time"));
-      await flush();
+      await flush(0);
       expect(screen.getByText("Not sure this reached the Mac. Check the session before sending again.")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       expect(input().props.value).toBe("go left");
@@ -446,36 +447,36 @@ describe("the prompt line", () => {
     it("sending denies the front approval, then sends the text as a prompt once the deny is acked", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "use the staging config instead");
       await submit();
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 3, allow: false }]);
       // A second return while the deny is out sends nothing more.
       await submit();
-      await flush();
+      await flush(0);
       expect(r.sent).toHaveLength(1);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([
         { type: "answer", session: "s", approval: 3, allow: false },
         { type: "prompt", session: "s", text: "use the staging config instead" },
       ]);
       expect(input().props.value).toBe("use the staging config instead"); // until the prompt's ack
       r.waiting[1]?.resolve();
-      await flush();
+      await flush(0);
       expect(input().props.value).toBe("");
     });
 
     it("sends no prompt when another approval is at the front once the deny is acked, and keeps the words", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3), approval(4)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "use the staging config instead");
       await submit();
-      await flush();
+      await flush(0);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 3, allow: false }]);
       expect(screen.getByText("Run command 4")).toBeTruthy();
       expect(input().props.value).toBe("use the staging config instead");
@@ -484,13 +485,13 @@ describe("the prompt line", () => {
     it("sends no prompt when a new approval came to the front while the deny was out", async () => {
       const r = rig();
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "do it by hand");
       await submit();
-      await flush();
+      await flush(0);
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3), approval(5)] }));
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(r.sent.map((b) => b.type)).toEqual(["answer"]);
       expect(input().props.value).toBe("do it by hand");
     });
@@ -498,23 +499,23 @@ describe("the prompt line", () => {
     it("Try again after a deny-then-prompt resends only the prompt, never a deny, and not while an approval is at the front", async () => {
       const r = rig();
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "do it by hand");
       await submit();
-      await flush();
+      await flush(0);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       await view.rerender(controls(r.send, { phase: "running", approvals: [] }));
       r.waiting[1]?.reject(new Refusal("unsent", "Can't reach your Mac"));
-      await flush();
+      await flush(0);
       expect(r.sent.map((b) => b.type)).toEqual(["answer", "prompt"]);
       // A new approval comes: Try again would send the words past it.
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(5)] }));
-      await settle(400);
+      await flush(400);
       const retry = screen.getByRole("button", { name: "Try again" });
       expect(disabled(retry)).toBe(true);
       await fireEvent.press(retry);
-      await flush();
+      await flush(0);
       expect(r.sent.map((b) => b.type)).toEqual(["answer", "prompt"]);
       expect(input().props.value).toBe("do it by hand");
       // It is answered elsewhere: Try again resends the prompt as it was.
@@ -530,24 +531,24 @@ describe("the prompt line", () => {
     it("sends a prompt, not a steer, even while a Codex turn runs", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", engine: "codex", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "stop, do it by hand");
       await submit();
-      await flush();
+      await flush(0);
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(r.sent.map((b) => b.type)).toEqual(["answer", "prompt"]);
     });
 
     it("a refused deny sends no prompt, keeps the words, and the card says why", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       r.waiting[0]?.reject(new Refusal("invalid", "That approval is already closed"));
-      await flush();
+      await flush(0);
       expect(r.sent).toHaveLength(1);
       expect(screen.getByText("That approval is already closed")).toBeTruthy();
       expect(input().props.value).toBe("do something else");
@@ -556,11 +557,11 @@ describe("the prompt line", () => {
     it("a text within 64 KiB whose frame would be too big denies nothing: it says so first", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       // 20,000 ESCs: 20 KB of text, but 120 KB once escaped in the frame the hub would refuse.
       await fireEvent.changeText(input(), "\u001b".repeat(20_000));
       await submit();
-      await flush();
+      await flush(0);
       expect(r.sent).toHaveLength(0); // no deny for a prompt that can't follow it
       expect(screen.getByText("That's too long to send (64 KB max).")).toBeTruthy();
     });
@@ -570,7 +571,7 @@ describe("the prompt line", () => {
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       expect(r.send).not.toHaveBeenCalled();
       expect(input().props.value).toBe("do something else");
     });
@@ -581,15 +582,15 @@ describe("the prompt line", () => {
       expect(screen.queryByText(JUST_APPEARED)).toBeNull();
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       expect(JUST_APPEARED).toBe("Wait a moment — the approval just appeared");
       const hint = screen.getByText(JUST_APPEARED);
       expect([dark.muted, light.muted]).toContain(StyleSheet.flatten(hint.props.style).color);
       expect(r.send).not.toHaveBeenCalled();
-      await settle(400);
+      await flush(400);
       expect(screen.queryByText(JUST_APPEARED)).toBeNull();
       await submit();
-      await flush();
+      await flush(0);
       expect(r.sent).toEqual([{ type: "answer", session: "s", approval: 3, allow: false }]);
     });
 
@@ -598,52 +599,52 @@ describe("the prompt line", () => {
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       expect(screen.getByText(JUST_APPEARED)).toBeTruthy();
-      await settle(400);
+      await flush(400);
       expect(screen.queryByText(JUST_APPEARED)).toBeNull();
       // The link drops and comes back: the approval arms again, and until it does nothing is
       // wrong that the user needs telling about; they have not sent anything since.
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)], offline: true }));
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await flush();
+      await flush(0);
       expect(screen.queryByText(JUST_APPEARED)).toBeNull();
-      await settle(400);
+      await flush(400);
       expect(screen.queryByText(JUST_APPEARED)).toBeNull();
     });
 
     it("a return in that new window says to wait again", async () => {
       const r = rig();
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)], offline: true }));
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)] }));
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       expect(screen.getByText(JUST_APPEARED)).toBeTruthy();
     });
 
     it("covered (the menu or the drawer is up), sends nothing", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)], covered: true }));
-      await settle(1_000);
+      await flush(1_000);
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       expect(r.send).not.toHaveBeenCalled();
     });
 
     it("sends no prompt when the link drops while the deny is out", async () => {
       const r = rig();
       const view = await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "do something else");
       await submit();
-      await flush();
+      await flush(0);
       await view.rerender(controls(r.send, { phase: "running", approvals: [approval(3)], offline: true }));
       r.waiting[0]?.resolve();
-      await flush();
+      await flush(0);
       expect(r.sent.map((b) => b.type)).toEqual(["answer"]);
       expect(input().props.value).toBe("do something else");
     });
@@ -651,10 +652,10 @@ describe("the prompt line", () => {
     it("a slash command is neither a deny nor a prompt", async () => {
       const r = rig();
       await render(controls(r.send, { phase: "running", approvals: [approval(3)] }));
-      await settle(400);
+      await flush(400);
       await fireEvent.changeText(input(), "/compact");
       await submit();
-      await flush();
+      await flush(0);
       expect(r.send).not.toHaveBeenCalled();
     });
   });

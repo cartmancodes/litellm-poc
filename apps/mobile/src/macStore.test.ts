@@ -1,23 +1,13 @@
 // The store with more than one Mac: every session keyed by its Mac, so that two Macs that report
 // the same raw id (`{pid}-{started}`) never share a row, a view or an answer.
 import { FakeClock, Sockets, identityOf, type FakeSocket } from "./testing/fakes";
+import { info } from "./testing/builders";
 import { HubClient, Refusal } from "./client/HubClient";
 import { sendVia } from "./components/send";
 import type { Links } from "./macs";
 import * as model from "./model/session";
-import type { SessionInfo } from "./protocol";
 import { MAX_VIEWS, bestHub, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";
 
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/work/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
 
 const GIST = { action: "Run tests", files: [], scope: "once" };
 
@@ -167,11 +157,11 @@ describe("a Mac's sessions frame", () => {
 
   it("a stray frame costs only itself: the valid frames of both Macs apply, the foreign one is dropped", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-    const ev = (session: string, seq: number, data: string) => ({ v: 1, type: "event", session, journal: "j1", seq, event: { type: "user", data } }) as const;
+    const userFrame = (session: string, seq: number, data: string) => ({ v: 1, type: "event", session, journal: "j1", seq, event: { type: "user", data } }) as const;
     const ended = store.getState().applyBatches([
-      { mac: "m1", frames: [{ v: 1, type: "sessions", sessions: [info("m1/a")] }, ev("m1/a", 1, "from m1")] },
+      { mac: "m1", frames: [{ v: 1, type: "sessions", sessions: [info("m1/a")] }, userFrame("m1/a", 1, "from m1")] },
       // m2's batch holds a frame keyed for m1, and one of its own.
-      { mac: "m2", frames: [ev("m1/a", 2, "stray"), { v: 1, type: "sessions", sessions: [info("m2/b"), info("m1/z")] }, ev("m2/b", 1, "from m2")] },
+      { mac: "m2", frames: [userFrame("m1/a", 2, "stray"), { v: 1, type: "sessions", sessions: [info("m2/b"), info("m1/z")] }, userFrame("m2/b", 1, "from m2")] },
     ]);
     expect(ended).toEqual([[], []]);
     const s = store.getState();
@@ -189,10 +179,10 @@ describe("a Mac's sessions frame", () => {
       if (ops.some((op) => op.op === "event" && (op.ev as { data?: unknown }).data === "boom")) throw new Error("boom");
       return real(view, ops);
     });
-    const ev = (session: string, data: string) => ({ v: 1, type: "event", session, journal: "j1", seq: 1, event: { type: "user", data } }) as const;
+    const userFrame = (session: string, data: string) => ({ v: 1, type: "event", session, journal: "j1", seq: 1, event: { type: "user", data } }) as const;
     const ended = store.getState().applyBatches([
-      { mac: "m1", frames: [{ v: 1, type: "sessions", sessions: [info("m1/a")] }, ev("m1/a", "boom")] },
-      { mac: "m2", frames: [{ v: 1, type: "sessions", sessions: [info("m2/b")] }, ev("m2/b", "fine")] },
+      { mac: "m1", frames: [{ v: 1, type: "sessions", sessions: [info("m1/a")] }, userFrame("m1/a", "boom")] },
+      { mac: "m2", frames: [{ v: 1, type: "sessions", sessions: [info("m2/b")] }, userFrame("m2/b", "fine")] },
     ]);
     expect(ended).toEqual([null, []]);
     const s = store.getState();

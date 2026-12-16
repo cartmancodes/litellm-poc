@@ -1,6 +1,6 @@
 // The conversation's controls on a fake `send`, for the tests of the Permission card, the prompt
 // line, the slash menu and the key bar. Not imported by the app.
-import { act, screen } from "@testing-library/react-native";
+import { screen } from "@testing-library/react-native";
 
 import type { RequestBody } from "../client/HubClient";
 import type { PendingApproval } from "../model/session";
@@ -54,17 +54,11 @@ export const controls = (send: Send, o: ControlsOpts = {}) => (
   />
 );
 
-export const approval = (id: number, extra: Partial<PendingApproval["summary"]> = {}): PendingApproval => ({
+export const approval = (id: number, extra: Partial<PendingApproval["summary"]> = {}, detail = ""): PendingApproval => ({
   id,
-  detail: "",
+  detail,
   summary: { action: `Run command ${id}`, command: `make test-${id}`, files: [], cwd: null, scope: "this command once", ...extra },
 });
 
-export const flush = () => act(async () => {});
-/** For tests on fake timers. */
-export const settle = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
-
 export const input = () => screen.getByLabelText("Message");
 export const key = (name: string) => screen.getByRole("button", { name });
-export const disabled = (node: { props: { accessibilityState?: { disabled?: boolean }; "aria-disabled"?: boolean } }) =>
-  node.props.accessibilityState?.disabled === true || node.props["aria-disabled"] === true;
