@@ -1,3 +1,6 @@
+// Route: app/settings.tsx
+// Settings: its header and footer, and its cards (Machines, Notify me when, Face ID to allow, Live
+// Activity, Encryption speed), with turning Face ID off, Unpair and Notifications.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -6,15 +9,15 @@ import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { Alert, AppState, type AlertButton } from "react-native";
 
-import Settings from "../app/settings";
-import { drawerStore, closeDrawer } from "./drawer";
-import { tokenKeyOf } from "./fleet";
-import { forgetSettings, loadSettings, saveSettings } from "./persist";
-import { FakeLive } from "./testing/liveRig";
-import { launch, pairedStorage } from "./testing/screenRig";
-import { M } from "./testing/keys";
-import { info } from "./testing/builders";
-import { flush } from "./testing/ui";
+import Settings from "../../app/settings";
+import { drawerStore, closeDrawer } from "../drawer";
+import { tokenKeyOf } from "../fleet";
+import { forgetSettings, loadSettings, saveSettings } from "../persist";
+import { FakeLive } from "../testing/liveRig";
+import { launch, pairedStorage } from "../testing/screenRig";
+import { M } from "../testing/keys";
+import { info } from "../testing/builders";
+import { flush } from "../testing/ui";
 
 let mockConfig: { version?: string; extra?: { eas?: { projectId?: string } } } | null = { version: "4.5.6" };
 jest.mock("expo-constants", () => ({
@@ -29,7 +32,7 @@ jest.mock("expo-constants", () => ({
 // The real measurement takes seconds; its own test runs it (src/diagnostics/cryptoBench.test.ts).
 const measured = () => ({ handshakeMs: 12.34, megabytesPerSecond: 45.67 });
 let mockBench: () => { handshakeMs: number; megabytesPerSecond: number } = measured;
-jest.mock("./diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench() }));
+jest.mock("../diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench() }));
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const notifications = Notifications as jest.Mocked<typeof Notifications>;
@@ -42,7 +45,6 @@ afterEach(() => {
   closeDrawer();
   jest.restoreAllMocks();
 });
-
 
 async function open() {
   const rig = await launch("/", { settings: Settings }, [info("live")]);
@@ -79,57 +81,55 @@ describe("Settings", () => {
     mockConfig = { version: "4.5.6" };
   });
 
-  describe("the new look", () => {
-    it("has a header with ☰ and Settings, and ☰ opens the drawer", async () => {
-      await open();
-      expect(screen.getByText("Settings")).toBeTruthy();
-      expect(drawerStore.getState().open).toBe(false);
-      await fireEvent.press(screen.getByRole("button", { name: "Menu" }));
-      expect(drawerStore.getState().open).toBe(true);
-    });
+  it("has a header with ☰ and Settings, and ☰ opens the drawer", async () => {
+    await open();
+    expect(screen.getByText("Settings")).toBeTruthy();
+    expect(drawerStore.getState().open).toBe(false);
+    await fireEvent.press(screen.getByRole("button", { name: "Menu" }));
+    expect(drawerStore.getState().open).toBe(true);
+  });
 
-    it("has three notched cards: Machines, Notify me when, and Face ID to allow", async () => {
-      await open();
-      expect(screen.getByText("Machines")).toBeTruthy();
-      expect(screen.getByText("Notify me when")).toBeTruthy();
-      // The title of the Face ID card, and (separately) the switch that is named for it.
-      expect(screen.getAllByText("Face ID to allow").length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByRole("switch", { name: "Face ID to allow" })).toBeTruthy();
-    });
+  it("has three notched cards: Machines, Notify me when, and Face ID to allow", async () => {
+    await open();
+    expect(screen.getByText("Machines")).toBeTruthy();
+    expect(screen.getByText("Notify me when")).toBeTruthy();
+    // The title of the Face ID card, and (separately) the switch that is named for it.
+    expect(screen.getAllByText("Face ID to allow").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("switch", { name: "Face ID to allow" })).toBeTruthy();
+  });
 
-    it("lists the Mac with ● online while connected, and ○ asleep when not, with Rename and Unpair", async () => {
-      const rig = await open();
-      expect(screen.getByText("● mac")).toBeTruthy();
-      expect(screen.getByText("online")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Rename mac" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Unpair mac" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Pair another machine" })).toBeTruthy();
-      await act(async () => {
-        rig.sockets.last.drop();
-      });
-      expect(screen.getByText("○ mac")).toBeTruthy();
-      expect(screen.getByText("asleep")).toBeTruthy();
+  it("lists the Mac with ● online while connected, and ○ asleep when not, with Rename and Unpair", async () => {
+    const rig = await open();
+    expect(screen.getByText("● mac")).toBeTruthy();
+    expect(screen.getByText("online")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rename mac" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unpair mac" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pair another machine" })).toBeTruthy();
+    await act(async () => {
+      rig.sockets.last.drop();
     });
+    expect(screen.getByText("○ mac")).toBeTruthy();
+    expect(screen.getByText("asleep")).toBeTruthy();
+  });
 
-    it("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {
-      await open();
-      for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
-        expect(screen.getByRole("switch", { name })).toBeTruthy();
-      }
-      expect(screen.queryByText("Coming with the next hub update")).toBeNull();
-      expect(screen.getByRole("switch", { name: "A turn finishes" }).props.accessibilityHint).toBeUndefined();
-    });
+  it("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {
+    await open();
+    for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
+      expect(screen.getByRole("switch", { name })).toBeTruthy();
+    }
+    expect(screen.queryByText("Coming with the next hub update")).toBeNull();
+    expect(screen.getByRole("switch", { name: "A turn finishes" }).props.accessibilityHint).toBeUndefined();
+  });
 
-    it("shows each switch from the saved kinds, and all off while notifications are off", async () => {
-      mockConfig = { extra: { eas: { projectId: "11111111-2222-3333-4444-555555555555" } } };
-      await saveSettings({ notifications: true, pushKinds: { approvals: false, errors: true, turns: true } });
-      await open();
-      expect(screen.getByRole("switch", { name: "An action needs approval" }).props.value).toBe(false);
-      expect(screen.getByRole("switch", { name: "A session hits an error" }).props.value).toBe(true);
-      expect(screen.getByRole("switch", { name: "A turn finishes" }).props.value).toBe(true);
-      expect(screen.getByRole("switch", { name: "A turn finishes" }).props.disabled).toBeFalsy();
-      mockConfig = { version: "4.5.6" };
-    });
+  it("shows each switch from the saved kinds, and all off while notifications are off", async () => {
+    mockConfig = { extra: { eas: { projectId: "11111111-2222-3333-4444-555555555555" } } };
+    await saveSettings({ notifications: true, pushKinds: { approvals: false, errors: true, turns: true } });
+    await open();
+    expect(screen.getByRole("switch", { name: "An action needs approval" }).props.value).toBe(false);
+    expect(screen.getByRole("switch", { name: "A session hits an error" }).props.value).toBe(true);
+    expect(screen.getByRole("switch", { name: "A turn finishes" }).props.value).toBe(true);
+    expect(screen.getByRole("switch", { name: "A turn finishes" }).props.disabled).toBeFalsy();
+    mockConfig = { version: "4.5.6" };
   });
 
   it("has Face ID to allow on by default", async () => {

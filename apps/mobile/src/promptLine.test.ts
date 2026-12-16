@@ -1,6 +1,6 @@
 // The prompt line's behaviours, as hooks: ⇧tab's mode cycle, ↑'s recall of what was sent, the
 // Inbox's Reply focusing the field, and a deny of the front approval ahead of a prompt. The
-// prompt line's own tests (components/promptLine.test.tsx, keyBar.test.tsx) drive them through
+// prompt line's own tests (components/PromptLine.test.tsx, KeyBar.test.tsx) drive them through
 // the screen; these pin what the screen cannot reach.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, renderHook } from "@testing-library/react-native";

@@ -1,6 +1,6 @@
-// The endings of a pairing that the Pair screen's tests (src/pair.test.tsx) cannot reach through
-// the screen: a cancel once the phone is saving, a scan while a pairing is out, and a link the
-// system opens while the screen is up.
+// The endings of a pairing that the Pair screen's tests (src/screens/pair.pairing.test.tsx) cannot
+// reach through the screen: a cancel once the phone is saving, a scan while a pairing is out, and a
+// link the system opens while the screen is up.
 import { act, renderHook } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -80,7 +80,7 @@ describe("usePairing", () => {
       release();
       await settle(30);
     });
-    // The Mac has the device, so the phone keeps it (src/fleet.test.ts) ...
+    // The Mac has the device, so the phone keeps it (src/fleet/fleet.relay.test.ts) ...
     expect(kept.get(tokenKeyOf(M))).toBe(TOKEN);
     expect(fleet.snapshot().macs.map((m) => m.macName)).toEqual(["mac"]);
     // ... but nothing shows for a pairing the user cancelled.

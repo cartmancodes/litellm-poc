@@ -5,13 +5,13 @@ import { router, useLocalSearchParams, useNavigationContainerRef, usePathname, u
 import { renderRouter } from "expo-router/testing-library";
 import { Pressable, Text } from "react-native";
 
-import Changes from "../app/changes";
-import Session from "../app/session/[id]";
-import Usage from "../app/usage";
-import { isSessionPath, openSession } from "./navigation";
-import { launch, pairedStorage } from "./testing/screenRig";
-import { M } from "./testing/keys";
-import { info } from "./testing/builders";
+import Changes from "../../app/changes";
+import Session from "../../app/session/[id]";
+import Usage from "../../app/usage";
+import { isSessionPath, openSession } from "../navigation";
+import { launch, pairedStorage } from "../testing/screenRig";
+import { M } from "../testing/keys";
+import { info } from "../testing/builders";
 
 const KEY = `${M}/123-456`;
 

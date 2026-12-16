@@ -1,3 +1,4 @@
+// Route: app/changes.tsx
 // Commit and "Open PR on the desk" on the Changes screen: the commit sheet (prefilled from the
 // session's first prompt, Face ID always, one at a time, a refusal kept in the sheet) and the PR
 // sheet, which only says what to run at the Mac and sends nothing.
@@ -8,22 +9,22 @@ import { router } from "expo-router";
 import { Profiler } from "react";
 import { StyleSheet } from "react-native";
 
-import Changes from "../app/changes";
-import { REQUEST_TIMEOUT_MS, type BatchItem } from "./client/HubClient";
-import { CommitSheet } from "./components/CommitSheet";
-import { LOST } from "./send";
-import { saveSettings } from "./persist";
-import type { FileChange, RefusalCode, SessionInfo } from "./protocol";
-import { launch, pairedStorage, type Rig } from "./testing/screenRig";
-import { entriesNow, octetStore } from "./store";
-import { firstPrompt } from "./changes";
-import { stubSend } from "./testing/fakes";
-import { applyM, k } from "./testing/keys";
-import { info, journal } from "./testing/builders";
-import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "./testing/replies";
-import { flush } from "./testing/ui";
-import { MONO, dark, light, type Theme } from "./theme";
-import { hideToast, toastStore } from "./toast";
+import Changes from "../../app/changes";
+import { REQUEST_TIMEOUT_MS, type BatchItem } from "../client/HubClient";
+import { CommitSheet } from "../components/CommitSheet";
+import { LOST } from "../send";
+import { saveSettings } from "../persist";
+import type { FileChange, RefusalCode, SessionInfo } from "../protocol";
+import { launch, pairedStorage, type Rig } from "../testing/screenRig";
+import { entriesNow, octetStore } from "../store";
+import { firstPrompt } from "../changes";
+import { stubSend } from "../testing/fakes";
+import { applyM, k } from "../testing/keys";
+import { info, journal } from "../testing/builders";
+import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
+import { flush } from "../testing/ui";
+import { MONO, dark, light, type Theme } from "../theme";
+import { hideToast, toastStore } from "../toast";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const SESSION = "a1b2c3d4";

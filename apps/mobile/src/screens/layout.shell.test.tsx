@@ -1,3 +1,6 @@
+// Route: app/_layout.tsx
+// The app's shell: the screen a paired or unpaired phone opens on, the link across the app's
+// lifecycle, the root view behind the screens, and notification taps routed to their session.
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
@@ -9,19 +12,19 @@ import * as SystemUI from "expo-system-ui";
 import * as ReactNative from "react-native";
 import { AppState, Text } from "react-native";
 
-import RootLayout from "../app/_layout";
-import Pair from "../app/pair";
-import { Sockets, channelOf, pairLinkTo, pairingOf } from "./testing/fakes";
-import { fromHex } from "./client/link";
-import { newKeyPair } from "./client/noise";
-import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "./fleet";
-import { drawerScreen } from "./drawer";
-import { saveSettings } from "./persist";
-import { createOctetStore, octetStore } from "./store";
-import { dark, light } from "./theme";
-import { M, k, sessionPath } from "./testing/keys";
-import { TOKEN } from "./testing/builders";
-import { mount } from "./testing/screenRig";
+import RootLayout from "../../app/_layout";
+import Pair from "../../app/pair";
+import { Sockets, channelOf, pairLinkTo, pairingOf } from "../testing/fakes";
+import { fromHex } from "../client/link";
+import { newKeyPair } from "../client/noise";
+import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "../fleet";
+import { drawerScreen } from "../drawer";
+import { saveSettings } from "../persist";
+import { createOctetStore, octetStore } from "../store";
+import { dark, light } from "../theme";
+import { M, k, sessionPath } from "../testing/keys";
+import { TOKEN } from "../testing/builders";
+import { mount } from "../testing/screenRig";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,
@@ -30,8 +33,8 @@ jest.mock("expo-camera", () => ({
 
 // The shell calls `drawerScreen` once per render while paired: counting its calls counts the
 // shell's renders.
-jest.mock("./drawer", () => {
-  const actual = jest.requireActual<typeof import("./drawer")>("./drawer");
+jest.mock("../drawer", () => {
+  const actual = jest.requireActual<typeof import("../drawer")>("../drawer");
   return { ...actual, drawerScreen: jest.fn(actual.drawerScreen) };
 });
 

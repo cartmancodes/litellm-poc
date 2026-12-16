@@ -11,7 +11,7 @@ import { forgetSettings, saveSettings } from "../persist";
 import { createOctetStore } from "../store";
 import { settle } from "./async";
 import { TOKEN } from "./builders";
-import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
+import { FakeClock, Sockets, channelOf, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
 
 type Call = { what: "start" | "update" | "end" | "setEntries"; at: number; arg?: unknown };
 
@@ -170,3 +170,21 @@ export async function rig({ macs = [STUDIO_NAME, MINI_NAME], supported = true, l
 }
 
 export type LiveRig = Awaited<ReturnType<typeof rig>>;
+
+/** The two Macs' channel ids, as the Island names them; two sessions' hub ids. */
+export const STUDIO_CHANNEL = channelOf(STUDIO_NAME);
+export const MINI_CHANNEL = channelOf(MINI_NAME);
+export const A = "101-1790000000";
+export const B = "202-1790000000";
+
+/** A Deny as the native side sends it: always with the request's own id (a UUID, a new one each tap). */
+let taps = 0;
+export const tap = (event: Omit<DenyEvent, "id">): DenyEvent => ({
+  ...event,
+  id: `6F9619FF-8B86-D011-B42D-00C04FC9${String(++taps).padStart(4, "0")}`,
+});
+
+export const approval = (id: number, command: string | null = "cargo test", action = "Run a command") => ({
+  id,
+  summary: { action, command, files: [], scope: "once" },
+});

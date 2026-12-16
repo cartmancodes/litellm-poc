@@ -1,18 +1,20 @@
+// Route: app/recent.tsx
+// Recent: what the Mac answers, pull to refresh, refusals and Try again, and Resume.
 import { measureParentSize } from "@shopify/flash-list/dist/recyclerview/utils/measureLayout";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { StyleSheet } from "react-native";
 
-import Recent from "../app/recent";
-import Settings from "../app/settings";
-import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
-import type { RecentInfo } from "./protocol";
-import { dark, light } from "./theme";
-import { k } from "./testing/keys";
-import { info } from "./testing/builders";
-import { ack as replyAck, lastReq, requests } from "./testing/replies";
-import { flush } from "./testing/ui";
+import Recent from "../../app/recent";
+import Settings from "../../app/settings";
+import { hear, launch, pairedStorage, type Rig } from "../testing/screenRig";
+import type { RecentInfo } from "../protocol";
+import { dark, light } from "../theme";
+import { k } from "../testing/keys";
+import { info } from "../testing/builders";
+import { ack as replyAck, lastReq, requests } from "../testing/replies";
+import { flush } from "../testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 

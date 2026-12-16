@@ -1,3 +1,6 @@
+// Route: app/pair.tsx
+// Pair: the camera panel, the code and name fields, pairing and what it says, the notifications
+// step after pairing, and pairing another machine.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
@@ -5,20 +8,20 @@ import * as Notifications from "expo-notifications";
 import { Platform, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { redirectSystemPath } from "../app/+native-intent";
-import Pair from "../app/pair";
-import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo } from "./testing/fakes";
-import { fromHex } from "./client/link";
-import { newKeyPair } from "./client/noise";
-import { DEV_BUILD_WARNING } from "./components/DevBuildBanner";
-import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf } from "./fleet";
-import { TOO_MANY_MACS } from "./macs";
-import { loadSettings, saveSettings } from "./persist";
-import { createOctetStore } from "./store";
-import { dark, light } from "./theme";
-import { hideToast, toastStore } from "./toast";
-import { M, newM } from "./testing/keys";
-import { TOKEN } from "./testing/builders";
+import { redirectSystemPath } from "../../app/+native-intent";
+import Pair from "../../app/pair";
+import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo } from "../testing/fakes";
+import { fromHex } from "../client/link";
+import { newKeyPair } from "../client/noise";
+import { DEV_BUILD_WARNING } from "../components/DevBuildBanner";
+import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf } from "../fleet";
+import { TOO_MANY_MACS } from "../macs";
+import { loadSettings, saveSettings } from "../persist";
+import { createOctetStore } from "../store";
+import { dark, light } from "../theme";
+import { hideToast, toastStore } from "../toast";
+import { M, newM } from "../testing/keys";
+import { TOKEN } from "../testing/builders";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};

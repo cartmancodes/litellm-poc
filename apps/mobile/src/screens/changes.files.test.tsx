@@ -1,30 +1,23 @@
+// Route: app/changes.tsx
 // The Changes screen (`/changes?id=<session>&file=<path>`): what the session's workspace changed
-// against HEAD, each file's diff on a tap, the Checks and Branch cards; and the ways there (a
-// file-edit tool entry's "view ›", Usage's and Session info's "Changes ›").
+// against HEAD, the list and how it is refreshed, refusals and offline, the Checks and Branch cards;
+// and the ways there (a file-edit tool entry's "view ›", Usage's and Session info's "Changes ›").
+// Each file's diff is in changes.diffs.test.tsx.
 import { measureParentSize } from "@shopify/flash-list/dist/recyclerview/utils/measureLayout";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { StyleSheet } from "react-native";
 
-import Changes from "../app/changes";
-import Session from "../app/session/[id]";
-import Usage from "../app/usage";
-import * as changesWords from "./changes";
-import type { BatchItem } from "./client/HubClient";
-import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
-import type { FileChange, SessionInfo, ToolData } from "./protocol";
-import { launch, pairedStorage, type Rig } from "./testing/screenRig";
-import { octetStore } from "./store";
-import { applyM, k } from "./testing/keys";
-import { info, journal } from "./testing/builders";
-import { lastReq, requests } from "./testing/replies";
-import { flush } from "./testing/ui";
-import { dark, light, type Theme } from "./theme";
-
-const { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS } = changesWords;
-
-const SESSION = "a1b2c3d4";
-const A = (extra: Partial<SessionInfo> = {}) => info(SESSION, { workspace: "/Users/me/Projects/octet", ...extra });
+import Changes from "../../app/changes";
+import Session from "../../app/session/[id]";
+import Usage from "../../app/usage";
+import * as changesWords from "../changes";
+import { MENU_DISMISS_MS } from "../components/ModelModeMenu";
+import { launch, pairedStorage, type Rig } from "../testing/screenRig";
+import { k } from "../testing/keys";
+import { lastReq, requests } from "../testing/replies";
+import { flush } from "../testing/ui";
+import { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS, SESSION, A, tones, look, file, FILES, open, answer, answerDiff, refuse, row, tap, list, pull, tool, feed, DIFF } from "../testing/changesRig";
 
 beforeEach(async () => {
   await pairedStorage();
@@ -32,76 +25,6 @@ beforeEach(async () => {
   (measureParentSize as jest.Mock).mockReturnValue({ x: 0, y: 0, width: 400, height: 5000 });
 });
 afterEach(() => jest.restoreAllMocks());
-
-const tones = (role: keyof Theme) => [dark[role], light[role]];
-type Look = { color?: unknown; backgroundColor?: unknown; textDecorationLine?: unknown; opacity?: unknown };
-const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
-
-const file = (path: string, add = 3, del = 1, extra: Partial<FileChange> = {}): FileChange => ({ path, add, del, binary: false, status: "M", ...extra });
-const FILES = [file("src/app.ts", 3, 1), file("README.md", 20, 0, { status: "A" })];
-
-/** The app on the Inbox, then Changes on top of it for `id`. */
-async function open(params: Record<string, string> = {}, list: SessionInfo[] = [A()]) {
-  const rig = await launch("/", { changes: Changes, usage: Usage }, list);
-  await act(async () => router.push({ pathname: "/changes", params: { id: k(SESSION), ...params } }));
-  await flush();
-  return rig;
-}
-
-/** The Mac answers the newest `changes` request. */
-async function answer(rig: Rig, files: FileChange[] = FILES, extra: object = {}, req = lastReq(rig.sockets.last, "changes")) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "changes", req, branch: "main", upstream: "origin/main", ahead: 0, behind: 0, files, more: 0, ...extra });
-  });
-  await flush();
-}
-/** The Mac answers the newest `diff` request. */
-async function answerDiff(rig: Rig, text: string, extra: object = {}) {
-  const sent = requests(rig.sockets.last, "diff").at(-1);
-  await act(async () => {
-    rig.sockets.last.receive({ type: "diff", req: Number(sent?.req), path: sent?.path, text, clipped: false, binary: false, ...extra });
-  });
-  await flush();
-}
-async function refuse(rig: Rig, type: string, reason: string, code: string, req = lastReq(rig.sockets.last, type)) {
-  await act(async () => {
-    rig.sockets.last.receive({ type: "refused", req, reason, code });
-  });
-  await flush();
-}
-const row = (path: string) => screen.getByRole("button", { name: new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `) });
-const tap = async (path: string) => {
-  await fireEvent.press(row(path));
-  await flush();
-};
-const list = () => screen.getByTestId("changes-list");
-async function pull() {
-  await act(async () => {
-    list().props.refreshControl.props.onRefresh();
-  });
-  await flush();
-}
-
-const { ev, subscribed } = journal(SESSION, "a-1.jsonl");
-const tool = (id: string, name: string, target: string, phase: ToolData["phase"]) => ev({ type: "tool", data: { id, name, target, phase, detail: "" } });
-/** Frames for the session straight into the store, as the hub would deliver them. */
-async function feed(...frames: object[]) {
-  await act(async () =>
-    void applyM(octetStore, [subscribed(), ...frames].map((f) => ({ v: 1, ...f })) as BatchItem[]),
-  );
-}
-
-const DIFF = [
-  "diff --git a/src/app.ts b/src/app.ts",
-  "index 1111111..2222222 100644",
-  "--- a/src/app.ts",
-  "+++ b/src/app.ts",
-  "@@ -1,3 +1,3 @@",
-  " const a = 1;",
-  "-const b = 2;",
-  "+const b = 3;",
-  "",
-].join("\n");
 
 describe("the header", () => {
   it("is ‹, Changes, and the name, the file count and the lines under it", async () => {
@@ -270,99 +193,6 @@ describe("the files", () => {
   });
 });
 
-describe("the hub's own path", () => {
-  it("is what a diff is asked for by, and only the cleaned path shows", async () => {
-    const rig = await open();
-    const raw = "src/z\u200bw\u200fx\ry.ts";
-    await answer(rig, [file(raw)]);
-    const shown = "src/zwx y.ts"; // the label's newline, as a screen reader's whitespace
-    expect(screen.getByText("zwx\ny.ts")).toBeTruthy();
-    expect(screen.queryByText(/[\u200b\u200f\r]/)).toBeNull();
-    await tap(shown);
-    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(raw);
-    await answerDiff(rig, DIFF);
-    expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
-    expect(screen.queryByText(/[\u200b\u200f\r]/)).toBeNull();
-  });
-
-  it("keeps two paths that clean alike apart: two rows, two diffs", async () => {
-    const rig = await open();
-    const first = "a\u200b.ts";
-    const second = "a\u200f.ts";
-    await answer(rig, [file(first, 1, 0), file(second, 2, 0)]);
-    const rows = () => screen.getAllByRole("button", { name: /^a\.ts, / });
-    expect(rows()).toHaveLength(2);
-    await fireEvent.press(rows()[0]!);
-    await flush();
-    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(first);
-    await answerDiff(rig, "@@ -0,0 +1 @@\n+first\n");
-    await fireEvent.press(rows()[1]!);
-    await flush();
-    expect(requests(rig.sockets.last, "diff").at(-1)?.path).toBe(second);
-    await answerDiff(rig, "@@ -0,0 +1 @@\n+second\n");
-    expect(screen.getByText("first")).toBeTruthy();
-    expect(screen.getByText("second")).toBeTruthy();
-    expect(rows().map((r) => r.props.accessibilityState.expanded)).toEqual([true, true]);
-    // Closing one leaves the other open.
-    await fireEvent.press(rows()[0]!);
-    await flush();
-    expect(screen.queryByText("first")).toBeNull();
-    expect(screen.getByText("second")).toBeTruthy();
-  });
-
-  it("an edited file that two cleaned paths both name opens neither", async () => {
-    const rig = await open({ file: "/Users/me/Projects/octet/a.ts" });
-    await answer(rig, [file("a\u200b.ts"), file("a\u200f.ts")]);
-    expect(screen.getAllByRole("button", { name: /^a\.ts, / }).map((r) => r.props.accessibilityState.expanded)).toEqual([false, false]);
-    expect(requests(rig.sockets.last, "diff")).toHaveLength(0);
-  });
-});
-
-describe("a diff past what is drawn", () => {
-  it("ends with the note when the phone stops short of the hub's lines", async () => {
-    // A parent tall enough for FlashList to draw all 2,000 lines (each measures 100).
-    (measureParentSize as jest.Mock).mockReturnValue({ x: 0, y: 0, width: 400, height: 300_000 });
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    await answerDiff(rig, `@@ -1 +1 @@\n${"+x\n".repeat(2_050)}`, { clipped: false });
-    expect(screen.getAllByTestId("diff-line")).toHaveLength(2_000);
-    expect(screen.getByText(CLIPPED_NOTE)).toBeTruthy();
-  });
-});
-
-describe("late answers", () => {
-  it("drops a diff that answers a request from before a pull", async () => {
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    const before = requests(rig.sockets.last, "diff").at(-1);
-    await pull();
-    await act(async () => {
-      rig.sockets.last.receive({ type: "diff", req: Number(before?.req), path: "src/app.ts", text: "@@ -1 +1 @@\n+stale\n", clipped: false, binary: false });
-    });
-    await flush();
-    expect(screen.queryByText("stale")).toBeNull();
-    await answer(rig);
-    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
-    await answerDiff(rig, "@@ -1 +1 @@\n+fresh\n");
-    expect(screen.getByText("fresh")).toBeTruthy();
-    expect(screen.queryByText("stale")).toBeNull();
-  });
-
-  it("drops a diff that answers after the screen left", async () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    await act(async () => router.back());
-    await flush();
-    await answerDiff(rig, DIFF);
-    expect(screen.queryAllByTestId("diff-line")).toHaveLength(0);
-    expect(error).not.toHaveBeenCalled();
-  });
-});
-
 describe("a reload that is not a pull", () => {
   /** The link drops and comes back: the screen lists again on the new one. */
   async function reconnect(rig: Rig) {
@@ -464,132 +294,6 @@ describe("pull to refresh", () => {
     // An answer to the older request after all is not drawn over the newer one.
     await answer(rig, [file("old.ts")], {}, first);
     expect(screen.queryByText("old.ts")).toBeNull();
-  });
-});
-
-describe("two diffs at a time", () => {
-  const FIVE = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"].map((p) => file(p));
-  /** The diffs sent and not yet answered. */
-  const out = (rig: Rig, answered: Set<number>) => requests(rig.sockets.last, "diff").filter((d) => !answered.has(Number(d.req)));
-  /** The Mac answers the diff request `sent`. */
-  async function answerOne(rig: Rig, sent: Record<string, unknown>, answered: Set<number>) {
-    answered.add(Number(sent.req));
-    await act(async () => {
-      rig.sockets.last.receive({ type: "diff", req: Number(sent.req), path: sent.path, text: `@@ -1 +1 @@\n+${String(sent.path)}\n`, clipped: false, binary: false });
-    });
-    await flush();
-  }
-  /** Answers every diff as it is asked for, oldest first, checking that never more than two are out. */
-  async function answerAll(rig: Rig, answered: Set<number>) {
-    for (let next = out(rig, answered)[0]; next !== undefined; next = out(rig, answered)[0]) {
-      expect(out(rig, answered).length).toBeLessThanOrEqual(2);
-      await answerOne(rig, next, answered);
-    }
-  }
-  async function openFive(rig: Rig, answered: Set<number>) {
-    await answer(rig, FIVE);
-    for (const f of FIVE) await tap(f.path);
-    await answerAll(rig, answered);
-    expect(screen.getAllByTestId("diff-line")).toHaveLength(10); // a hunk and a line each
-  }
-
-  it("asks for at most two at once, in the order the files were opened", async () => {
-    const rig = await open();
-    await answer(rig, FIVE);
-    for (const f of FIVE) await tap(f.path);
-    expect(requests(rig.sockets.last, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
-    const answered = new Set<number>();
-    await answerAll(rig, answered);
-    expect(requests(rig.sockets.last, "diff").map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
-  });
-
-  it("a pull with five files open keeps at most two diffs in flight", async () => {
-    const rig = await open();
-    const answered = new Set<number>();
-    await openFive(rig, answered);
-    await pull();
-    await answer(rig, FIVE);
-    expect(out(rig, answered).map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
-    await answerAll(rig, answered);
-    expect(requests(rig.sockets.last, "diff").slice(5).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
-    expect(screen.queryByText(LOADING_DIFF)).toBeNull();
-    expect(screen.queryByText("Git is busy; try again")).toBeNull();
-  });
-
-  it("a pull clears the queue: the new listing's diffs go in order, none from before", async () => {
-    const rig = await open();
-    const answered = new Set<number>();
-    await openFive(rig, answered);
-    await pull();
-    await answer(rig, FIVE);
-    const before = out(rig, answered);
-    expect(before.map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
-    await pull();
-    await answer(rig, FIVE);
-    // The two from before the pull are still out on the Mac: nothing more goes until they end.
-    expect(out(rig, answered)).toHaveLength(2);
-    for (const sent of before) await answerOne(rig, sent, answered);
-    expect(out(rig, answered).map((d) => d.path)).toEqual(["a.ts", "b.ts"]);
-    await answerAll(rig, answered);
-    expect(requests(rig.sockets.last, "diff").slice(7).map((d) => d.path)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
-  });
-
-  it("asks again for a diff the Mac was too busy for, at most three times, then shows its words", async () => {
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    for (let tries = 1; tries <= 3; tries++) {
-      await refuse(rig, "diff", "Git is busy; try again", "busy");
-      expect(screen.queryByText("Git is busy; try again")).toBeNull();
-      expect(screen.getByText(LOADING_DIFF)).toBeTruthy();
-      await act(async () => void jest.advanceTimersByTime(1_000));
-      expect(requests(rig.sockets.last, "diff")).toHaveLength(tries + 1);
-    }
-    await refuse(rig, "diff", "Git is busy; try again", "busy");
-    await act(async () => void jest.advanceTimersByTime(5_000));
-    expect(requests(rig.sockets.last, "diff")).toHaveLength(4);
-    expect(screen.getByText("Git is busy; try again")).toBeTruthy();
-  });
-
-  it("sends nothing while offline, a busy one's retry included, and waits for a fresh listing", async () => {
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    await refuse(rig, "diff", "Git is busy; try again", "busy");
-    const sent = () => rig.sockets.all.flatMap((x) => x.commandsOf("diff"));
-    expect(sent()).toHaveLength(1);
-    // The link drops before the retry is due; the retry's time passes offline.
-    await act(async () => rig.sockets.last.drop());
-    await act(async () => void jest.advanceTimersByTime(5_000));
-    expect(sent()).toHaveLength(1);
-    expect(within(list()).queryByText("Can't reach your Mac")).toBeNull(); // the banner says it, not the row
-    expect(within(list()).getByText(LOADING_DIFF)).toBeTruthy();
-    // Back: the listing first, then the diff.
-    await act(async () => {
-      rig.clock.advance(60_000);
-      rig.sockets.last.open();
-      rig.sockets.last.receive({ type: "welcome", device: "iPhone" });
-      rig.clock.advance(50);
-    });
-    await flush();
-    await act(async () => void jest.advanceTimersByTime(5_000));
-    expect(sent()).toHaveLength(1);
-    expect(requests(rig.sockets.last, "changes")).toHaveLength(1);
-    await answer(rig);
-    expect(requests(rig.sockets.last, "diff")).toEqual([expect.objectContaining({ path: "src/app.ts" })]);
-    await answerDiff(rig, DIFF);
-    expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
-  });
-
-  it("a busy diff asked again comes in", async () => {
-    const rig = await open();
-    await answer(rig);
-    await tap("src/app.ts");
-    await refuse(rig, "diff", "Git is busy; try again", "busy");
-    await act(async () => void jest.advanceTimersByTime(1_000));
-    expect(requests(rig.sockets.last, "diff")).toHaveLength(2);
-    await answerDiff(rig, DIFF);
-    expect(screen.getAllByTestId("diff-line")).toHaveLength(4);
   });
 });
 

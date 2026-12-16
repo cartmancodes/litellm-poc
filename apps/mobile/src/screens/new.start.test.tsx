@@ -1,21 +1,23 @@
+// Route: app/new.tsx
+// New session: the screen, its chips (the Mac, the folder and the rest), Start, and full access.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { StyleSheet } from "react-native";
 
-import NewSession from "../app/new";
-import Recent from "../app/recent";
-import Session from "../app/session/[id]";
-import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
-import type { CatalogInfo, RecentInfo, RefusalCode } from "./protocol";
-import { STARTED_TOAST } from "./start";
-import { octetStore } from "./store";
-import { hideToast, toastStore } from "./toast";
-import { dark, light } from "./theme";
-import { applyM, k, sessionPath } from "./testing/keys";
-import { info } from "./testing/builders";
-import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "./testing/replies";
-import { flush } from "./testing/ui";
+import NewSession from "../../app/new";
+import Recent from "../../app/recent";
+import Session from "../../app/session/[id]";
+import { hear, launch, pairedStorage, type Rig } from "../testing/screenRig";
+import type { CatalogInfo, RecentInfo, RefusalCode } from "../protocol";
+import { STARTED_TOAST } from "../start";
+import { octetStore } from "../store";
+import { hideToast, toastStore } from "../toast";
+import { dark, light } from "../theme";
+import { applyM, k, sessionPath } from "../testing/keys";
+import { info } from "../testing/builders";
+import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
+import { flush } from "../testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 

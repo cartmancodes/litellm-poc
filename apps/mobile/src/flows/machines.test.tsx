@@ -1,24 +1,24 @@
-// Phase D's last part: Settings › Machines (each Mac's row, Rename, Unpair, "+ Pair another
-// machine"), Pair reaching a pairing with no link, a push tap routed by the Mac it names, and the
-// screens of a Mac that is unpaired going back to the Inbox.
+// Settings › Machines (each Mac's row, Rename, Unpair, "+ Pair another machine"), Pair reaching a
+// pairing with no link, a push tap routed by the Mac it names, and the screens of a Mac that is
+// unpaired going back to the Inbox.
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { Alert, StyleSheet, type AlertButton } from "react-native";
 
-import Changes from "../app/changes";
-import Session from "../app/session/[id]";
-import Settings from "../app/settings";
-import Usage from "../app/usage";
-import { channelOf } from "./testing/fakes";
-import { tokenKeyOf } from "./fleet";
-import { keyOf } from "./macs";
-import { loadSettings } from "./persist";
-import { MACS, hearOn, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./testing/screenRig";
-import { info } from "./testing/builders";
-import { disabled, flush } from "./testing/ui";
-import { octetStore } from "./store";
+import Changes from "../../app/changes";
+import Session from "../../app/session/[id]";
+import Settings from "../../app/settings";
+import Usage from "../../app/usage";
+import { channelOf } from "../testing/fakes";
+import { tokenKeyOf } from "../fleet";
+import { keyOf } from "../macs";
+import { loadSettings } from "../persist";
+import { MACS, hearOn, launchMacs, mount, pairedMacs, socketTo, type Rig } from "../testing/screenRig";
+import { info } from "../testing/builders";
+import { disabled, flush } from "../testing/ui";
+import { octetStore } from "../store";
 
 const [STUDIO, MINI, AIR] = MACS;
 const inStudio = (id: string) => keyOf(STUDIO.id, id);

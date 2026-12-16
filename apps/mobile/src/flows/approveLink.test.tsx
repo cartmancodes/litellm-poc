@@ -7,16 +7,16 @@ import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { screen } from "expo-router/testing-library";
 
-import { redirectSystemPath } from "../app/+native-intent";
-import Session from "../app/session/[id]";
-import { channelOf, pairLinkTo } from "./testing/fakes";
-import { k } from "./testing/keys";
-import { info, journal, waiting } from "./testing/builders";
-import { RELAY, hear, launch as launchApp, pairedStorage } from "./testing/screenRig";
-import { APPROVE_WAIT_MS } from "./fleet";
-import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "./navigation";
-import type { SessionInfo } from "./protocol";
-import { octetStore } from "./store";
+import { redirectSystemPath } from "../../app/+native-intent";
+import Session from "../../app/session/[id]";
+import { channelOf, pairLinkTo } from "../testing/fakes";
+import { k } from "../testing/keys";
+import { info, journal, waiting } from "../testing/builders";
+import { RELAY, hear, launch as launchApp, pairedStorage } from "../testing/screenRig";
+import { APPROVE_WAIT_MS } from "../fleet";
+import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "../navigation";
+import type { SessionInfo } from "../protocol";
+import { octetStore } from "../store";
 
 // The app's config as built, with the EAS project id a test gives (none unless it does).
 let mockProject: string | undefined;

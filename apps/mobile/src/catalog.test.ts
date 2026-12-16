@@ -2,7 +2,7 @@
 import { groupsOf, keyOfModel, sameModel } from "./catalog";
 import type { CatalogInfo, Engine, ModelInfo } from "./protocol";
 
-/** A model as the Mac lists it (the shape `src/convoHeader.test.tsx`'s catalog uses). */
+/** A model as the Mac lists it (the shape of the catalog in `src/testing/convoHeaderRig.tsx`). */
 const model = (engine: Engine, selection: string): ModelInfo => ({ engine, selection, name: selection, id: `${engine}-${selection}` });
 /** A catalog of `models`, in the order given, with nothing current. */
 const catalog = (models: ModelInfo[]): CatalogInfo => ({ modes: ["ask"], current_mode: "ask", models, current: null });

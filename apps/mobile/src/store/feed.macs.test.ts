@@ -1,13 +1,13 @@
 // The store with more than one Mac: every session keyed by its Mac, so that two Macs that report
 // the same raw id (`{pid}-{started}`) never share a row, a view or an answer.
-import { FakeClock, Sockets, identityOf, type FakeSocket } from "./testing/fakes";
-import { info } from "./testing/builders";
-import { applyFor } from "./testing/keys";
-import { HubClient, Refusal } from "./client/HubClient";
-import { sendVia } from "./send";
-import type { Links } from "./macs";
-import * as model from "./model/session";
-import { MAX_VIEWS, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";
+import { FakeClock, Sockets, identityOf, type FakeSocket } from "../testing/fakes";
+import { info } from "../testing/builders";
+import { applyFor } from "../testing/keys";
+import { HubClient, Refusal } from "../client/HubClient";
+import { sendVia } from "../send";
+import type { Links } from "../macs";
+import * as model from "../model/session";
+import { MAX_VIEWS, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from ".";
 
 
 const GIST = { action: "Run tests", files: [], scope: "once" };

@@ -6,16 +6,16 @@
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 
-import Changes from "../app/changes";
-import Session from "../app/session/[id]";
-import Usage from "../app/usage";
-import { launch, pairedStorage } from "./testing/screenRig";
-import { k, sessionPath } from "./testing/keys";
-import { info } from "./testing/builders";
+import Changes from "../../app/changes";
+import Session from "../../app/session/[id]";
+import Usage from "../../app/usage";
+import { launch, pairedStorage } from "../testing/screenRig";
+import { k, sessionPath } from "../testing/keys";
+import { info } from "../testing/builders";
 
 const mockStale = { client: { state: "ready" } };
-jest.mock("./fleet", () => {
-  const actual = jest.requireActual<typeof import("./fleet")>("./fleet");
+jest.mock("../fleet", () => {
+  const actual = jest.requireActual<typeof import("../fleet")>("../fleet");
   return { ...actual, useClient: (mac: string | null) => (mac === null ? null : mockStale.client) };
 });
 

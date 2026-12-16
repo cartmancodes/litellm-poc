@@ -1,28 +1,28 @@
 // The screens across Macs: with two or more paired, the Inbox, the drawer, New session and Recent
 // show every Mac's sessions, each named by its Mac, and a Mac that is asleep greys only its own.
-// With one Mac they look as they always did (the one-Mac suites: inboxScreen, drawer, newScreen,
-// recentScreen).
+// With one Mac they look as they always did (the one-Mac suites: src/screens/inbox.*,
+// src/drawer.test.tsx, src/screens/new.* and src/screens/recent.*).
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { StyleSheet, Text } from "react-native";
 
-import NewSession from "../app/new";
-import Recent from "../app/recent";
-import Session from "../app/session/[id]";
-import { DRAWER_MS } from "./components/Drawer";
-import { closeDrawer, openDrawer } from "./drawer";
-import * as inboxWords from "./inbox";
-import * as macWords from "./macs";
-import { keyOf } from "./macs";
-import type { RecentInfo } from "./protocol";
-import { MACS, hearOn, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "./testing/screenRig";
-import * as recentWords from "./recent";
-import { mergeRecent } from "./recent";
-import { octetStore } from "./store";
-import { hideToast } from "./toast";
-import { k } from "./testing/keys";
-import { gist, info, waiting } from "./testing/builders";
-import { disabled, flush } from "./testing/ui";
+import NewSession from "../../app/new";
+import Recent from "../../app/recent";
+import Session from "../../app/session/[id]";
+import { DRAWER_MS } from "../components/Drawer";
+import { closeDrawer, openDrawer } from "../drawer";
+import * as inboxWords from "../inbox";
+import * as macWords from "../macs";
+import { keyOf } from "../macs";
+import type { RecentInfo } from "../protocol";
+import { MACS, hearOn, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "../testing/screenRig";
+import * as recentWords from "../recent";
+import { mergeRecent } from "../recent";
+import { octetStore } from "../store";
+import { hideToast } from "../toast";
+import { k } from "../testing/keys";
+import { gist, info, waiting } from "../testing/builders";
+import { disabled, flush } from "../testing/ui";
 
 const [STUDIO, MINI] = MACS;
 const inStudio = (id: string) => keyOf(STUDIO.id, id);

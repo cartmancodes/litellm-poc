@@ -1,20 +1,21 @@
+// Route: app/usage.tsx
 // The Usage screen (⋯ in a conversation's header): this session's engine, usage, turns and
 // journal, every session's usage line for today, and Export journal and Fresh context.
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { StyleSheet } from "react-native";
 
-import Usage from "../app/usage";
-import { FRESH_QUESTION } from "./components/CommandSheet";
-import { hear, launch, pairedStorage, type Rig } from "./testing/screenRig";
-import type { BatchItem } from "./client/HubClient";
-import type { JournalEvent, RefusalCode, SessionInfo } from "./protocol";
-import { octetStore } from "./store";
-import { applyM, k } from "./testing/keys";
-import { info } from "./testing/builders";
-import { ack as replyAck, refuse as replyRefusal, requests } from "./testing/replies";
-import { flush } from "./testing/ui";
-import { hideToast, toastStore } from "./toast";
+import Usage from "../../app/usage";
+import { FRESH_QUESTION } from "../components/CommandSheet";
+import { hear, launch, pairedStorage, type Rig } from "../testing/screenRig";
+import type { BatchItem } from "../client/HubClient";
+import type { JournalEvent, RefusalCode, SessionInfo } from "../protocol";
+import { octetStore } from "../store";
+import { applyM, k } from "../testing/keys";
+import { info } from "../testing/builders";
+import { ack as replyAck, refuse as replyRefusal, requests } from "../testing/replies";
+import { flush } from "../testing/ui";
+import { hideToast, toastStore } from "../toast";
 
 const SESSION = "a1b2c3d4";
 
