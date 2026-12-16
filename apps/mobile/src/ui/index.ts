@@ -5,4 +5,5 @@ export { Chip } from "./Chip";
 export { Label } from "./Label";
 export { Segmented, type SegmentedOption } from "./Segmented";
 export { Sheet } from "./Sheet";
+export { StatusLine } from "./StatusLine";
 export { BAR_GAP, BAR_HEIGHT, TOAST_TOP, ToastHost } from "./Toast";

@@ -4,7 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { dark, light, radius, scrim, type } from "../theme";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
-import { Button, Card, Chip, Label, Segmented, Sheet, ToastHost as BareToastHost } from "./index";
+import { Button, Card, Chip, Label, Segmented, Sheet, StatusLine, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 /** The host as the app has it: inside the safe area. */
@@ -148,6 +148,56 @@ describe("an outline Button", () => {
     await render(<Button label="Try again" variant="outline" disabled onPress={press} />);
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(press).not.toHaveBeenCalled();
+  });
+});
+
+describe("StatusLine", () => {
+  it("is a polite live region with its words as text, in the text colour", async () => {
+    await render(<StatusLine text="<b>Could not save</b>" />);
+    const words = screen.getByText("<b>Could not save</b>");
+    expect(words.parent?.props.accessibilityLiveRegion).toBe("polite");
+    expect(style(words)).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: "Menlo" });
+    expect([dark.fg, light.fg]).toContain(style(words).color);
+  });
+
+  it("is muted or amber by its tone, and smaller as a caption", async () => {
+    await render(
+      <>
+        <StatusLine text="quiet" tone="muted" />
+        <StatusLine text="warning" tone="amber" />
+        <StatusLine text="small" size="caption" />
+      </>,
+    );
+    expect([dark.muted, light.muted]).toContain(style(screen.getByText("quiet")).color);
+    expect([dark.amber, light.amber]).toContain(style(screen.getByText("warning")).color);
+    expect(style(screen.getByText("small"))).toMatchObject({ fontSize: 12, lineHeight: 16 });
+  });
+
+  it("takes the spacing of the screen it is on", async () => {
+    await render(<StatusLine text="x" style={{ paddingHorizontal: 20, paddingBottom: 8 }} />);
+    expect(style(screen.getByText("x").parent as never)).toMatchObject({ paddingHorizontal: 20, paddingBottom: 8 });
+  });
+
+  it("has no button without an action; with one, an outline that runs it and says it", async () => {
+    await render(<StatusLine text="Could not load" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    const again = jest.fn();
+    await render(<StatusLine text="Could not load" action={{ label: "Try again", onPress: again }} />);
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect([dark.accent, light.accent]).toContain(style(button).borderColor);
+    expect(button.parent?.props.accessibilityLiveRegion).toBe("polite");
+    await fireEvent.press(button);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a disabled action at full strength: the screen it is on greys it", async () => {
+    const again = jest.fn();
+    await render(<StatusLine text="Could not load" action={{ label: "Try again", onPress: again, disabled: true }} />);
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(style(button).opacity).toBe(1);
+    await fireEvent.press(button);
+    expect(again).not.toHaveBeenCalled();
   });
 });
 

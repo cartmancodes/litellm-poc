@@ -21,6 +21,7 @@ import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, typ
 import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
 import { layout, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
+import { StatusLine } from "../src/ui";
 
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
@@ -270,9 +271,7 @@ export default function NewSession() {
         style={[type.body, styles.field, { color: theme.fg }]}
       />
       {notice ? (
-        <Text accessibilityLiveRegion="polite" style={[type.body, styles.notice, { color: theme.muted }]}>
-          {notice}
-        </Text>
+        <StatusLine text={notice} tone="muted" style={styles.notice} />
       ) : null}
       {armed ? <FullAccessConfirm busy={locked} onTurnOn={turnOn} onCancel={cancelFull} /> : null}
       <NewChips

@@ -37,7 +37,7 @@ import { sessionName } from "../src/sessions";
 import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, watch } from "../src/store";
 import { showToast } from "../src/toast";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
-import { Button, Card } from "../src/ui";
+import { Button, Card, StatusLine } from "../src/ui";
 import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
@@ -105,10 +105,7 @@ function makeStyles(theme: Theme) {
     greyed: { opacity: 0.6 },
     list: { paddingTop: spacing.sm, paddingBottom: spacing.lg },
     empty: { ...type.body, color: theme.muted, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
-    status: { paddingHorizontal: layout.side, paddingVertical: spacing.md, gap: spacing.sm },
-    failure: { ...type.body, color: theme.fg },
-    // Not dimmed when off, as it never was: the list under it is greyed whole when it is.
-    retry: { alignSelf: "flex-start", opacity: 1 },
+    status: { paddingHorizontal: layout.side, paddingVertical: spacing.md },
     footer: { gap: spacing.xl, paddingHorizontal: layout.side, paddingTop: spacing.lg },
     more: { ...type.label, color: theme.muted },
     actions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
@@ -513,10 +510,7 @@ export default function Changes() {
       <HubBanner state={hub} announce={focused} />
       <View testID="changes-body" style={offline ? [s.body, s.greyed] : s.body}>
         {listing.failed ? (
-          <View accessibilityLiveRegion="polite" style={s.status}>
-            <Text style={s.failure}>{listing.failed.text}</Text>
-            <Button label="Try again" variant="outline" disabled={offline} onPress={retry} style={s.retry} />
-          </View>
+          <StatusLine text={listing.failed.text} action={{ label: "Try again", onPress: retry, disabled: offline }} style={s.status} />
         ) : null}
         <FlashList
           testID="changes-list"

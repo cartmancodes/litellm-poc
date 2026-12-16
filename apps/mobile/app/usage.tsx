@@ -29,7 +29,7 @@ import {
   watch,
 } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
-import { Button, Card } from "../src/ui";
+import { Button, Card, StatusLine } from "../src/ui";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
 const NO_USAGE = "No usage reported yet";
@@ -63,7 +63,7 @@ function makeStyles(theme: Theme) {
     value: { ...type.body, flex: 1, color: theme.fg },
     line: { ...type.body, color: theme.fg },
     lineUsage: { ...type.body, color: theme.muted },
-    failure: { ...type.body, color: theme.fg },
+    status: { paddingHorizontal: layout.side, paddingTop: spacing.md },
     buttons: { gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
     action: {
       height: 52,
@@ -237,9 +237,7 @@ export default function Usage() {
             </Card>
           </ScrollView>
           {desk.failed ? (
-            <View accessibilityLiveRegion="polite" style={s.buttons}>
-              <Text style={s.failure}>{desk.failed.text}</Text>
-            </View>
+            <StatusLine text={desk.failed.text} style={s.status} />
           ) : null}
           <View style={[s.buttons, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
             <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} />

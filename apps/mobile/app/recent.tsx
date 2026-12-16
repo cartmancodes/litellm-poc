@@ -13,7 +13,7 @@ import { mergeRecent, recentItems, recentKey, type RecentItem } from "../src/rec
 import { useOpenStarted, useStartSession } from "../src/start";
 import { useConnecting, useHub, useReadyMacs } from "../src/store";
 import { spacing, type, useTheme } from "../src/theme";
-import { Button } from "../src/ui";
+import { StatusLine } from "../src/ui";
 import { WRONG } from "../src/words";
 
 /** What one Mac answered last. */
@@ -181,20 +181,13 @@ export default function Recent() {
       <Stack.Screen options={{ title: "Resume a session" }} />
       <HubBanner state={bannerState} announce={focused} several={several} />
       {notice ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{notice}</Text>
-        </View>
+        <StatusLine text={notice} style={styles.status} />
       ) : null}
       {failed ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{failed.text}</Text>
-        </View>
+        <StatusLine text={failed.text} style={styles.status} />
       ) : null}
       {oneFailed ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{oneFailed.text}</Text>
-          <Button label="Try again" variant="outline" onPress={loadAll} style={styles.retry} />
-        </View>
+        <StatusLine text={oneFailed.text} action={{ label: "Try again", onPress: loadAll }} style={styles.status} />
       ) : null}
       {several
         ? failures.map((f) => (
@@ -223,9 +216,8 @@ export default function Recent() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  status: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm },
+  status: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   failed: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, gap: 2 },
   list: { paddingBottom: spacing.xxl },
   center: { textAlign: "center", padding: spacing.xl },
-  retry: { alignSelf: "flex-start" },
 });

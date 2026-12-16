@@ -18,7 +18,7 @@ import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from ".
 import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
 import { layout, radius, spacing, type, useTheme } from "../src/theme";
-import { Button, Card } from "../src/ui";
+import { Button, Card, StatusLine } from "../src/ui";
 import { useSettings } from "../src/useSettings";
 
 const TURN_OFF_REASON = "Turn off Face ID for allowing";
@@ -193,9 +193,7 @@ export default function Settings() {
           <SwitchRow label="A turn finishes" value={shows("turns")} disabled={stuck} first={false} onValueChange={flipTurns} />
           <SwitchRow label="A session hits an error" value={shows("errors")} disabled={stuck} first={false} onValueChange={flipErrors} />
           {pushWords !== null ? (
-            <View accessibilityLiveRegion="polite" style={styles.words}>
-              <Text style={[type.caption, { color: theme.fg }]}>{pushWords}</Text>
-            </View>
+            <StatusLine text={pushWords} size="caption" style={styles.words} />
           ) : null}
         </Card>
 
@@ -206,9 +204,7 @@ export default function Settings() {
               {"While the app is away, your Macs start it with no names or commands: only whether a session runs or waits, and since when."}
             </Text>
             {liveError ? (
-              <View accessibilityLiveRegion="polite" style={styles.words}>
-                <Text style={[type.caption, { color: theme.fg }]}>{NOT_SAVED}</Text>
-              </View>
+              <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
             ) : null}
           </Card>
         ) : null}
@@ -219,9 +215,7 @@ export default function Settings() {
             {"Allowing an agent's request asks for Face ID. Full access always asks."}
           </Text>
           {error ? (
-            <View accessibilityLiveRegion="polite" style={styles.words}>
-              <Text style={[type.caption, { color: theme.fg }]}>{NOT_SAVED}</Text>
-            </View>
+            <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
           ) : null}
         </Card>
 
@@ -311,9 +305,7 @@ const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: 
         </View>
       )}
       {error ? (
-        <View accessibilityLiveRegion="polite" style={styles.words}>
-          <Text style={[type.caption, { color: theme.fg }]}>{NOT_SAVED}</Text>
-        </View>
+        <StatusLine text={NOT_SAVED} size="caption" style={styles.words} />
       ) : null}
     </View>
   );
