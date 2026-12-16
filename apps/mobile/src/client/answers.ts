@@ -11,7 +11,7 @@ import { isObj } from "../util/guards";
 /** The most files a `changes` answer holds (the hub's own limit); the rest are counted. */
 export const MAX_FILES = 500;
 /** The longest path the hub lists, in characters (its own limit); a longer one is not a file. */
-export const MAX_PATH_CHARS = FIELD_CHARS;
+const MAX_PATH_CHARS = FIELD_CHARS;
 
 /** A listed file: `path` cleaned, for showing and matching; `raw` the hub's own, exactly, for
  * asking for its diff and for telling files apart. Never draw `raw`. */

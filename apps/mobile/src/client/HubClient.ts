@@ -106,8 +106,8 @@ export interface HubClientOptions {
 }
 
 /** A `rate_limited` or `timeout` refusal of a subscribe is retried this many times, this far apart. */
-export const SUBSCRIBE_RETRIES = 3;
-export const SUBSCRIBE_RETRY_MS = 5_000;
+const SUBSCRIBE_RETRIES = 3;
+const SUBSCRIBE_RETRY_MS = 5_000;
 
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
 export const REQUEST_TIMEOUT_MS = 45_000;
@@ -119,11 +119,11 @@ export const PAIR_TIMEOUT_MS = 130_000;
  * crates/octet-hub/src/relay.rs), past which the hub has let the connection go. */
 export const PAIR_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** A request that times out takes the link down only if nothing came over it for this long. */
-export const QUIET_MS = 10_000;
+const QUIET_MS = 10_000;
 export const HANDSHAKE_TIMEOUT_MS = 15_000;
-export const BATCH_INTERVAL_MS = 50;
+const BATCH_INTERVAL_MS = 50;
 /** A link ready this long counts as good: its drop starts the backoff over. */
-export const STABLE_MS = 10_000;
+const STABLE_MS = 10_000;
 /** While ready and quiet, the channel's ping goes out this often; with no answer within
  * `PING_TIMEOUT_MS` the link is dead. */
 export const PING_INTERVAL_MS = 25_000;
@@ -140,7 +140,7 @@ interface Pending {
 /** The most UTF-16 units kept of a commit's refusal: git's own words, which the hub clips to the
  * last 2,000 characters (`GIT_WORDS`, crates/octet-hub/src/git.rs, counted in Unicode scalars),
  * where a hook puts its summary. A scalar is at most two units, so the hub's words come whole. */
-export const COMMIT_WORDS_CHARS = 4_000;
+const COMMIT_WORDS_CHARS = 4_000;
 
 /** A command as the frame the hub reads. One past the hub's MAX_MESSAGE would make it end the
  * whole channel, so it is refused here instead (`TooLarge`), never sent. The prompt limit counts
