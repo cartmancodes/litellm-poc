@@ -125,8 +125,9 @@ export class IslandDenies {
     }
     if (!this.o.inFront()) {
       const body: RequestBody = { type: "answer", session: raw, approval: held.approval, allow: false };
-      // A Deny the Mac refused for good would be refused again: only one with no answer, or a
-      // "not now", waits for the link.
+      // A Deny the Mac refused for good (`invalid`, `not_allowed`, `turn_open`) would be refused
+      // again: any other end (no answer, a "not now", a refusal the phone does not know) waits for
+      // the link.
       void this.o.fleet
         .sendInBackground(mac, body)
         .then((result) => {

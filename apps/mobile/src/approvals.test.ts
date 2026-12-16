@@ -10,7 +10,7 @@ import { keyOf } from "./macs";
 import { saveSettings } from "./persist";
 import type { SessionInfo } from "./protocol";
 import { octetStore } from "./store";
-import { gist, waiting } from "./testing/builders";
+import { gist, info, waiting } from "./testing/builders";
 import { stubSend } from "./testing/fakes";
 import { M, applyFor, applyM, k } from "./testing/keys";
 import { flush } from "./testing/ui";
@@ -155,10 +155,10 @@ describe("useAllowAll", () => {
   };
 
   /** The hook over two whole approvals on Mac M, ready, its tab up and nothing over it, unless
-   * `over` says otherwise. `update` renders it again with some props changed. */
+   * `over` says otherwise (cards `over` lists are what the store already has: it is left alone).
+   * `update` renders it again with some props changed. */
   async function mount(over: Partial<Props> = {}, send = acks()) {
     let props: Props = {
-      needs: two(),
       ready: new Set([M]),
       macs: new Map([[M, "mac"]]),
       showing: true,
@@ -166,6 +166,7 @@ describe("useAllowAll", () => {
       send: stubSend(send),
       ledger: createAnswerLedger(),
       ...over,
+      needs: over.needs ?? two(),
     };
     const hook = await renderHook((p: Props) => useAllowAll(p), { initialProps: props });
     const update = async (next: Partial<Props>) => {
@@ -337,6 +338,19 @@ describe("useAllowAll", () => {
     await update({ needs: listed([waiting("b", gist(3), { last_activity: 20 }), waiting("c", gist(4), { last_activity: 10 })]) });
     await pass();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("answers only its session's front approval in the store as Face ID passes, before the cards draw again", async () => {
+    const pass = deferAuth();
+    const { result, send } = await mount();
+    await flush(ARM_MS);
+    await act(async () => result.current.press());
+    // The store moves on while Face ID is up and the cards have not drawn it yet: a is answered at
+    // the desk and b asks something else.
+    applyM(octetStore, [{ v: 1, type: "sessions", sessions: [info("a", { last_activity: 30 }), waiting("b", gist(3), { last_activity: 20 })] }] as never);
+    await pass();
+    expect(send).not.toHaveBeenCalled();
+    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
   });
 
   it("answers nothing if the cards are covered when Face ID passes", async () => {

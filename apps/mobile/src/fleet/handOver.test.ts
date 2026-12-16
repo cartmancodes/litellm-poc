@@ -86,6 +86,8 @@ describe("a background send", () => {
     ["the session's link dropped with it waiting", "unavailable"],
     ["the phone is unpaired there", "unpaired"],
     ["the phone was revoked there", "revoked"],
+    // `refused` frames are not checked for their code: a newer hub's may come as it is.
+    ["the refusal is one the phone does not know", "not_yet" as RefusalCode],
   ] as const)("is lost when %s (%s)", async (_why, code) => {
     expect(await answered(refusal(code))).toBe("lost");
   });
