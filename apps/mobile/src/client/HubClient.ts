@@ -1,86 +1,20 @@
-import type {
-  AckFrame,
-  Cursor,
-  DiffFrame,
-  FromPhone,
-  RecentFrame,
-  RefusalCode,
-  RefusedFrame,
-  ToPhone,
-} from "../protocol";
+import type { Cursor, RefusalCode, RefusedFrame } from "../protocol";
 import { MAX_MESSAGE, PROTOCOL_VERSION } from "../protocol";
-import { SHORT_CHARS, field } from "../model/text";
+import { SHORT_CHARS } from "../model/text";
 import { timeoutSchedule, type Schedule } from "../util/schedule";
 import { utf8Length } from "../util/utf8";
 import { NO_ANSWER, UNREACHABLE } from "../words";
-import { cleanChanges, cleanDiff, type ChangesAnswer } from "./answers";
+import { cleanChanges, cleanDiff } from "./answers";
 import { Backoff } from "./backoff";
 import { Cursors } from "./cursors";
 import { parseFrame } from "./frames";
 import type { KeyPair } from "./noise";
+import { pairOver } from "./pairing";
+import { Refusal, refusalOf, type Ack, type BatchItem, type HubState, type RequestBody, type Socket, type SocketFactory } from "./types";
 
-export type HubState = "connecting" | "authenticating" | "ready" | "offline" | "unpaired";
-
-/** What the client needs of a socket to the hub: whole JSON frames each way over the encrypted
- * channel (secureSocket.ts), opened once its handshake is done. Tests use a fake. */
-export interface Socket {
-  send(text: string): void;
-  close(): void;
-  /** Sends the channel's own ping, which the hub answers with `onpong`; false when it cannot (the
-   * last ping is still unanswered, or the channel failed): the link is dead. */
-  ping(): boolean;
-  onmessage?: (text: string) => void;
-  onopen?: () => void;
-  onclose?: (code: number) => void;
-  /** The hub answered the last `ping`. */
-  onpong?: () => void;
-}
-export type SocketFactory = (url: string) => Socket;
-
-/** Not a wire frame: the client's note, in a batch, that a session's replay is over (the hub
- * acks a subscribe after the replay's last record, and the ack itself stays in the client). */
-export interface ReplayedMark {
-  type: "replayed";
-  session: string;
-}
-
-/** What a batch carries: the hub's frames, in order, and the client's replayed marks among them. */
-export type BatchItem = ToPhone | ReplayedMark;
-
-/** What answers a request: `ack`, or the frame of the same name for `recent`, `changes` and
- * `diff` (the last two cleaned, answers.ts). */
-export type Ack = AckFrame | RecentFrame | ChangesAnswer | DiffFrame;
-
-/**
- * A command that was not done. `code` is the hub's, or one of two the phone makes up:
- * - `unsent`: the command never left the phone (no link yet, or the socket was already closed).
- *   It is safe to offer the user a resend.
- * - `lost`: it was sent and the outcome is unknown (the link dropped, or no answer in 45 s). Never
- *   resend automatically, and offer a resend only after the user has looked at the session.
- * The hub's own `timeout` (a session that did not answer) is a `lost` too. Any other hub code is
- * a definite no: `busy`, `rate_limited` and `unavailable` may be offered again later, the rest
- * (`not_allowed`, `invalid`, `turn_open`, ...) only after something changed.
- */
-export class Refusal extends Error {
-  readonly code: RefusalCode | "unsent" | "lost";
-
-  constructor(code: RefusalCode | "unsent" | "lost", reason: string) {
-    super(reason);
-    Object.setPrototypeOf(this, new.target.prototype);
-    this.name = "Refusal";
-    this.code = code;
-  }
-}
-
-/** The commands `request` sends, without the `v` and `req` it adds. Connection and
- * subscription commands have their own methods. */
-export type RequestBody = FromPhone extends infer C
-  ? C extends { type: "hello" | "pair" | "subscribe" | "unsubscribe" }
-    ? never
-    : C extends FromPhone
-      ? Omit<C, "v" | "req">
-      : never
-  : never;
+// The shared types live in types.ts; importers keep reaching them here.
+export type { Ack, BatchItem, HubState, ReplayedMark, RequestBody, Socket, SocketFactory } from "./types";
+export { Refusal };
 
 export interface HubClientOptions {
   /** The relay the pairing link named, `wss://<authority>/` (`ws://` in development). */
@@ -111,13 +45,6 @@ const SUBSCRIBE_RETRY_MS = 5_000;
 
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
 export const REQUEST_TIMEOUT_MS = 45_000;
-/** How long a pairing waits for `paired`: the two minutes the owner has to answer at the Mac, and a
- * margin. */
-export const PAIR_TIMEOUT_MS = 130_000;
-/** How long a pairing waits for its channel to open (the Noise handshake through the relay): the
- * hub's own deadline from a phone's connect to its first frame (`FIRST_FRAME_WITHIN`,
- * crates/octet-hub/src/relay.rs), past which the hub has let the connection go. */
-export const PAIR_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** A request that times out takes the link down only if nothing came over it for this long. */
 const QUIET_MS = 10_000;
 export const HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -164,9 +91,6 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
     return false;
   }
 }
-
-/** A refusal's words, as the user will read them: the hub's, cleaned and clipped to `limit`. */
-const refusalOf = (frame: RefusedFrame, limit = SHORT_CHARS): Refusal => new Refusal(frame.code ?? "invalid", field(frame.reason, limit));
 
 const isUnpaired = (code: RefusalCode | null | undefined): boolean =>
   code === "unpaired" || code === "revoked";
@@ -287,67 +211,24 @@ export class HubClient {
    * with the device's name and the Mac's (as the hub sent it, untrusted) on `paired`, rejects with
    * the hub's refusal, or `lost` when the connection goes, its channel has not opened in 10 s, or
    * no answer comes in 130 s. The hub closes the paired connection: `start()` then connects again
-   * and says hello.
+   * and says hello. `stop()` ends a pairing still out (`lost`). The exchange is pairOver's
+   * (pairing.ts).
    */
   pair(secret: string, name: string, platform: string, onCode: (code: string) => void): Promise<{ device: string; name: string }> {
     if (this.keyValue === null) return Promise.reject(new Refusal("unsent", UNREACHABLE));
-    return new Promise((resolve, reject) => {
-      const socket = this.factory(this.socketUrl);
-      const req = this.nextReq++;
-      let done = false;
-      const cancelTimer = this.schedule(
-        () => finish(() => reject(new Refusal("lost", NO_ANSWER))),
-        PAIR_TIMEOUT_MS,
-      );
-      // Until the channel opens: a handshake that has not finished by the hub's deadline never will.
-      let cancelHandshake: (() => void) | null = this.schedule(() => abort(), PAIR_HANDSHAKE_TIMEOUT_MS);
-      const finish = (settle: () => void): void => {
-        if (done) return;
-        done = true;
-        cancelTimer();
-        cancelHandshake?.();
-        cancelHandshake = null;
-        this.pairings.delete(abort);
-        socket.onopen = socket.onmessage = socket.onclose = undefined;
-        try {
-          socket.close();
-        } catch {
-          // Already closed.
-        }
-        settle();
-      };
-      const abort = (): void => finish(() => reject(new Refusal("lost", UNREACHABLE)));
-      this.pairings.add(abort);
-
-      socket.onopen = () => {
-        cancelHandshake?.();
-        cancelHandshake = null;
-        const command = { v: PROTOCOL_VERSION, type: "pair", req, secret, name, platform };
-        try {
-          socket.send(JSON.stringify(command));
-        } catch {
-          finish(() => reject(new Refusal("unsent", UNREACHABLE)));
-        }
-      };
-      socket.onmessage = (text) => {
-        const frame = parseFrame(text);
-        if (!frame) {
-          // Not a frame: dropped.
-        } else if (frame.type === "pair_code" && frame.req === req) {
-          try {
-            onCode(frame.code);
-          } catch {
-            // The screen's failure is not the pairing's.
-          }
-        } else if (frame.type === "paired") {
-          const mac = typeof frame.name === "string" ? frame.name : "";
-          finish(() => resolve({ device: frame.device, name: mac }));
-        } else if (frame.type === "refused") {
-          finish(() => reject(refusalOf(frame)));
-        }
-      };
-      socket.onclose = abort;
-    });
+    let socket: Socket;
+    try {
+      socket = this.factory(this.socketUrl);
+    } catch (error) {
+      return Promise.reject(error); // rejects, as every other failure to pair does; never throws
+    }
+    const attempt = pairOver(socket, this.schedule, this.nextReq++, { secret, name, platform }, onCode);
+    this.pairings.add(attempt.abort);
+    const over = (): void => {
+      this.pairings.delete(attempt.abort);
+    };
+    attempt.done.then(over, over);
+    return attempt.done;
   }
 
   /** Connects (foreground). Does nothing when running already, or with no key. */
@@ -492,14 +373,12 @@ export class HubClient {
       if (this.socket !== socket || this.keyValue === null) return;
       this.setState("authenticating");
       // No token: the hub knows the phone by the key its handshake proved.
-      socket.send(
-        JSON.stringify({
-          v: PROTOCOL_VERSION,
-          type: "hello",
-          req: this.nextReq++,
-          ...(this.background ? { background: true } : {}),
-        }),
-      );
+      const hello = { v: PROTOCOL_VERSION, type: "hello", req: this.nextReq++, ...(this.background ? { background: true } : {}) };
+      try {
+        socket.send(JSON.stringify(hello));
+      } catch {
+        this.lost(); // a channel that cannot take its hello is as good as dead
+      }
     };
     socket.onmessage = (text) => {
       if (this.socket === socket) this.handle(text);

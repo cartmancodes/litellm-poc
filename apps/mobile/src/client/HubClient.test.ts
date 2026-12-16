@@ -4,8 +4,6 @@ import { utf8Length } from "../util/utf8";
 import { MAX_FRAME_BYTES } from "./frames";
 import {
   HubClient,
-  PAIR_HANDSHAKE_TIMEOUT_MS,
-  PAIR_TIMEOUT_MS,
   PING_INTERVAL_MS,
   PING_TIMEOUT_MS,
   REQUEST_TIMEOUT_MS,
@@ -130,10 +128,9 @@ describe("connecting", () => {
   });
 });
 
+// The pairing exchange itself is pairOver's (pairing.test.ts); these are what the client adds:
+// the key it pairs with, a socket and a req of its own, the main state left alone, and `stop()`.
 describe("pairing", () => {
-  /** The pair command a pairing socket sent. */
-  const pairOf = (r: Rig) => r.sockets.last.commandsOf("pair")[0];
-
   it("pairs with its key, and says hello on a connection of its own once paired", async () => {
     const r = rig();
     const codes: string[] = [];
@@ -144,7 +141,7 @@ describe("pairing", () => {
     expect(socket.commands()).toEqual([
       { v: 1, type: "pair", req: expect.any(Number), secret: "s3cret", name: "My phone", platform: "ios" },
     ]);
-    socket.receive({ type: "pair_code", req: pairOf(r)?.req, code: "482913" });
+    socket.receive({ type: "pair_code", req: socket.commandsOf("pair")[0]?.req, code: "482913" });
     socket.receive({ type: "paired", device: "My phone", name: "studio" });
     await expect(pending).resolves.toEqual({ device: "My phone", name: "studio" });
     expect(codes).toEqual(["482913"]);
@@ -164,64 +161,6 @@ describe("pairing", () => {
     expect(r.client.key).toBe(KEY);
   });
 
-  it("pair_reports_the_hubs_code_before_paired", async () => {
-    const r = rig();
-    const seen: string[] = [];
-    const pending = r.client.pair("s", "p", "ios", (code) => seen.push(`code ${code}`));
-    void pending.then(() => seen.push("paired"));
-    r.sockets.last.open();
-    const req = pairOf(r)?.req;
-    // A code for another req, or one that is not six digits, is not this pairing's.
-    r.sockets.last.receive({ type: "pair_code", req: (req as number) + 1, code: "111111" });
-    r.sockets.last.receive({ type: "pair_code", req, code: "12345" });
-    r.sockets.last.receive({ type: "pair_code", req, code: "12345a" });
-    await Promise.resolve();
-    expect(seen).toEqual([]);
-    r.sockets.last.receive({ type: "pair_code", req, code: "007431" });
-    expect(seen).toEqual(["code 007431"]);
-    r.sockets.last.receive({ type: "paired", device: "p", name: "mac" });
-    await pending;
-    expect(seen).toEqual(["code 007431", "paired"]);
-  });
-
-  it("pair_waits_130_seconds_and_not_45", async () => {
-    expect(PAIR_TIMEOUT_MS).toBe(130_000);
-    const r = rig();
-    let settled = false;
-    const pending = r.client.pair("s", "p", "ios", () => undefined);
-    pending.catch(() => undefined).finally(() => (settled = true));
-    r.sockets.last.open();
-    r.sockets.last.receive({ type: "pair_code", req: pairOf(r)?.req, code: "482913" });
-    r.clock.advance(REQUEST_TIMEOUT_MS);
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    expect(r.sockets.last.closed).toBe(false);
-    r.clock.advance(PAIR_TIMEOUT_MS - REQUEST_TIMEOUT_MS - 1);
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    r.clock.advance(1);
-    await expect(pending).rejects.toMatchObject({ code: "lost", message: "The Mac did not answer in time" });
-    expect(r.sockets.last.closed).toBe(true);
-  });
-
-  it("a_pairing_whose_handshake_never_completes_fails_in_10_seconds", async () => {
-    // The hub drops a phone not past its first frame 10 s after its connect: a channel that has not
-    // opened by then never will (a relay that took the socket and is gone, say).
-    expect(PAIR_HANDSHAKE_TIMEOUT_MS).toBe(10_000);
-    const r = rig();
-    let settled = false;
-    const pending = r.client.pair("s", "p", "ios", () => undefined);
-    pending.catch(() => undefined).finally(() => (settled = true));
-    r.clock.advance(PAIR_HANDSHAKE_TIMEOUT_MS - 1);
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    r.clock.advance(1);
-    await expect(pending).rejects.toMatchObject({ code: "lost", message: "Can't reach your Mac" });
-    expect(r.sockets.last.closed).toBe(true);
-    expect(r.clock.pending).toBe(0);
-    expect(r.states).toEqual([]);
-  });
-
   it("a refused pairing rejects with the hub's code and leaves the main state alone", async () => {
     const r = rig();
     const pending = r.client.pair("bad", "p", "ios", () => undefined);
@@ -233,17 +172,34 @@ describe("pairing", () => {
     expect(r.client.key).toBe(KEY);
   });
 
-  it("a pairing that is cut off or silent rejects", async () => {
+  it("stop ends every pairing out, each on a socket and a req of its own, and leaves no timer", async () => {
     const r = rig();
-    const cut = r.client.pair("s", "p", "ios", () => undefined);
-    r.sockets.last.open();
-    r.sockets.last.drop(4404);
-    await expect(cut).rejects.toMatchObject({ code: "lost" });
+    const first = r.client.pair("s", "p", "ios", () => undefined);
+    const second = r.client.pair("s", "p", "ios", () => undefined);
+    const [a, b] = r.sockets.all;
+    a?.open();
+    b?.open();
+    expect(a?.commandsOf("pair")[0]?.req).not.toBe(b?.commandsOf("pair")[0]?.req);
+    r.client.stop();
+    await expect(first).rejects.toMatchObject({ code: "lost", message: "Can't reach your Mac" });
+    await expect(second).rejects.toMatchObject({ code: "lost", message: "Can't reach your Mac" });
+    expect(r.sockets.all.map((s) => s.closed)).toEqual([true, true]);
+    expect(r.clock.pending).toBe(0);
+  });
 
-    const silent = r.client.pair("s", "p", "ios", () => undefined);
-    r.clock.advance(PAIR_TIMEOUT_MS);
-    await expect(silent).rejects.toMatchObject({ code: "lost" });
-    expect(r.sockets.last.closed).toBe(true);
+  it("a socket that cannot be made rejects the pairing; pair never throws", async () => {
+    const client = new HubClient({
+      ...identityOf("mac", KEY),
+      factory: () => {
+        throw new Error("no socket");
+      },
+      schedule: new FakeClock().schedule,
+    });
+    let pending: Promise<unknown> = Promise.resolve();
+    expect(() => {
+      pending = client.pair("s", "p", "ios", () => undefined);
+    }).not.toThrow();
+    await expect(pending).rejects.toThrow("no socket");
   });
 
   it("a client with no key cannot pair", async () => {
@@ -278,7 +234,7 @@ describe("requests", () => {
     expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
   });
 
-  it("a refusal's reason is cleaned of escapes and clipped, for requests, subscribes and pairing", async () => {
+  it("a refusal's reason is cleaned of escapes and clipped, for requests and subscribes", async () => {
     const hostile = "\u001b[2J\u001b]0;pwned\u0007Not \u202eallowed" + "!".repeat(10_000);
     const r = rig();
     ready(r);
@@ -295,14 +251,7 @@ describe("requests", () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]?.startsWith("Not allowed!")).toBe(true);
     expect(failed[0]?.length).toBe(512);
-
-    const p = rig();
-    const pairing = p.client.pair("bad", "p", "ios", () => undefined);
-    p.sockets.last.open();
-    p.sockets.last.receive({ type: "refused", req: p.sockets.last.commands()[0]?.req, code: "invalid", reason: hostile });
-    const pairRefusal = (await pairing.catch((e: unknown) => e)) as Refusal;
-    expect(pairRefusal.message.startsWith("Not allowed!")).toBe(true);
-    expect(pairRefusal.message.length).toBe(512);
+    // A pairing's refusal is cleaned the same way (pairing.test.ts).
   });
 
   it("a commit's refusal keeps the hub's 2,000 characters whole, emoji too: a hook's words, as the hub clipped them", async () => {
@@ -589,21 +538,6 @@ describe("requests", () => {
     await expect(r.client.request({ type: "cancel", session: "s" })).rejects.toMatchObject({ code: "unsent" });
     expect(r.clock.pending).toBe(1); // the keepalive; the request left no timer
   });
-
-  it("a pairing whose socket throws on send or close rejects unsent", async () => {
-    const r = rig();
-    const pending = r.client.pair("s", "p", "ios", () => undefined);
-    const socket = r.sockets.last;
-    socket.send = () => {
-      throw new Error("closed");
-    };
-    socket.close = () => {
-      throw new Error("closed");
-    };
-    socket.open();
-    await expect(pending).rejects.toMatchObject({ code: "unsent" });
-    expect(r.clock.pending).toBe(0);
-  });
 });
 
 describe("reconnecting", () => {
@@ -644,6 +578,20 @@ describe("reconnecting", () => {
     const before = r.sockets.all.length;
     r.client.start();
     expect(r.sockets.all).toHaveLength(before + 1);
+  });
+
+  it("a hello that cannot be written drops the link and tries again", () => {
+    const r = rig();
+    r.client.start();
+    r.sockets.last.failSend = true;
+    expect(() => r.sockets.last.open()).not.toThrow();
+    expect(r.client.state).toBe("offline");
+    expect(r.sockets.all[0]?.closed).toBe(true);
+    // The backoff's first wait, as for a socket that dropped.
+    r.clock.advance(499);
+    expect(r.sockets.all).toHaveLength(1);
+    r.clock.advance(1);
+    expect(r.sockets.all).toHaveLength(2);
   });
 
   it("a welcome that drops within 10 s does not start the climb over", () => {

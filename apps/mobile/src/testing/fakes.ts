@@ -13,6 +13,8 @@ export class FakeSocket implements Socket {
   closed = false;
   /** The encrypted pings the client sent, as the channel counts them. */
   pings = 0;
+  /** When true, `send` throws, as a socket the channel has already closed does. */
+  failSend = false;
   /** A ping is waiting for its pong: the channel refuses another until it comes. */
   private awaiting = false;
   onmessage?: (text: string) => void;
@@ -23,6 +25,7 @@ export class FakeSocket implements Socket {
   constructor(readonly url: string) {}
 
   send(text: string): void {
+    if (this.failSend) throw new Error("closed");
     this.sent.push(text);
   }
 
