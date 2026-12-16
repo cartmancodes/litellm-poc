@@ -3,18 +3,15 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BAR_CELLS, STATUS_WORDS, barCells, splitPath, type DiffLine } from "../changes";
 import type { ListedFile } from "../client/answers";
-import { MONO, dark, light, spacing, type, useTheme, type Theme } from "../theme";
-
-/** The page's side margin, which a diff's lines run past to the screen's edges. */
-export const SIDE = 20;
+import { MONO, layout, spacing, themed, type, type Theme } from "../theme";
 
 function makeStyles(theme: Theme) {
   const code = { fontFamily: MONO, fontSize: 12, lineHeight: 20 };
-  const line = { flexDirection: "row" as const, paddingHorizontal: SIDE };
+  const line = { flexDirection: "row" as const, paddingHorizontal: layout.side };
   return StyleSheet.create({
     row: {
       minHeight: 56,
-      marginHorizontal: SIDE,
+      marginHorizontal: layout.side,
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.md,
@@ -36,13 +33,11 @@ function makeStyles(theme: Theme) {
     code: { ...code, flex: 1, color: theme.fg },
     muted: { ...code, flex: 1, color: theme.muted },
     struck: { ...code, flex: 1, color: theme.muted, textDecorationLine: "line-through" },
-    note: { ...type.label, paddingHorizontal: SIDE, paddingVertical: spacing.sm, color: theme.muted },
-    words: { ...type.body, paddingHorizontal: SIDE, paddingVertical: spacing.sm, color: theme.fg },
+    note: { ...type.label, paddingHorizontal: layout.side, paddingVertical: spacing.sm, color: theme.muted },
+    words: { ...type.body, paddingHorizontal: layout.side, paddingVertical: spacing.sm, color: theme.fg },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
-const stylesOf = (theme: Theme) => (theme === light ? LIGHT : DARK);
+const useStyles = themed(makeStyles);
 
 const OPEN = { expanded: true, disabled: false } as const;
 const SHUT = { expanded: false, disabled: false } as const;
@@ -62,7 +57,7 @@ interface FileRowProps {
 /** One changed file: its status letter (muted), name over its directory, "+a −d", and a bar of
  * five cells, one accent cell per 8 lines changed. A tap opens or closes its diff. */
 export const FileRow = memo(function FileRow({ file, open, off, onToggle }: FileRowProps) {
-  const s = stylesOf(useTheme());
+  const s = useStyles();
   const { name, dir } = splitPath(file.path);
   const on = barCells(file.add, file.del);
   const toggle = useCallback(() => onToggle(file.raw), [onToggle, file.raw]);
@@ -96,7 +91,7 @@ export const FileRow = memo(function FileRow({ file, open, off, onToggle }: File
 /** One line of a diff: `+` on the selected background with an accent sign, `−` muted and struck
  * through, a hunk's `@@` muted, the rest plain. Plain text only. */
 export const DiffLineRow = memo(function DiffLineRow({ line }: { line: DiffLine }) {
-  const s = stylesOf(useTheme());
+  const s = useStyles();
   const code = line.kind === "del" ? s.struck : line.kind === "hunk" ? s.muted : s.code;
   return (
     <View testID="diff-line" style={line.kind === "add" ? s.added : s.line}>
@@ -111,6 +106,6 @@ export const DiffLineRow = memo(function DiffLineRow({ line }: { line: DiffLine 
 /** A line under an open file: loading, a note (clipped, binary), muted; or a refusal, the hub's
  * words in fg. */
 export const DiffNote = memo(function DiffNote({ text, words }: { text: string; words: boolean }) {
-  const s = stylesOf(useTheme());
+  const s = useStyles();
   return <Text style={words ? s.words : s.note}>{text}</Text>;
 });

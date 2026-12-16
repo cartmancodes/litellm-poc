@@ -6,7 +6,7 @@ import { lightTap } from "../haptics";
 import type { CommandName, Engine, Mode, Phase } from "../protocol";
 import { shortId } from "../session";
 import { octetStore, useDraft, useReplying, useSent } from "../store";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "./deskCommand";
 import { KeyBar } from "./KeyBar";
@@ -60,7 +60,7 @@ export function nextMode(current: Mode, offered: readonly Mode[] | null): Mode |
   return next === undefined || next === current ? null : next;
 }
 
-function makeStyles(theme: Theme) {
+function makeSheet(theme: Theme) {
   return StyleSheet.create({
     notes: { marginHorizontal: 14, marginBottom: spacing.xs, gap: spacing.xs },
     note: { ...type.label, color: theme.muted },
@@ -68,7 +68,7 @@ function makeStyles(theme: Theme) {
     failureText: { ...type.label, color: theme.fg, flex: 1 },
     retry: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.sm },
     retryText: { ...type.body, color: theme.accent },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     line: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -96,14 +96,12 @@ function makeStyles(theme: Theme) {
     },
   });
 }
-type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
-const lineLooks = (s: Styles) => ({ ready: [s.line, s.ready], waiting: [s.line] });
-const LINES = new Map([
-  [DARK, lineLooks(DARK)],
-  [LIGHT, lineLooks(LIGHT)],
-]);
+type Sheet = ReturnType<typeof makeSheet>;
+const lineLooks = (s: Sheet) => ({ ready: [s.line, s.ready], waiting: [s.line] });
+const useStyles = themed((theme) => {
+  const s = makeSheet(theme);
+  return { ...s, looks: lineLooks(s) };
+});
 
 interface PromptLineProps {
   session: string;
@@ -157,7 +155,7 @@ export const PromptLine = memo(function PromptLine({
   onCovered,
 }: PromptLineProps) {
   const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const alive = useAlive();
   const field = useRef<TextInput>(null);
   const [text, setText] = useState("");
@@ -429,7 +427,7 @@ export const PromptLine = memo(function PromptLine({
   const values = useMemo(() => ({ "/model": model ?? "", "/mode": currentMode, "/session": shortId(session) }), [model, currentMode, session]);
   const sendLabel = target ? `Run ${target.cmd}` : steers ? "Steer" : running ? "Queue" : "Send";
   const failed = prompt.failed ?? control.failed ?? desk.failed;
-  const looks = LINES.get(s) ?? lineLooks(s);
+  const looks = s.looks;
   return (
     <View>
       <SlashMenu matches={matches} values={values} disabled={slashOff} onRun={runSlash} />

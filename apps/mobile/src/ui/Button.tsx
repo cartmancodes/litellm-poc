@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 
-import { radius, spacing, type, useTheme } from "../theme";
+import { dim, radius, spacing, type, useTheme } from "../theme";
 
 interface ButtonProps {
   label: string;
@@ -72,5 +72,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.card,
   },
-  off: { opacity: 0.4 },
+  off: { opacity: dim.off },
 });

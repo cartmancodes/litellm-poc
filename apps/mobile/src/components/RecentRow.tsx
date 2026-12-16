@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { startedAgo, type RecentItem } from "../recent";
 import { clipLabel, engineName, sessionName } from "../sessions";
-import { radius, spacing, type, useTheme } from "../theme";
+import { dim, radius, spacing, type, useTheme } from "../theme";
 
 interface RecentRowProps {
   item: RecentItem;
@@ -76,5 +76,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
   },
-  off: { opacity: 0.4 },
+  off: { opacity: dim.off },
 });

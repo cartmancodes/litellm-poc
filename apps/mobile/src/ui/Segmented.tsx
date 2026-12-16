@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { radius, type, useTheme, type Theme } from "../theme";
+import { dim, radius, type, useTheme, type Theme } from "../theme";
 
 export interface SegmentedOption<K extends string> {
   key: K;
@@ -61,6 +61,6 @@ const Segment = memo(SegmentImpl) as typeof SegmentImpl;
 
 const styles = StyleSheet.create({
   box: { flexDirection: "row", gap: 4, padding: 3, borderWidth: 1, borderRadius: radius.card },
-  off: { opacity: 0.4 },
+  off: { opacity: dim.off },
   segment: { flex: 1, minHeight: 44, borderRadius: 9, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
 });

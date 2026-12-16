@@ -3,7 +3,7 @@
 import { memo } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dark, layout, radius, spacing, themed, type, type Theme } from "../theme";
 import { Button } from "../ui";
 
 /** /new's question, which the sheet puts to the user before anything is sent. */
@@ -19,7 +19,7 @@ function makeStyles(theme: Theme) {
       borderTopRightRadius: radius.lg,
       borderColor: theme.edge,
       borderWidth: 1,
-      paddingHorizontal: 20,
+      paddingHorizontal: layout.side,
       paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
       gap: spacing.md,
@@ -32,8 +32,7 @@ function makeStyles(theme: Theme) {
     buttons: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 interface CommandSheetProps {
   /** "Session", "Help". */
@@ -46,8 +45,7 @@ interface CommandSheetProps {
 
 /** An ack's text in a sheet: monospace, selectable, with Close. */
 export const CommandSheet = memo(function CommandSheet({ title, text, onClose }: CommandSheetProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   return (
     <Modal testID="command-sheet" visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.root}>
@@ -82,8 +80,7 @@ interface FreshConfirmProps {
 
 /** The ask before /new: nothing is sent until Start fresh. */
 export const FreshConfirm = memo(function FreshConfirm({ offline, onStart, onCancel }: FreshConfirmProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   return (
     <Modal testID="fresh-confirm" visible transparent animationType="slide" onRequestClose={onCancel}>
       <View style={s.root}>

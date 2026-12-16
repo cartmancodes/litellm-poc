@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { SessionState } from "../model/session";
 import { goalTurns, queueWords, queuedCount } from "../session";
-import { dark, light, spacing, type, useTheme, type Theme } from "../theme";
+import { spacing, themed, type, type Theme } from "../theme";
 
 interface TaskStripProps {
   /** The terminal UI's state: goal, NOW and queue. */
@@ -37,8 +37,7 @@ function makeStyles(theme: Theme) {
     muted: { ...type.caption, color: theme.muted },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 const EXPANDED = { expanded: true } as const;
 const COLLAPSED = { expanded: false } as const;
@@ -46,8 +45,7 @@ const COLLAPSED = { expanded: false } as const;
 /** The terminal UI's Task card: the goal and its turns, what is happening now, and the queue.
  * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text. */
 export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal, open, onOpen }: TaskStripProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const toggle = useCallback(() => onOpen(!open), [onOpen, open]);
   const queue = useMemo(() => queueWords(state), [state]);
   const goal = state?.goal ?? null;

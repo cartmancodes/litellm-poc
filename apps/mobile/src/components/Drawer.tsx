@@ -11,7 +11,7 @@ import { drawerList, drawerRowLabel, drawerSub, type DrawerItem, type DrawerRow 
 import { macStatus } from "../macs";
 import { isSessionPath, openSession } from "../navigation";
 import { useHub, useSessions, useTried } from "../store";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dark, radius, spacing, themed, type, type Theme } from "../theme";
 
 /** The drawer's width, and how long it takes to open or close. */
 export const DRAWER_WIDTH = 304;
@@ -41,7 +41,7 @@ export const edgeBottom = (height: number, insetBottom: number, measured: number
 /** Whether a drag of `dx` across and `dy` down is horizontal: at least twice as wide as tall. */
 const horizontal = (dx: number, dy: number): boolean => Math.abs(dx) >= 2 * Math.abs(dy);
 
-function makeStyles(theme: Theme) {
+function makeSheet(theme: Theme) {
   return StyleSheet.create({
     panel: {
       position: "absolute",
@@ -76,8 +76,12 @@ function makeStyles(theme: Theme) {
     amber: { color: theme.amber },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed((theme) => {
+  const s = makeSheet(theme);
+  return { ...s, rows: { on: [s.row, s.on], off: [s.row] } };
+});
+
+const rowStyle = (s: ReturnType<typeof useStyles>, selected: boolean) => s.rows[selected ? "on" : "off"];
 
 interface RowProps {
   row: DrawerRow;
@@ -99,8 +103,7 @@ const OFF = { selected: false, disabled: true } as const;
 /** One session in the drawer: its name, and a word for where it stands. Both are the Mac's and
  * drawn as text. */
 const SessionRow = memo(function SessionRow({ row, selected, online, grouped = false, onOpen }: RowProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const open = useCallback(() => onOpen(row.id), [onOpen, row.id]);
   const nameColor = selected ? s.accent : online ? s.fg : s.muted;
   const off = grouped && !online;
@@ -112,7 +115,7 @@ const SessionRow = memo(function SessionRow({ row, selected, online, grouped = f
       accessibilityState={off ? (selected ? SELECTED_OFF : OFF) : selected ? SELECTED : NOT_SELECTED}
       disabled={off}
       onPress={open}
-      style={off ? [rowStyle(theme, selected), s.grey] : rowStyle(theme, selected)}
+      style={off ? [rowStyle(s, selected), s.grey] : rowStyle(s, selected)}
     >
       <Text numberOfLines={1} style={[s.name, nameColor]}>
         {row.name}
@@ -121,12 +124,6 @@ const SessionRow = memo(function SessionRow({ row, selected, online, grouped = f
     </Pressable>
   );
 }, sameRow);
-
-const ROWS = {
-  dark: { on: [DARK.row, DARK.on], off: [DARK.row] },
-  light: { on: [LIGHT.row, LIGHT.on], off: [LIGHT.row] },
-};
-const rowStyle = (theme: Theme, selected: boolean) => ROWS[theme === light ? "light" : "dark"][selected ? "on" : "off"];
 
 /** Two rows that draw the same: the list hands each a fresh row object. */
 const sameData = (a: DrawerRow, b: DrawerRow): boolean =>
@@ -157,8 +154,7 @@ const MacRow = memo(
 /** A Mac's header over its sessions: its name, and "asleep" or "connecting…" while it is not
  * ready. It reads only its own Mac. */
 const MacHeader = memo(function MacHeader({ mac }: { mac: string }) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const info = useMac(mac);
   const hub = useHub(mac);
   const tried = useTried(mac);
@@ -212,8 +208,7 @@ export function Drawer() {
 /** The drawer while it is up: it slides in, and out again before `onGone`. */
 function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) {
   const { open, reduce, onGone } = p;
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const nav = useNavigationContainerRef();
@@ -355,7 +350,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
           accessibilityLabel={list.needs > 0 ? `Inbox, ${list.needs} need you` : "Inbox"}
           accessibilityState={selectedInbox ? SELECTED : NOT_SELECTED}
           onPress={goInbox}
-          style={rowStyle(theme, selectedInbox)}
+          style={rowStyle(s, selectedInbox)}
         >
           <Text style={[s.name, selectedInbox ? s.accent : s.fg]}>Inbox</Text>
           {list.needs > 0 ? (
@@ -381,7 +376,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
             accessibilityLabel="Settings"
             accessibilityState={selectedSettings ? SELECTED : NOT_SELECTED}
             onPress={goSettings}
-            style={rowStyle(theme, selectedSettings)}
+            style={rowStyle(s, selectedSettings)}
           >
             <Text style={[s.name, selectedSettings ? s.accent : s.fg]}>Settings</Text>
           </Pressable>

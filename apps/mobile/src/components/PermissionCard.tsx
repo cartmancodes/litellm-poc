@@ -4,7 +4,7 @@ import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, V
 import { useApprovalAnswer, type ApprovalAnswer } from "../approvals";
 import { foldCommand } from "../model/command";
 import type { PendingApproval } from "../model/session";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dim, radius, spacing, themed, type, type Theme } from "../theme";
 import type { Send } from "./send";
 
 export { ARM_MS, NO_FACE_ID } from "../approvals";
@@ -123,14 +123,13 @@ function makeStyles(theme: Theme) {
       borderWidth: 1,
     },
     allow: { borderColor: theme.accent, backgroundColor: theme.selected },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     allowLabel: { ...type.body, color: theme.accent },
     denyLabel: { ...type.body, color: theme.fg },
   });
 }
 type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 /**
  * The Permission card at the foot of the conversation: an amber border with "Permission required
@@ -154,8 +153,7 @@ interface CardProps {
 }
 
 function Card({ approval, more, answer }: CardProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const [full, setFull] = useState(false);
   const { allow: allowNow, deny: denyNow, busy, canAnswer } = answer;
   const allow = useCallback(() => void allowNow(), [allowNow]);

@@ -6,7 +6,7 @@ import { PLAIN_MODES } from "../model/enums";
 import type { CatalogInfo, Engine, Mode, ModelInfo } from "../protocol";
 import { shortId } from "../session";
 import { clipLabel, engineName } from "../sessions";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dark, dim, radius, spacing, themed, type, type Theme } from "../theme";
 import { Segmented, type SegmentedOption } from "../ui";
 import { FullAccessConfirm } from "./FullAccessConfirm";
 import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "./fullAccess";
@@ -89,7 +89,7 @@ function makeStyles(theme: Theme) {
     nameOn: { ...type.body, color: theme.accent, flexShrink: 1 },
     mark: { ...type.body, color: theme.accent },
     status: { ...type.label, color: theme.muted },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     help: { ...type.body, color: theme.muted },
     text: { ...type.body, color: theme.fg },
     failure: { ...type.body, color: theme.fg },
@@ -123,8 +123,7 @@ function makeStyles(theme: Theme) {
   });
 }
 type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 const ON = { selected: true } as const;
 
@@ -226,8 +225,7 @@ export const ModelModeMenu = memo(function ModelModeMenu({
   onClose,
   onInfo,
 }: ModelModeMenuProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const { busy, failed, run, fail } = useAction(send);
   const [asking, setAsking] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);

@@ -24,7 +24,7 @@ import {
 import type { ChangesAnswer, ListedFile } from "../src/client/answers";
 import { Refusal } from "../src/client/HubClient";
 import { CommitSheet, PrSheet } from "../src/components/CommitSheet";
-import { DiffLineRow, DiffNote, FileRow, SIDE } from "../src/components/FileRow";
+import { DiffLineRow, DiffNote, FileRow } from "../src/components/FileRow";
 import { HubBanner } from "../src/components/HubBanner";
 import { failure, useAlive, useSend, type Failure } from "../src/components/send";
 import { useInboxWhenUnpaired } from "../src/components/unpair";
@@ -35,7 +35,7 @@ import type { DiffFrame, FileChange } from "../src/protocol";
 import { sessionName } from "../src/sessions";
 import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, watch } from "../src/store";
 import { showToast } from "../src/toast";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../src/theme";
+import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
 import { Button, Card } from "../src/ui";
 import { WRONG } from "../src/words";
 
@@ -92,6 +92,53 @@ const typeOf = (item: ChangeRow): string => item.kind;
 const isChanges = (x: unknown): x is ChangesAnswer => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "changes";
 const isDiff = (x: unknown): x is DiffFrame => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "diff";
 
+function makeStyles(theme: Theme) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.bg },
+    bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
+    title: { flex: 1, alignItems: "center" },
+    heading: { ...type.body, fontWeight: "700", color: theme.fg },
+    sub: { ...type.label, color: theme.muted },
+    spacer: { width: 44 },
+    body: { flex: 1 },
+    greyed: { opacity: 0.6 },
+    list: { paddingTop: spacing.sm, paddingBottom: spacing.lg },
+    empty: { ...type.body, color: theme.muted, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
+    status: { paddingHorizontal: layout.side, paddingVertical: spacing.md, gap: spacing.sm },
+    failure: { ...type.body, color: theme.fg },
+    button: {
+      minHeight: 44,
+      minWidth: 44,
+      alignSelf: "flex-start",
+      paddingHorizontal: spacing.xl,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: theme.accent,
+    },
+    retry: { ...type.body, color: theme.accent },
+    footer: { gap: spacing.xl, paddingHorizontal: layout.side, paddingTop: spacing.lg },
+    more: { ...type.label, color: theme.muted },
+    actions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    action: {
+      minHeight: 52,
+      minWidth: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.card,
+      borderWidth: 1,
+    },
+    commit: { flex: 1, borderColor: theme.edge },
+    commitLabel: { ...type.body, color: theme.fg },
+    pr: { flex: 1.5, borderColor: theme.accent, backgroundColor: theme.accent },
+    prLabel: { ...type.body, fontWeight: "700", color: theme.bg },
+    actionOff: { opacity: dim.off },
+  });
+}
+const useStyles = themed(makeStyles);
+
 /**
  * Changes, opened from a file-edit tool entry's "view ›" (`/changes?id=<session>&file=<path>`, that
  * file open) or from Usage's or Session info's "Changes ›": what the session's workspace changed
@@ -109,7 +156,6 @@ const isDiff = (x: unknown): x is DiffFrame => typeof x === "object" && x !== nu
  * desk" shows the command to run at the Mac and sends nothing.
  */
 export default function Changes() {
-  const theme = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id?: string | string[]; file?: string | string[] }>();
@@ -417,53 +463,7 @@ export default function Changes() {
     [offline, toggle],
   );
 
-  const s = useMemo(
-    () =>
-      StyleSheet.create({
-        screen: { flex: 1, backgroundColor: theme.bg },
-        bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-        title: { flex: 1, alignItems: "center" },
-        heading: { ...type.body, fontWeight: "700", color: theme.fg },
-        sub: { ...type.label, color: theme.muted },
-        spacer: { width: 44 },
-        body: { flex: 1 },
-        greyed: { opacity: 0.6 },
-        list: { paddingTop: spacing.sm, paddingBottom: spacing.lg },
-        empty: { ...type.body, color: theme.muted, paddingHorizontal: SIDE, paddingVertical: spacing.lg },
-        status: { paddingHorizontal: SIDE, paddingVertical: spacing.md, gap: spacing.sm },
-        failure: { ...type.body, color: theme.fg },
-        button: {
-          minHeight: 44,
-          minWidth: 44,
-          alignSelf: "flex-start",
-          paddingHorizontal: spacing.xl,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: theme.accent,
-        },
-        retry: { ...type.body, color: theme.accent },
-        footer: { gap: spacing.xl, paddingHorizontal: SIDE, paddingTop: spacing.lg },
-        more: { ...type.label, color: theme.muted },
-        actions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: SIDE, paddingTop: spacing.md },
-        action: {
-          minHeight: 52,
-          minWidth: 44,
-          alignItems: "center",
-          justifyContent: "center",
-          paddingHorizontal: spacing.md,
-          borderRadius: radius.card,
-          borderWidth: 1,
-        },
-        commit: { flex: 1, borderColor: theme.edge },
-        commitLabel: { ...type.body, color: theme.fg },
-        pr: { flex: 1.5, borderColor: theme.accent, backgroundColor: theme.accent },
-        prLabel: { ...type.body, fontWeight: "700", color: theme.bg },
-        actionOff: { opacity: 0.4 },
-      }),
-    [theme],
-  );
+  const s = useStyles();
 
   const branch = listing.frame ? branchLines(listing.frame, files.length + more) : null;
   const scope = useMemo(() => (listing.frame ? commitScope(files, more) : null), [listing.frame, files, more]);
@@ -580,14 +580,12 @@ function cardStyles(theme: Theme) {
     fail: { color: theme.amber },
   });
 }
-const DARK_CARDS = cardStyles(dark);
-const LIGHT_CARDS = cardStyles(light);
-const cardsOf = (theme: Theme) => (theme === light ? LIGHT_CARDS : DARK_CARDS);
+const useCards = themed(cardStyles);
 
 /** Checks: the session's last test run, by the heuristic in src/changes.ts. It reads the
  * session's view itself, so streamed output draws only this card. */
 const ChecksCard = memo(function ChecksCard({ session }: { session: string }) {
-  const c = cardsOf(useTheme());
+  const c = useCards();
   const entries = useEntries(session);
   const checks = useMemo(() => lastChecks(entries), [entries]);
   return (
@@ -606,7 +604,7 @@ const ChecksCard = memo(function ChecksCard({ session }: { session: string }) {
 
 /** Branch: the branch, and how far ahead of its upstream it is or whether anything is uncommitted. */
 const BranchCard = memo(function BranchCard({ name, detail }: { name: string; detail: string }) {
-  const c = cardsOf(useTheme());
+  const c = useCards();
   return (
     <Card title="Branch" testID="branch">
       <Text style={c.line}>{name}</Text>

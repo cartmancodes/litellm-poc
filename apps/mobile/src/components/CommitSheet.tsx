@@ -7,7 +7,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, Tex
 import { confirmBiometric } from "../auth";
 import { COMMIT_CHARS, COMMIT_REASON, PR_COMMAND, PR_INTRO, firstPrompt } from "../changes";
 import { entriesNow, octetStore } from "../store";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dark, layout, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { Button } from "../ui";
 import { Refusal } from "../client/HubClient";
 import { failure, useAlive, useSend } from "./send";
@@ -25,7 +25,7 @@ function makeStyles(theme: Theme) {
       borderTopRightRadius: radius.lg,
       borderColor: theme.edge,
       borderWidth: 1,
-      paddingHorizontal: 20,
+      paddingHorizontal: layout.side,
       paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
       gap: spacing.md,
@@ -56,8 +56,7 @@ function makeStyles(theme: Theme) {
     buttons: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: spacing.sm },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 const KEYBOARD = Platform.OS === "ios" ? "padding" : undefined;
 
 interface CommitSheetProps {
@@ -88,7 +87,7 @@ interface CommitSheetProps {
  */
 export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, onCommitted, onLost, onClose }: CommitSheetProps) {
   const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   // Read once, as the sheet opens: the session's stream never draws the sheet again.
   const [message, setMessage] = useState(() => firstPrompt(entriesNow(octetStore, session)));
   const send = useSend(session);
@@ -177,8 +176,7 @@ export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, 
 /** "Open PR on the desk": the command to run at the Mac, to select and copy, and Close. It sends
  * nothing. */
 export const PrSheet = memo(function PrSheet({ onClose }: { onClose: () => void }) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   return (
     <Modal testID="pr-sheet" visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.root}>

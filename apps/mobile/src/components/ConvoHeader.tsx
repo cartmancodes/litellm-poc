@@ -9,7 +9,7 @@ import { engineModel, headEngine, headLine, headMode } from "../session";
 import { clipLabel, sessionName } from "../sessions";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dark, layout, radius, spacing, themed, type, type Theme } from "../theme";
 import { Button, Label } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
 import { useAction, type Send } from "./send";
@@ -36,7 +36,7 @@ function makeStyles(theme: Theme) {
       borderTopRightRadius: radius.lg,
       borderColor: theme.edge,
       borderWidth: 1,
-      paddingHorizontal: 20,
+      paddingHorizontal: layout.side,
       paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
       gap: spacing.md,
@@ -51,8 +51,7 @@ function makeStyles(theme: Theme) {
     failure: { ...type.body, color: theme.fg },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 interface ConvoHeaderProps {
   session: string;
@@ -101,8 +100,7 @@ export const ConvoHeader = memo(function ConvoHeader({
   onUsage,
   onChanges,
 }: ConvoHeaderProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const head = useSessionHead(session);
   const catalog = useCatalog(session);
 
@@ -288,8 +286,7 @@ function cycleSize() {
 }
 
 function Field({ label, value }: { label: string; value: string }) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   return (
     <View style={s.field}>
       <Label>{label}</Label>
