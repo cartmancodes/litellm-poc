@@ -29,22 +29,26 @@ const MESSAGE2 =
  * hub's answer), then sealing 8 MiB in 64 KiB frames and opening them again. `handshakeMs` is the
  * mean per handshake; `megabytesPerSecond` is MiB (2^20 bytes) per second through both sealing
  * and opening, as 8 MiB over the time for both. Synchronous: it holds the JavaScript thread for
- * as long as it takes. Throws if a handshake or a frame fails, which would be a bug.
+ * as long as it takes. Throws if a handshake or a frame fails, which would be a bug. A test passes
+ * smaller sizes in `o` (the bytes are a whole number of 64 KiB frames); the app passes none.
  */
-export function runCryptoBench(): { handshakeMs: number; megabytesPerSecond: number } {
+export function runCryptoBench({
+  handshakes = HANDSHAKES,
+  totalBytes = TOTAL_BYTES,
+}: { handshakes?: number; totalBytes?: number } = {}): { handshakeMs: number; megabytesPerSecond: number } {
   const phone = newKeyPair(() => hexToBytes(PHONE_STATIC_PRIVATE));
   const hubKey = hexToBytes(HUB_STATIC_PUBLIC);
   const ephemeral = hexToBytes(PHONE_EPHEMERAL_PRIVATE);
   const message2 = hexToBytes(MESSAGE2);
 
   let started = performance.now();
-  for (let i = 0; i < HANDSHAKES; i++) {
+  for (let i = 0; i < handshakes; i++) {
     // A copy each time: finish wipes the ephemeral key it was given.
     if (initiate(phone, hubKey, () => ephemeral.slice()).finish(message2) === null) {
       throw new Error("the measured handshake failed");
     }
   }
-  const handshakeMs = (performance.now() - started) / HANDSHAKES;
+  const handshakeMs = (performance.now() - started) / handshakes;
 
   // Two ends of one channel, so what one seals the other opens.
   const [toHub, toPhone] = [getRandomBytes(32), getRandomBytes(32)];
@@ -52,7 +56,7 @@ export function runCryptoBench(): { handshakeMs: number; megabytesPerSecond: num
   const receiver = channelOver(toPhone, toHub);
   const frame = "x".repeat(FRAME_BYTES);
   started = performance.now();
-  for (let sent = 0; sent < TOTAL_BYTES; sent += FRAME_BYTES) {
+  for (let sent = 0; sent < totalBytes; sent += FRAME_BYTES) {
     let opened: ReturnType<typeof receiver.open> = null;
     for (const message of sender.seal(frame)) opened = receiver.open(message);
     if (opened === null || typeof opened !== "object" || !("frame" in opened) || opened.frame.length !== FRAME_BYTES) {
@@ -60,5 +64,5 @@ export function runCryptoBench(): { handshakeMs: number; megabytesPerSecond: num
     }
   }
   const seconds = (performance.now() - started) / 1000;
-  return { handshakeMs, megabytesPerSecond: TOTAL_BYTES / 2 ** 20 / seconds };
+  return { handshakeMs, megabytesPerSecond: totalBytes / 2 ** 20 / seconds };
 }
