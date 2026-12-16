@@ -10,9 +10,9 @@ import Settings from "../app/settings";
 import { drawerStore, closeDrawer } from "./drawer";
 import { tokenKeyOf } from "./hub";
 import { loadSettings, saveSettings } from "./persist";
-import { FakeLive } from "./liveRig";
-import { info, launch, pairedStorage } from "./screenRig";
-import { M } from "./testKeys";
+import { FakeLive } from "./testing/liveRig";
+import { info, launch, pairedStorage } from "./testing/screenRig";
+import { M } from "./testing/keys";
 
 let mockConfig: { version?: string; extra?: { eas?: { projectId?: string } } } | null = { version: "4.5.6" };
 jest.mock("expo-constants", () => ({

@@ -6,11 +6,11 @@ import { StyleSheet } from "react-native";
 
 import Usage from "../app/usage";
 import { FRESH_QUESTION } from "./components/CommandSheet";
-import { hear, info, launch, pairedStorage, type Rig } from "./screenRig";
+import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import type { BatchItem } from "./client/HubClient";
 import type { JournalEvent, SessionInfo } from "./protocol";
 import { octetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 import { hideToast, toastStore } from "./toast";
 
 const SESSION = "a1b2c3d4";

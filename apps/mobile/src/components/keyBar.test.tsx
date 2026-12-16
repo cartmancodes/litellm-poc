@@ -9,7 +9,7 @@ import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig, settle } from "./controlsRig";
+import { approval, controls, disabled, flush, input, key, rig, settle } from "../testing/controlsRig";
 import { nextMode } from "./PromptLine";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;

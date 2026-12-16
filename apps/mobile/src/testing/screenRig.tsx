@@ -8,16 +8,16 @@ import * as SecureStore from "expo-secure-store";
 import { AppState, Text } from "react-native";
 import type { ComponentType } from "react";
 
-import RootLayout from "../app/_layout";
-import Pair from "../app/pair";
-import Sessions from "../app/index";
-import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./client/fakes";
-import { LiveApiContext, type LiveApi } from "./activity";
-import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf } from "./hub";
-import { saveSettings } from "./persist";
-import type { SessionInfo } from "./protocol";
-import { octetStore } from "./store";
-import { M, newM } from "./testKeys";
+import RootLayout from "../../app/_layout";
+import Pair from "../../app/pair";
+import Sessions from "../../app/index";
+import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
+import { LiveApiContext, type LiveApi } from "../activity";
+import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf } from "../hub";
+import { saveSettings } from "../persist";
+import type { SessionInfo } from "../protocol";
+import { octetStore } from "../store";
+import { M, newM } from "./keys";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,

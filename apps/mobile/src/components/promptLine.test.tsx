@@ -11,9 +11,9 @@ import { StyleSheet, TextInput } from "react-native";
 import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
-import { applyM, k } from "../testKeys";
+import { applyM, k } from "../testing/keys";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig, settle } from "./controlsRig";
+import { approval, controls, disabled, flush, input, key, rig, settle } from "../testing/controlsRig";
 import { JUST_APPEARED, PLACEHOLDER, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD, placeholderFor } from "./PromptLine";
 import { APPROVAL_DEMO, isSlash } from "./send";
 

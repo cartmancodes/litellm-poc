@@ -1,8 +1,8 @@
 // For tests that feed the store by hand: the one Mac's id and keys, and frames keyed as `connectStore`
 // hands them to the store. Not imported by the app.
-import type { BatchItem } from "./client/HubClient";
-import { keyOf } from "./macs";
-import type { OctetStore } from "./store";
+import type { BatchItem } from "../client/HubClient";
+import { keyOf } from "../macs";
+import type { OctetStore } from "../store";
 
 /** The one Mac of the tests that pair one: the id its pairing is given (the rigs pass
  * `newId: newM`, so the move of a saved one-Mac pairing gives it this id too). */

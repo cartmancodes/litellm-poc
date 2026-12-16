@@ -6,10 +6,10 @@ import { StyleSheet } from "react-native";
 
 import Recent from "../app/recent";
 import Settings from "../app/settings";
-import { hear, info, launch, pairedStorage, type Rig } from "./screenRig";
+import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import type { RecentInfo } from "./protocol";
 import { dark, light } from "./theme";
-import { k } from "./testKeys";
+import { k } from "./testing/keys";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 

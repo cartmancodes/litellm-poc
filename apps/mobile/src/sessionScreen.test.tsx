@@ -11,7 +11,7 @@ import Pair from "../app/pair";
 import Sessions from "../app/index";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
-import { FakeClock, Sockets, pairingOf } from "./client/fakes";
+import { FakeClock, Sockets, pairingOf } from "./testing/fakes";
 import { HubContext, Fleet, tokenKeyOf } from "./hub";
 import { DRAWER_MS } from "./components/Drawer";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
@@ -21,8 +21,8 @@ import type { JournalEvent, SessionInfo, StateInfo, ToolData } from "./protocol"
 import * as words from "./session";
 import * as cardWords from "./inbox";
 import { octetStore } from "./store";
-import { M, applyM, k, newM, sessionPath } from "./testKeys";
-import { resetTextSize } from "./textSizeRig";
+import { M, applyM, k, newM, sessionPath } from "./testing/keys";
+import { resetTextSize } from "./testing/textSizeRig";
 import { dark, light } from "./theme";
 
 jest.mock("expo-constants", () => ({

@@ -1,4 +1,4 @@
-import { FakeClock, identityOf } from "./fakes";
+import { FakeClock, identityOf } from "../testing/fakes";
 import { HubClient, type HubState } from "./HubClient";
 import { newKeyPair } from "./noise";
 import { secureSocketFactory } from "./secureSocket";

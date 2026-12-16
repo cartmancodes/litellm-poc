@@ -15,12 +15,12 @@ import * as inboxWords from "./inbox";
 import * as macWords from "./macs";
 import { keyOf } from "./macs";
 import type { ApprovalInfo, RecentInfo, SessionInfo } from "./protocol";
-import { MACS, hearOn, info, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "./screenRig";
+import { MACS, hearOn, info, launch, launchMacs, pairedMacs, pairedStorage, socketTo, type Rig } from "./testing/screenRig";
 import * as recentWords from "./recent";
 import { mergeRecent } from "./recent";
 import { octetStore } from "./store";
 import { hideToast } from "./toast";
-import { k } from "./testKeys";
+import { k } from "./testing/keys";
 
 const [STUDIO, MINI] = MACS;
 const inStudio = (id: string) => keyOf(STUDIO.id, id);

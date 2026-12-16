@@ -19,8 +19,8 @@ import {
   widgetEntries,
   type ActivityRow,
 } from "./activityModel";
-import { FakeClock, Sockets, channelOf, pairingOf, phoneUrlOf, type FakeSocket } from "./client/fakes";
-import { FakeLive } from "./liveRig";
+import { FakeClock, Sockets, channelOf, pairingOf, phoneUrlOf, type FakeSocket } from "./testing/fakes";
+import { FakeLive } from "./testing/liveRig";
 import { Fleet, HAND_OVER_MS, tokenKeyOf } from "./hub";
 import { keyOf } from "./macs";
 import { loadSettings, saveSettings } from "./persist";

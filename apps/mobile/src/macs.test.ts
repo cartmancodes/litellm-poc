@@ -1,4 +1,4 @@
-import { channelOf } from "./client/fakes";
+import { channelOf } from "./testing/fakes";
 import { MAC_ID, cleanMacName, isChannelId, keyFor, keyOf, linksOf, machineWords, macOfChannel, newMacId, rawOf, splitKey, tapKey } from "./macs";
 
 describe("session keys", () => {

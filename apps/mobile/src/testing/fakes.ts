@@ -4,9 +4,9 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import type { Pairing } from "../macs";
-import type { HubClientOptions, Socket, SocketFactory } from "./HubClient";
-import { toHex } from "./link";
-import { newKeyPair, type KeyPair } from "./noise";
+import type { HubClientOptions, Socket, SocketFactory } from "../client/HubClient";
+import { toHex } from "../client/link";
+import { newKeyPair, type KeyPair } from "../client/noise";
 
 export class FakeSocket implements Socket {
   sent: string[] = [];

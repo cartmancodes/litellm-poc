@@ -9,9 +9,9 @@ import { StyleSheet } from "react-native";
 import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
-import { applyM, k } from "../testKeys";
+import { applyM, k } from "../testing/keys";
 import { toastStore, hideToast } from "../toast";
-import { approval, controls, disabled, flush, input, rig, settle } from "./controlsRig";
+import { approval, controls, disabled, flush, input, rig, settle } from "../testing/controlsRig";
 import { FRESH_QUESTION } from "./CommandSheet";
 import { FRESH_NOTE } from "./deskCommand";
 

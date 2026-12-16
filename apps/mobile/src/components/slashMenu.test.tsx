@@ -8,7 +8,7 @@ import { onMenuRequest } from "../convoMenu";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { dark, light } from "../theme";
-import { approval, controls, disabled, flush, input, key, rig } from "./controlsRig";
+import { approval, controls, disabled, flush, input, key, rig } from "../testing/controlsRig";
 import { SLASH_COMMANDS, slashMatches } from "./SlashMenu";
 
 const row = (cmd: string) => screen.getByRole("button", { name: new RegExp(`^${cmd}, `) });

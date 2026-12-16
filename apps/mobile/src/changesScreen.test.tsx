@@ -13,9 +13,9 @@ import { BINARY_NOTE, CLIPPED_NOTE, NO_TESTS } from "./changes";
 import type { BatchItem } from "./client/HubClient";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
 import type { FileChange, JournalEvent, SessionInfo, ToolData } from "./protocol";
-import { info, launch, pairedStorage, type Rig } from "./screenRig";
+import { info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { octetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 import { dark, light, type Theme } from "./theme";
 
 const SESSION = "a1b2c3d4";

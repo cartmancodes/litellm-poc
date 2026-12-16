@@ -1,13 +1,13 @@
 import { act, renderHook } from "@testing-library/react-native";
 
-import { FakeClock, Sockets, identityOf } from "./client/fakes";
+import { FakeClock, Sockets, identityOf } from "./testing/fakes";
 import { HubClient } from "./client/HubClient";
 import { MAX_SESSION_ROWS, type CatalogInfo, type JournalEvent, type SessionInfo, type StateInfo, type ToPhone } from "./protocol";
 import { entrySize } from "./model/transcript";
 import type { BatchItem } from "./client/HubClient";
 import { linksOf, type Links } from "./macs";
 import { MAX_VIEWS, bestHub, bindHooks, connectStore, createOctetStore, hasEnded, releaseSession, unwatch, watch, type OctetStore } from "./store";
-import { M, k, keyed } from "./testKeys";
+import { M, k, keyed } from "./testing/keys";
 
 const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
   id,

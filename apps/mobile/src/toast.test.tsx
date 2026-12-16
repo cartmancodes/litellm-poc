@@ -7,9 +7,9 @@ import { Text } from "react-native";
 import { freshApprovals } from "./components/ApprovalToasts";
 import { closeDrawer } from "./drawer";
 import type { ApprovalInfo, SessionInfo } from "./protocol";
-import { hear, info, launch, pairedStorage, type Rig } from "./screenRig";
+import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { hideToast, toastStore } from "./toast";
-import { k, sessionPath } from "./testKeys";
+import { k, sessionPath } from "./testing/keys";
 import { keyOf } from "./macs";
 import { octetStore } from "./store";
 

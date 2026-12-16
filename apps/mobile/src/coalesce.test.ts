@@ -1,4 +1,4 @@
-import { FakeClock } from "./client/fakes";
+import { FakeClock } from "./testing/fakes";
 import type { BatchItem } from "./client/HubClient";
 import { COALESCE_MS, createCoalescer, type Batch } from "./coalesce";
 import type { ToPhone } from "./protocol";

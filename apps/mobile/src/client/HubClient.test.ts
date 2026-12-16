@@ -1,5 +1,5 @@
 import { MAX_MESSAGE, MAX_SESSION_ROWS, type Cursor } from "../protocol";
-import { FakeClock, Sockets, TEST_RELAY, channelOf, identityOf, testKey } from "./fakes";
+import { FakeClock, Sockets, TEST_RELAY, channelOf, identityOf, testKey } from "../testing/fakes";
 import { MAX_FRAME_BYTES, utf8Length } from "./frames";
 import {
   HubClient,

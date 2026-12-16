@@ -14,9 +14,9 @@ import { CommitSheet } from "./components/CommitSheet";
 import { LOST } from "./components/send";
 import { saveSettings } from "./persist";
 import type { FileChange, JournalEvent, SessionInfo } from "./protocol";
-import { info, launch, pairedStorage, type Rig } from "./screenRig";
+import { info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import { octetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 import { MONO, dark, light, type Theme } from "./theme";
 import { hideToast, toastStore } from "./toast";
 

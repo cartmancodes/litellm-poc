@@ -1,7 +1,7 @@
 // For the tests: the Live Activity's native module as the controller sees it (src/activity.ts),
 // every call kept, and its events sent by hand. Not imported by the app.
-import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../modules/octet-live";
-import type { LiveApi } from "./activity";
+import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../../modules/octet-live";
+import type { LiveApi } from "../activity";
 
 type Call = { what: "start" | "update" | "end" | "setEntries"; at: number; arg?: unknown };
 

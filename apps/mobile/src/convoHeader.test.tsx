@@ -15,9 +15,9 @@ import { SETTINGS_KEY, saveSettings } from "./persist";
 import { requestMenu } from "./convoMenu";
 import type { CatalogInfo, Phase, SessionInfo } from "./protocol";
 import { octetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 import { textSizeStore } from "./textSize";
-import { resetTextSize } from "./textSizeRig";
+import { resetTextSize } from "./testing/textSizeRig";
 import { dark, light } from "./theme";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;

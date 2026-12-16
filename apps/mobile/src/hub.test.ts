@@ -4,14 +4,14 @@ import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
 import { Alert } from "react-native";
 
-import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo, phoneUrlOf } from "./client/fakes";
+import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo, phoneUrlOf } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { Fleet, TOKEN_KEY, UNPAIR_FAILED_NOTICE, tokenKeyOf, unpairedNotice } from "./hub";
 import type { Pairing } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
-import { M, newM } from "./testKeys";
+import { M, newM } from "./testing/keys";
 
 let mockProject: string | undefined = "11111111-2222-3333-4444-555555555555";
 jest.mock("expo-constants", () => ({

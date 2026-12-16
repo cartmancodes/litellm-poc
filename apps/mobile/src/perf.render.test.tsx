@@ -14,7 +14,7 @@ import { InboxCard } from "./components/InboxCard";
 import { TranscriptRow } from "./components/TranscriptRow";
 import * as cardWords from "./inbox";
 import { bindHooks, createOctetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 import type { SessionInfo } from "./protocol";
 import * as rowWords from "./session";
 

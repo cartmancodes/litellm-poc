@@ -6,13 +6,13 @@ import { StyleSheet } from "react-native";
 import NewSession from "../app/new";
 import Recent from "../app/recent";
 import Session from "../app/session/[id]";
-import { hear, info, launch, pairedStorage, type Rig } from "./screenRig";
+import { hear, info, launch, pairedStorage, type Rig } from "./testing/screenRig";
 import type { CatalogInfo, RecentInfo } from "./protocol";
 import { STARTED_TOAST } from "./start";
 import { octetStore } from "./store";
 import { hideToast, toastStore } from "./toast";
 import { dark, light } from "./theme";
-import { applyM, k, sessionPath } from "./testKeys";
+import { applyM, k, sessionPath } from "./testing/keys";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 

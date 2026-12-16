@@ -11,11 +11,11 @@ import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Settings from "../app/settings";
 import Usage from "../app/usage";
-import { channelOf } from "./client/fakes";
+import { channelOf } from "./testing/fakes";
 import { tokenKeyOf } from "./hub";
 import { keyOf } from "./macs";
 import { loadSettings } from "./persist";
-import { MACS, hearOn, info, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./screenRig";
+import { MACS, hearOn, info, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./testing/screenRig";
 import { octetStore } from "./store";
 
 const [STUDIO, MINI, AIR] = MACS;

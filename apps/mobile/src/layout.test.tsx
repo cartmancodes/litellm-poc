@@ -11,7 +11,7 @@ import { AppState, Text } from "react-native";
 
 import RootLayout from "../app/_layout";
 import Pair from "../app/pair";
-import { FakeClock, Sockets, channelOf, pairLinkTo, pairingOf } from "./client/fakes";
+import { FakeClock, Sockets, channelOf, pairLinkTo, pairingOf } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "./hub";
@@ -19,7 +19,7 @@ import { drawerScreen } from "./drawer";
 import { saveSettings } from "./persist";
 import { createOctetStore, octetStore } from "./store";
 import { dark, light } from "./theme";
-import { M, k, newM, sessionPath } from "./testKeys";
+import { M, k, newM, sessionPath } from "./testing/keys";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,

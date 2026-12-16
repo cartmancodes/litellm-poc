@@ -4,7 +4,7 @@
 import type { BatchItem } from "./client/HubClient";
 import { MAX_BYTES, MAX_CALLS, MAX_ENTRIES, callIndexSize } from "./model/transcript";
 import { createOctetStore } from "./store";
-import { applyM, k } from "./testKeys";
+import { applyM, k } from "./testing/keys";
 
 const SESSION = "a";
 const OTHER = "b";

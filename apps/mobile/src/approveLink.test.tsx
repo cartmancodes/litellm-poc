@@ -14,13 +14,13 @@ import { redirectSystemPath } from "../app/+native-intent";
 import Pair from "../app/pair";
 import Sessions from "../app/index";
 import Session from "../app/session/[id]";
-import { FakeClock, Sockets, channelOf, pairingOf } from "./client/fakes";
+import { FakeClock, Sockets, channelOf, pairingOf } from "./testing/fakes";
 import { APPROVE_WAIT_MS, HubContext, Fleet, tokenKeyOf } from "./hub";
 import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "./navigation";
 import { saveSettings } from "./persist";
 import type { SessionInfo } from "./protocol";
 import { octetStore } from "./store";
-import { M, k, newM } from "./testKeys";
+import { M, k, newM } from "./testing/keys";
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,

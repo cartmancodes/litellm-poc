@@ -7,7 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { redirectSystemPath } from "../app/+native-intent";
 import Pair from "../app/pair";
-import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo } from "./client/fakes";
+import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { DEV_BUILD_WARNING } from "./components/DevBuildBanner";
@@ -17,7 +17,7 @@ import { loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
 import { dark, light } from "./theme";
 import { hideToast, toastStore } from "./toast";
-import { M, newM } from "./testKeys";
+import { M, newM } from "./testing/keys";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};

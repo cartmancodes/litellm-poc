@@ -4,7 +4,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "node:crypto";
 
-import { FakeClock } from "./fakes";
+import { FakeClock } from "../testing/fakes";
 import { HubClient, type Socket } from "./HubClient";
 import { MAX_FRAME_BYTES } from "./frames";
 import { newKeyPair, type KeyPair } from "./noise";

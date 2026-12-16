@@ -1,6 +1,6 @@
 // The store with more than one Mac: every session keyed by its Mac, so that two Macs that report
 // the same raw id (`{pid}-{started}`) never share a row, a view or an answer.
-import { FakeClock, Sockets, identityOf, type FakeSocket } from "./client/fakes";
+import { FakeClock, Sockets, identityOf, type FakeSocket } from "./testing/fakes";
 import { HubClient, Refusal } from "./client/HubClient";
 import { sendVia } from "./components/send";
 import type { Links } from "./macs";

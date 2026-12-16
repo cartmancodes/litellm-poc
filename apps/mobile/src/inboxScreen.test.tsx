@@ -10,7 +10,7 @@ import { AccessibilityInfo, AppState, StyleSheet, Text } from "react-native";
 import RootLayout from "../app/_layout";
 import Inbox from "../app/index";
 import Pair from "../app/pair";
-import { FakeClock, Sockets, pairingOf } from "./client/fakes";
+import { FakeClock, Sockets, pairingOf } from "./testing/fakes";
 import { HubContext, Fleet, tokenKeyOf } from "./hub";
 import { closeDrawer } from "./drawer";
 import * as inboxWords from "./inbox";
@@ -18,7 +18,7 @@ import * as navigation from "./navigation";
 import { saveSettings } from "./persist";
 import type { ApprovalInfo, SessionInfo } from "./protocol";
 import { bestHub, octetStore } from "./store";
-import { M, k, newM } from "./testKeys";
+import { M, k, newM } from "./testing/keys";
 import { hideToast } from "./toast";
 import { dark, light } from "./theme";
 

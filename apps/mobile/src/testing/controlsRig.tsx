@@ -5,8 +5,8 @@ import { act, screen } from "@testing-library/react-native";
 import type { RequestBody } from "../client/HubClient";
 import type { PendingApproval } from "../model/session";
 import type { Engine, Mode, Phase } from "../protocol";
-import { ConvoControls } from "./ConvoControls";
-import type { Send } from "./send";
+import { ConvoControls } from "../components/ConvoControls";
+import type { Send } from "../components/send";
 
 /** A `send` the test settles by hand, in the order the commands went. */
 export function rig() {
