@@ -14,11 +14,12 @@ import { openDrawer } from "../src/drawer";
 import { useHubController, useMacs, useNotices, type MacInfo } from "../src/hub";
 import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../src/macs";
 import { NO_PROJECT_ID, projectId } from "../src/notifications";
-import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from "../src/persist";
+import { NOT_SAVED, loadSettings, saveSettings } from "../src/persist";
 import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
 import { radius, spacing, type, useTheme } from "../src/theme";
 import { Button, Card } from "../src/ui";
+import { useSettings } from "../src/useSettings";
 
 const TURN_OFF_REASON = "Turn off Face ID for allowing";
 /** Under "+ Pair another machine" when it is off. */
@@ -35,7 +36,8 @@ export default function Settings() {
   const router = useRouter();
   const hub = useHubController();
   const alive = useAlive();
-  const [saved, setSaved] = useState<Saved | null>(null);
+  // What is saved: null until read, then redrawn by every write (this screen's and any other's).
+  const saved = useSettings();
   const [error, setError] = useState(false);
   const checking = useRef(false);
   // Why some Mac did not take the push registration: one line each.
@@ -55,12 +57,8 @@ export default function Settings() {
   const flipping = useRef(false);
 
   useEffect(() => {
-    let live = true;
-    void loadSettings().then((s) => live && setSaved(s));
-    return () => {
-      live = false;
-    };
-  }, []);
+    if (saved === null) void loadSettings();
+  }, [saved]);
 
   const change = useCallback(
     async (on: boolean) => {
@@ -76,8 +74,7 @@ export default function Settings() {
         }
         const kept = await saveSettings({ faceId: on });
         if (!alive()) return;
-        if (kept) setSaved((s) => (s ? { ...s, faceId: on } : s));
-        else setError(true);
+        if (!kept) setError(true);
       } finally {
         checking.current = false;
       }
@@ -102,10 +99,7 @@ export default function Settings() {
         setWorking(on ? "on" : "off");
         const result = await hub.setPushKind(kind, on);
         if (!alive()) return;
-        if (result.ok) {
-          const now = await loadSettings();
-          if (alive()) setSaved((s) => (s ? { ...s, notifications: now.notifications, pushKinds: now.pushKinds } : s));
-        } else setPushError(result.message);
+        if (!result.ok) setPushError(result.message);
       } finally {
         pushing.current = false;
         if (alive()) setWorking(null);
@@ -127,8 +121,7 @@ export default function Settings() {
         setLiveError(false);
         const kept = await live.setEnabled(on);
         if (!alive()) return;
-        if (kept) setSaved((s) => (s ? { ...s, liveActivity: on } : s));
-        else setLiveError(true);
+        if (!kept) setLiveError(true);
       } finally {
         flipping.current = false;
       }

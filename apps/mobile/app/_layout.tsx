@@ -12,6 +12,7 @@ import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
 import { useFleetStatus, useHubController, useOffer } from "../src/hub";
 import { openSession, parseApproveLink, watchApproveLinks } from "../src/navigation";
 import { clearDelivered, configureNotifications, watchTaps, type Tap } from "../src/notifications";
+import { loadTextSize } from "../src/textSize";
 import { useTheme } from "../src/theme";
 import { ToastHost } from "../src/ui";
 
@@ -76,6 +77,7 @@ export default function RootLayout() {
       }
     });
     void hub.init();
+    void loadTextSize();
     return () => subscription.remove();
   }, [hub, live]);
 

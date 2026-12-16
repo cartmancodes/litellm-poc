@@ -91,6 +91,9 @@ const animatedHelper = jest.requireActual<{ default: { shouldUseNativeDriver: ()
 animatedHelper.shouldUseNativeDriver = () => false;
 
 beforeEach(() => {
+  // The settings are held in memory once read: each test starts with none held, whatever the last
+  // one left. (A test that writes the settings key itself, after the app has read, calls this too.)
+  jest.requireActual<typeof import("./src/persist")>("./src/persist").forgetSettings();
   // The app is in front, as it is for anyone tapping it. React Native's mock leaves it unset.
   const { AppState } = jest.requireActual<typeof import("react-native")>("react-native");
   (AppState as { currentState: string }).currentState = "active";

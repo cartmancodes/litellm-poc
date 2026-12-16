@@ -35,7 +35,7 @@ import {
   useTaskOpen,
   watch,
 } from "../../src/store";
-import { loadTextSize, useTextSize } from "../../src/textSize";
+import { useTextSize } from "../../src/textSize";
 import { radius, spacing, type, useTheme } from "../../src/theme";
 
 const keyOf = (entry: Entry): string => entry.key;
@@ -104,9 +104,8 @@ export default function Session() {
   const [workspace, setWorkspace] = useState(info?.workspace);
   if (info && info.workspace !== workspace) setWorkspace(info.workspace);
 
-  // The transcript's text size, which the header's Aa cycles; the saved one is read once.
+  // The transcript's text size, which the header's Aa cycles; the shell reads the saved one at launch.
   const size = useTextSize();
-  useEffect(() => void loadTextSize(), []);
 
   // Tools entries the user opened, by key: kept here, not in the row, which FlashList recycles.
   const [open, setOpen] = useState<ReadonlySet<string>>(NO_OPEN);

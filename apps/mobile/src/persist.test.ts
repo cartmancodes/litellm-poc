@@ -1,9 +1,28 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { DEFAULT_PUSH_KINDS, DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, readSettings, saveSettings } from "./persist";
+import {
+  DEFAULT_PUSH_KINDS,
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  forgetSettings,
+  loadSettings,
+  readSettings,
+  saveSettings,
+  settingsNow,
+  subscribeSettings,
+  updateSettings,
+} from "./persist";
 
 beforeEach(async () => {
   await AsyncStorage.clear();
+  jest.mocked(AsyncStorage.getItem).mockClear();
 });
+
+/** Saves `raw` as the settings, as another version of the app (or junk) might have left them: what
+ * the app holds in memory is forgotten, so the next read finds this. */
+async function put(raw: string): Promise<void> {
+  await AsyncStorage.setItem(SETTINGS_KEY, raw);
+  forgetSettings();
+}
 
 describe("settings", () => {
   it("default when nothing is saved", async () => {
@@ -41,6 +60,7 @@ describe("settings", () => {
 
   it("a save never writes the defaults over settings it could not read", async () => {
     await saveSettings({ deviceName: "Mine" });
+    forgetSettings(); // the next read goes to storage, which is busy
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("busy"));
     expect(await saveSettings({ faceId: false })).toBe(false);
     expect(await loadSettings()).toMatchObject({ deviceName: "Mine", faceId: true });
@@ -48,7 +68,7 @@ describe("settings", () => {
 
   it("a save replaces junk: it was read, as the defaults", async () => {
     for (const junk of ["not json", "[]", "null"]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, junk);
+      await put(junk);
       expect(await saveSettings({ textSize: 12, deviceName: "p" })).toBe(true);
       expect(await loadSettings()).toMatchObject({ textSize: 12, deviceName: "p" });
     }
@@ -56,7 +76,7 @@ describe("settings", () => {
 
   it("fall back to the defaults for junk", async () => {
     for (const junk of ["not json", "[]", "null", JSON.stringify({ deviceName: 5, faceId: "yes", pairings: { a: 1 } })]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, junk);
+      await put(junk);
       expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
     }
   });
@@ -67,7 +87,7 @@ describe("settings", () => {
     expect((await loadSettings()).liveActivity).toBe(false);
     await saveSettings({ deviceName: "p" });
     expect((await loadSettings()).liveActivity).toBe(false);
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ liveActivity: "no" }));
+    await put(JSON.stringify({ liveActivity: "no" }));
     expect((await loadSettings()).liveActivity).toBe(true);
   });
 
@@ -76,16 +96,13 @@ describe("settings", () => {
     await saveSettings({ liveActivityMac: "m0000000a" });
     expect((await loadSettings()).liveActivityMac).toBe("m0000000a");
     for (const junk of ["../x", 5, "M0000000A"]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ liveActivityMac: junk }));
+      await put(JSON.stringify({ liveActivityMac: junk }));
       expect((await loadSettings()).liveActivityMac).toBeNull();
     }
   });
 
   it("notifications are off by default, round-trip, and an old record without the field still loads", async () => {
-    await AsyncStorage.setItem(
-      SETTINGS_KEY,
-      JSON.stringify({ deviceName: "Old", faceId: false }),
-    );
+    await put(JSON.stringify({ deviceName: "Old", faceId: false }));
     expect(await loadSettings()).toEqual({
       deviceName: "Old",
       faceId: false,
@@ -101,7 +118,7 @@ describe("settings", () => {
     await saveSettings({ notifications: true });
     expect((await loadSettings()).notifications).toBe(true);
     expect((await loadSettings()).deviceName).toBe("Old");
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ notifications: "yes" }));
+    await put(JSON.stringify({ notifications: "yes" }));
     expect((await loadSettings()).notifications).toBe(false);
   });
 
@@ -110,17 +127,17 @@ describe("settings", () => {
     await saveSettings({ pushKinds: { approvals: false, errors: true, turns: true } });
     expect((await loadSettings()).pushKinds).toEqual({ approvals: false, errors: true, turns: true });
     // Each field alone: one that is missing or not a boolean is the default's.
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ pushKinds: { approvals: false, errors: "yes" } }));
+    await put(JSON.stringify({ pushKinds: { approvals: false, errors: "yes" } }));
     expect((await loadSettings()).pushKinds).toEqual({ approvals: false, errors: true, turns: false });
     for (const junk of [null, 5, "all", [], [true, true, true]]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ pushKinds: junk }));
+      await put(JSON.stringify({ pushKinds: junk }));
       expect((await loadSettings()).pushKinds).toEqual(DEFAULT_PUSH_KINDS);
     }
   });
 
   it("an app upgraded from before push kinds keeps what the Mac was pushing it: all three while notifications are on", async () => {
     const before = { deviceName: "Old", faceId: true, hubUrl: "wss://relay.example.test/", textSize: 13 };
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...before, notifications: true }));
+    await put(JSON.stringify({ ...before, notifications: true }));
     expect((await loadSettings()).pushKinds).toEqual({ approvals: true, errors: true, turns: true });
     // A save writes them down, so they stay what they were.
     await saveSettings({ textSize: 14 });
@@ -130,13 +147,13 @@ describe("settings", () => {
       turns: true,
     });
     // Notifications off: nothing was being pushed, so the kinds are a new pairing's.
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...before, notifications: false }));
+    await put(JSON.stringify({ ...before, notifications: false }));
     expect((await loadSettings()).pushKinds).toEqual(DEFAULT_PUSH_KINDS);
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(before));
+    await put(JSON.stringify(before));
     expect((await loadSettings()).pushKinds).toEqual(DEFAULT_PUSH_KINDS);
     // Kinds that were saved are kept, notifications on or not.
     const kinds = { approvals: true, errors: false, turns: false };
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...before, notifications: true, pushKinds: kinds }));
+    await put(JSON.stringify({ ...before, notifications: true, pushKinds: kinds }));
     expect((await loadSettings()).pushKinds).toEqual(kinds);
   });
 
@@ -147,18 +164,18 @@ describe("settings", () => {
       expect((await loadSettings()).textSize).toBe(size);
     }
     for (const junk of [15, 11, 13.5, "14", null]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ textSize: junk }));
+      await put(JSON.stringify({ textSize: junk }));
       expect((await loadSettings()).textSize).toBe(13);
     }
   });
 
   it("keep the good fields of a partly bad record, and bound strings", async () => {
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ deviceName: "ok", faceId: 1, liveActivityMac: "u".repeat(100_000) }));
+    await put(JSON.stringify({ deviceName: "ok", faceId: 1, liveActivityMac: "u".repeat(100_000) }));
     const s = await loadSettings();
     expect(s.deviceName).toBe("ok");
     expect(s.faceId).toBe(true);
     expect(s.liveActivityMac).toBeNull();
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ deviceName: "u".repeat(100_000) }));
+    await put(JSON.stringify({ deviceName: "u".repeat(100_000) }));
     expect((await loadSettings()).deviceName).toBeNull();
   });
 
@@ -207,8 +224,7 @@ describe("pairings", () => {
   });
 
   it("round-trip, at most 4, duplicates by id or channel dropped, each cleaned", async () => {
-    await AsyncStorage.setItem(
-      SETTINGS_KEY,
+    await put(
       JSON.stringify({
         pairings: [
           p("m00000001", "studio"),
@@ -253,26 +269,25 @@ describe("pairings", () => {
       { relay: "" },
       { deviceName: null },
     ]) {
-      await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ pairings: [p("m00000001", "studio", bad)] }));
+      await put(JSON.stringify({ pairings: [p("m00000001", "studio", bad)] }));
       expect([bad, (await loadSettings()).pairings]).toEqual([bad, []]);
     }
   });
 
   it("are not a list: none", async () => {
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ pairings: { a: 1 } }));
+    await put(JSON.stringify({ pairings: { a: 1 } }));
     expect((await loadSettings()).pairings).toEqual([]);
   });
 
   it("keep a long name to 40 characters", async () => {
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ pairings: [p("m0000000a", "studio", { macName: "y".repeat(90) })] }));
+    await put(JSON.stringify({ pairings: [p("m0000000a", "studio", { macName: "y".repeat(90) })] }));
     expect((await loadSettings()).pairings[0]?.macName).toBe("y".repeat(40));
   });
 
   it("pairings_from_before_keys_are_dropped_and_their_ids_are_to_be_forgotten", async () => {
     // What the app wrote before keys: a pairing by its hub's address, whose token is in the
     // keychain under its id, and the address of the one pairing before there could be several.
-    await AsyncStorage.setItem(
-      SETTINGS_KEY,
+    await put(
       JSON.stringify({
         deviceName: "Old",
         hubUrl: null,
@@ -295,5 +310,104 @@ describe("pairings", () => {
     expect(raw).not.toHaveProperty("hubUrl");
     expect((raw.pairings as { id: string }[]).map((x) => x.id)).toEqual(["m00000001"]);
     expect((await loadSettings()).beforeKeys).toBe(false);
+  });
+});
+
+describe("the settings held in memory", () => {
+  it("reads storage once, however often the settings are read", async () => {
+    const getItem = jest.spyOn(AsyncStorage, "getItem");
+    await loadSettings();
+    await Promise.all([loadSettings(), readSettings()]);
+    await saveSettings({ faceId: false });
+    expect((await loadSettings()).faceId).toBe(false);
+    expect(getItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read that failed is tried again", async () => {
+    jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("locked"));
+    expect(await readSettings()).toEqual({ ok: false });
+    expect(settingsNow()).toBeNull();
+    expect((await readSettings()).ok).toBe(true);
+  });
+
+  it("a write that failed leaves the settings as they were", async () => {
+    await loadSettings();
+    jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("full"));
+    expect(await saveSettings({ faceId: false })).toBe(false);
+    expect(settingsNow()?.faceId).toBe(true);
+  });
+
+  it("tells its subscribers once per write that went through", async () => {
+    const told = jest.fn();
+    subscribeSettings(told);
+    await saveSettings({ textSize: 14 });
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it("is null before the first read, and the same object until a write changes it", async () => {
+    expect(settingsNow()).toBeNull();
+    await loadSettings();
+    const first = settingsNow();
+    expect(first).toEqual(DEFAULT_SETTINGS);
+    await loadSettings();
+    expect(settingsNow()).toBe(first);
+    await saveSettings({ textSize: 12 });
+    expect(settingsNow()).not.toBe(first);
+    expect(settingsNow()?.textSize).toBe(12);
+  });
+
+  it("a successful write holds exactly what it wrote, a record from before keys no longer", async () => {
+    await put(JSON.stringify({ deviceName: "Old", hubUrl: null }));
+    expect((await loadSettings()).beforeKeys).toBe(true);
+    expect(await saveSettings({ faceId: false })).toBe(true);
+    expect(settingsNow()).toEqual({ ...DEFAULT_SETTINGS, deviceName: "Old", faceId: false, beforeKeys: false });
+  });
+
+  it("is told nothing by a write that failed, and nothing after it unsubscribed", async () => {
+    await loadSettings();
+    const told = jest.fn();
+    const off = subscribeSettings(told);
+    jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("full"));
+    await saveSettings({ faceId: false });
+    expect(told).not.toHaveBeenCalled();
+    off();
+    await saveSettings({ faceId: false });
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it("is told once when a plain read fills it, so a screen waiting on it draws", async () => {
+    const told = jest.fn();
+    subscribeSettings(told);
+    await loadSettings();
+    await loadSettings();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it("a write that starts before the first read has finished loses neither", async () => {
+    let finish: (raw: string | null) => void = () => undefined;
+    jest.spyOn(AsyncStorage, "getItem").mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const reading = loadSettings();
+    const writing = saveSettings({ faceId: false });
+    const second = updateSettings((s) => ({ deviceName: `${s.deviceName ?? ""}!` }));
+    await Promise.resolve();
+    finish(JSON.stringify({ deviceName: "Saved", textSize: 14 }));
+    expect((await reading).deviceName).toBe("Saved"); // what storage held, not the write
+    expect(await Promise.all([writing, second])).toEqual([true, true]);
+    const want = { ...DEFAULT_SETTINGS, deviceName: "Saved!", textSize: 14, faceId: false };
+    expect(settingsNow()).toEqual(want);
+    expect(JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY)) ?? "null")).toMatchObject({ deviceName: "Saved!", textSize: 14, faceId: false });
+    expect(AsyncStorage.getItem).toHaveBeenCalledTimes(2); // the one read, and this check
+  });
+
+  it("a read still under way when settings are forgotten does not hold what it read", async () => {
+    let finish: (raw: string | null) => void = () => undefined;
+    jest.spyOn(AsyncStorage, "getItem").mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const stale = loadSettings();
+    forgetSettings();
+    await put(JSON.stringify({ deviceName: "Now" }));
+    finish(JSON.stringify({ deviceName: "Before" }));
+    await stale;
+    expect(settingsNow()).toBeNull();
+    expect((await loadSettings()).deviceName).toBe("Now");
   });
 });

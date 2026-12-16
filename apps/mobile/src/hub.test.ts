@@ -9,7 +9,7 @@ import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { Fleet, TOKEN_KEY, UNPAIR_FAILED_NOTICE, tokenKeyOf, unpairedNotice } from "./hub";
 import type { Pairing } from "./macs";
-import { loadSettings, saveSettings } from "./persist";
+import { forgetSettings, loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
 import { M, newM } from "./testing/keys";
 import { TOKEN } from "./testing/builders";
@@ -138,6 +138,7 @@ describe("starting", () => {
 
   it("keeps a good key when the settings cannot be read once at launch", async () => {
     await savedMac();
+    forgetSettings(); // a launch: nothing is held yet, so this read goes to storage
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("busy"));
     const first = rig();
     await first.hub.init();

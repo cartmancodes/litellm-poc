@@ -506,6 +506,17 @@ describe("the Session screen", () => {
       expect(StyleSheet.flatten(screen.getByText("Fix the hub").props.style).fontSize).toBe(14);
     });
 
+    it("draws the first transcript at the saved size", async () => {
+      await saveSettings({ textSize: 14 });
+      // Straight to the session, as a tap on a push does: its first draw of the reply is the
+      // first transcript, with nothing opened or pressed before it.
+      const rig = await launch([info("a", { phase: "idle" })], sessionPath("a"));
+      await feed(rig, subscribed(), ev({ type: "text", data: "All done." }));
+      // The reply's words are a span inside its paragraph, which carries the size.
+      const paragraph = screen.getByText("All done.").parent;
+      expect(StyleSheet.flatten(paragraph?.props.style).fontSize).toBe(14);
+    });
+
     it("dropdown_without_catalog: a session opened from the drawer before its catalog says it is waiting", async () => {
       const rig = await launch([info("a", { phase: "idle" }), info("b", { phase: "idle" })]);
       await open(rig, "a");

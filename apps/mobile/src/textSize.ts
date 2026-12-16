@@ -20,7 +20,7 @@ export function nextTextSize(size: TextSize): TextSize {
   return TEXT_SIZES[(TEXT_SIZES.indexOf(size) + 1) % TEXT_SIZES.length] ?? DEFAULT_SETTINGS.textSize;
 }
 
-/** Reads the saved size, once per app run. */
+/** Reads the saved size, once per app run: the shell calls it at launch, before any transcript draws. */
 export function loadTextSize(): Promise<void> {
   const { loading } = textSizeStore.getState();
   if (loading) return loading;
