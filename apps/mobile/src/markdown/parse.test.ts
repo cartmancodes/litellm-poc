@@ -1,3 +1,4 @@
+import { PATHOLOGICAL_MARKDOWN } from "../testing/markdownInputs";
 import { inline, parse, type Block, type Span } from "./parse";
 
 const p = (...spans: Span[]): Block => ({ type: "paragraph", spans });
@@ -142,6 +143,14 @@ describe("markdown_is_inert", () => {
   });
 
   describe("pathological input", () => {
+    // How long each takes is held by `parse.timing.ts`; here, that none throws.
+    it("parses each of the inputs built to break a parser, without throwing", () => {
+      for (const [, make] of PATHOLOGICAL_MARKDOWN) {
+        const input = make();
+        expect(() => parse(input)).not.toThrow();
+      }
+    });
+
     it("a 1 MB backtick run inside a line is plain text, whole", () => {
       const input = "a " + "`".repeat(1_000_000);
       const blocks = parse(input);
