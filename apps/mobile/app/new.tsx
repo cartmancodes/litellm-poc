@@ -7,7 +7,7 @@ import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
 import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/components/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, isSlash, PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, useSend, utf8Bytes } from "../src/components/send";
+import { failure, isSlash, PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, useSend } from "../src/components/send";
 import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/hub";
 import { macStatus } from "../src/macs";
@@ -18,6 +18,7 @@ import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, typ
 import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
 import { spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
+import { utf8Length } from "../src/util/utf8";
 
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
@@ -34,7 +35,7 @@ const MODES: readonly (Mode | null)[] = [null, "ask", "accept-edits", "auto"];
 function refusal(text: string): string | null {
   if (text.trim() === "") return EMPTY_PROMPT;
   if (isSlash(text)) return SLASH_NOTE;
-  if (utf8Bytes(text) > PROMPT_LIMIT) return TOO_LONG;
+  if (utf8Length(text) > PROMPT_LIMIT) return TOO_LONG;
   return null;
 }
 

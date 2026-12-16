@@ -2,7 +2,7 @@
 // the earlier ones (a streaming reply's newest text is what the user is watching). A finished reply is parsed once per text, in a cache bounded by bytes. A
 // streaming reply is parsed as it grows: the blocks before its last whole one are kept, and
 // only what came since is parsed again. Plain TypeScript; `Markdown.tsx` draws the result.
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 import { parse, type Block } from "./parse";
 
 /** Blocks one reply draws; the rest are on the Mac. A reply's text is bounded in bytes, but a

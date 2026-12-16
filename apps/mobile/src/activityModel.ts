@@ -9,6 +9,7 @@ import { foldCommand } from "./model/command";
 import { field } from "./model/text";
 import { sessionName } from "./sessions";
 import type { ListedSession } from "./store";
+import { utf8Length } from "./util/utf8";
 
 /** How long every session must have been idle before the activity ends: the hub's `IDLE_END`. */
 export const IDLE_END_MS = 5 * 60_000;
@@ -146,16 +147,6 @@ export class ActivityModel {
   }
 }
 
-/** UTF-8 bytes of `text`. */
-function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (const c of text) {
-    const cp = c.codePointAt(0) ?? 0;
-    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
 const newestFirst = (a: ListedSession, b: ListedSession): number =>
   (b.last_activity ?? 0) - (a.last_activity ?? 0) || byKey(a.id, b.id);
 
@@ -184,7 +175,7 @@ export function widgetEntries(sessions: readonly ListedSession[], channelOf: (ma
       command: field(foldCommand(summary.command ?? summary.action).text, COMMAND_CHARS),
       approval: String(id),
     };
-    const size = utf8Bytes(JSON.stringify(key)) + 1 + utf8Bytes(JSON.stringify(entry)) + (count > 0 ? 1 : 0);
+    const size = utf8Length(JSON.stringify(key)) + 1 + utf8Length(JSON.stringify(entry)) + (count > 0 ? 1 : 0);
     if (bytes + size > ENTRIES_BYTES) break;
     out[key] = entry;
     bytes += size;

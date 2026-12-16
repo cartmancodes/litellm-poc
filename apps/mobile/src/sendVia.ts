@@ -3,8 +3,9 @@
 // hubs; `src/components/send.ts` holds the hooks over it.
 import { Refusal, type Ack, type RequestBody } from "./client/HubClient";
 import { splitKey, type Links } from "./macs";
+import { UNREACHABLE } from "./words";
 
-export const UNREACHABLE = "Can't reach your Mac";
+export { UNREACHABLE };
 export const CHOOSE_MAC = "Choose a Mac";
 
 /**

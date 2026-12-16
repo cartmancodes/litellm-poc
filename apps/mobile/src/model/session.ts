@@ -9,6 +9,7 @@ import type {
   ModelInfo,
   StateInfo,
 } from "../protocol";
+import { isObj } from "../util/guards";
 import { EMPTY_TRANSCRIPT, TranscriptDraft, type Entry, type Transcript } from "./transcript";
 import { ENGINES, MODES, PHASES, count, member } from "./enums";
 import { SHORT_CHARS, field, fieldCut } from "./text";
@@ -139,7 +140,6 @@ const MAX_QUEUE = 8;
 const MAX_MODELS = 500;
 const MAX_MODES = 16;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const str = (x: unknown, limit: number): string => field(x, limit);
 const optStr = (x: unknown, limit: number): string | null | undefined =>
   x === undefined ? undefined : x === null ? null : typeof x === "string" ? str(x, limit) : null;

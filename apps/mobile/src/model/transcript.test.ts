@@ -1,5 +1,5 @@
 import type { KnownJournalEvent, ToolPhase } from "../protocol";
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 import {
   BLOCK_BYTES,
   BLOCK_SLACK,

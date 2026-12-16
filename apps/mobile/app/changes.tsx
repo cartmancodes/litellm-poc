@@ -34,6 +34,7 @@ import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, 
 import { showToast } from "../src/toast";
 import { dark, light, radius, spacing, type, useTheme, type Theme } from "../src/theme";
 import { Button, Card } from "../src/ui";
+import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
  * (`not_a_repository`, crates/octet-hub/src/git.rs): the screen's empty state, not a failure. */
@@ -44,7 +45,7 @@ export const ASK_AGAIN = "Ask for the changes again";
 export const LOADING = "Loading changes…";
 export const LOADING_DIFF = "Loading the diff…";
 export const NO_CHANGES = "Nothing changed since the last commit";
-const WRONG: Failure = { text: "Something went wrong. Try again.", retry: true };
+const BAD_ANSWER: Failure = { text: WRONG, retry: true };
 /** Diffs out at once, at most: the hub runs two git calls at a time and refuses a third as busy. */
 export const DIFFS_AT_ONCE = 2;
 /** A diff the Mac was too busy for is asked for again at most this many times, after this pause. */
@@ -222,7 +223,7 @@ export default function Changes() {
         (frame) =>
           settle(() => {
             if (!isDiff(frame)) {
-              setDiff(raw, { state: "failed", text: WRONG.text });
+              setDiff(raw, { state: "failed", text: BAD_ANSWER.text });
               return;
             }
             const { lines, truncated } = diffLines(frame.text);
@@ -287,7 +288,7 @@ export default function Changes() {
         (frame) => {
           if (!alive() || loadId.current !== mine) return;
           if (!isChanges(frame)) {
-            setListing((l) => ({ ...l, pulling: false, failed: WRONG }));
+            setListing((l) => ({ ...l, pulling: false, failed: BAD_ANSWER }));
             return;
           }
           const byRaw = new Map(frame.files.map((f) => [f.raw, f]));

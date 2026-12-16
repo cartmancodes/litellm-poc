@@ -6,6 +6,7 @@
 // exactly as it listed it.
 import type { ChangesFrame, DiffFrame, FileChange, FileStatus } from "../protocol";
 import { FIELD_CHARS, SHORT_CHARS, TEXT, field, sanitize } from "../model/text";
+import { isObj } from "../util/guards";
 
 /** The most files a `changes` answer holds (the hub's own limit); the rest are counted. */
 export const MAX_FILES = 500;
@@ -27,7 +28,6 @@ export function count(n: unknown): number {
   return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(n)));
 }
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** A listed file cleaned, or null for one without a path or with one longer than the hub lists.
  * A status the phone does not know is shown as `?`. */

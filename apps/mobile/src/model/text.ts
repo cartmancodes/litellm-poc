@@ -1,7 +1,7 @@
 // Text from the hub is untrusted: it is cleaned of terminal escapes and control characters (the
 // way the TUI's `clean` does, crates/octet-tui/src/text.rs) and clipped before it enters the
 // store. Everything here is plain TypeScript, with exact UTF-8 byte counts.
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 
 /** Put in front of text whose start was dropped. */
 export const EARLIER = "[earlier output is on the Mac]\n";

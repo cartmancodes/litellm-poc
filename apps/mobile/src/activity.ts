@@ -16,6 +16,7 @@ import { MAC_ID, macOfKey, splitKey } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
 import { sendTo } from "./sendVia";
 import type { OctetState, OctetStore } from "./store";
+import { timeoutSchedule, type Schedule } from "./util/schedule";
 
 /** The least time between two changes the app makes to the activity. */
 export const DRIVE_GAP_MS = 1_000;
@@ -70,7 +71,7 @@ export interface LiveActivityOptions {
   store: OctetStore;
   /** Clock and timer overrides (tests). */
   now?: () => number;
-  schedule?: (fn: () => void, ms: number) => () => void;
+  schedule?: Schedule;
 }
 
 const stateKey = (s: ActivityState): string => `${s.kind}\n${s.session}\n${s.mac}\n${s.since}\n${s.approvals}`;
@@ -106,7 +107,7 @@ export class LiveActivity {
   private readonly fleet: ActivityFleet;
   private readonly store: OctetStore;
   private readonly now: () => number;
-  private readonly schedule: (fn: () => void, ms: number) => () => void;
+  private readonly schedule: Schedule;
   private readonly model = new ActivityModel();
 
   /** The setting, once read. */
@@ -162,12 +163,7 @@ export class LiveActivity {
     this.fleet = fleet;
     this.store = store;
     this.now = now;
-    this.schedule =
-      schedule ??
-      ((fn, ms) => {
-        const id = setTimeout(fn, ms);
-        return () => clearTimeout(id);
-      });
+    this.schedule = schedule ?? timeoutSchedule;
     this.supportedNow = api.isSupported();
     this.denies = new IslandDenies({ fleet, store, now: this.now, inFront: () => this.foreground, settled: (id) => this.api.denySettled(id) });
   }

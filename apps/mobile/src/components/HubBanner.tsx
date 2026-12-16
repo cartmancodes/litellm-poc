@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "
 import type { HubState } from "../client/HubClient";
 import { useFleetStatus, useHubController, useNotice } from "../hub";
 import { radius, spacing, type, useTheme } from "../theme";
+import { UNREACHABLE } from "../words";
 
 /** What the banner over the list says for a connection that is not ready; `several` when it
  * speaks for every paired Mac at once (none of them can be reached). */
@@ -15,7 +16,7 @@ export function bannerText(state: HubState, several: boolean = false): string | 
     case "authenticating":
       return several ? "Connecting to your Macs…" : "Connecting to your Mac…";
     default:
-      return several ? "Can't reach your Macs" : "Can't reach your Mac";
+      return several ? "Can't reach your Macs" : UNREACHABLE;
   }
 }
 

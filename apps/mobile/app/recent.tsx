@@ -13,6 +13,7 @@ import { mergeRecent, recentItems, recentKey, type RecentItem } from "../src/rec
 import { useOpenStarted, useStartSession } from "../src/start";
 import { useConnecting, useHub, useReadyMacs } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
+import { WRONG } from "../src/words";
 
 /** What one Mac answered last. */
 interface Answer {
@@ -32,7 +33,7 @@ interface Loaded {
 }
 
 const NOT_YET: Answer = { items: null, failed: null, at: 0 };
-const BAD_ANSWER: Failure = { text: "Something went wrong. Try again.", retry: true };
+const BAD_ANSWER: Failure = { text: WRONG, retry: true };
 
 /** Resume a recent session. The hub asks for a terminal UI in tmux on the Mac; when it shows in
  * Sessions the app opens it. (A new session starts on /new.) With several Macs, every online Mac

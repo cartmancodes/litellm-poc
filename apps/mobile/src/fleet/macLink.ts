@@ -6,6 +6,9 @@ import { DENIED, currentToken, dropPushRegistration, onTokenChange } from "../no
 import { loadSettings } from "../persist";
 import type { PushKinds } from "../protocol";
 import { connectStore, type OctetStore } from "../store";
+import type { Schedule } from "../util/schedule";
+import { settleOnce } from "../util/settle";
+import { UNREACHABLE, WRONG } from "../words";
 import type { KeyStore } from "./keychain";
 
 /** One paired Mac, as screens show it. Its link's state is the store's (`useHub`, `useTried`):
@@ -30,7 +33,7 @@ export function macInfoOf(pairing: Pairing): MacInfo {
 /** The outcome of turning notifications on or off: done, or the words for why not. */
 export type PushResult = { ok: true } | { ok: false; message: string };
 
-export const UNREACHABLE = "Can't reach your Mac";
+export { UNREACHABLE };
 /** How long turning notifications on or off waits for a connection that is coming back. */
 const READY_WAIT_MS = 8_000;
 /** How long unpair leaves the connection open for the Mac to hear "notifications off". */
@@ -42,7 +45,7 @@ export interface LinkHost {
   readonly coalescer: Coalescer;
   /** Every Mac's client, as the Fleet has them at each call. */
   readonly links: Links;
-  readonly schedule: (fn: () => void, ms: number) => () => void;
+  readonly schedule: Schedule;
   /** Runs a push job after every one before it, of whichever Mac. */
   inTurn<T>(job: () => Promise<T>): Promise<T>;
   /** The link's push notice changed. */
@@ -161,21 +164,16 @@ export class MacLink {
     const { client } = this;
     if (client.state === "ready") return Promise.resolve(true);
     if (this.gone) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      let off = () => {};
-      let cancel = () => {};
-      const done = (ready: boolean) => {
-        this.waiters.delete(done);
-        off();
-        cancel();
-        resolve(ready);
-      };
-      this.waiters.add(done);
-      off = client.onState((state) => {
-        if (state === "ready") done(true);
-        else if (state === "unpaired") done(false);
+    return settleOnce(this.host.schedule, READY_WAIT_MS, false, (finish) => {
+      this.waiters.add(finish);
+      const off = client.onState((state) => {
+        if (state === "ready") finish(true);
+        else if (state === "unpaired") finish(false);
       });
-      cancel = this.host.schedule(() => done(false), READY_WAIT_MS);
+      return () => {
+        this.waiters.delete(finish);
+        off();
+      };
     });
   }
 
@@ -253,4 +251,4 @@ export class MacLink {
 }
 
 /** The words for a failed command: the hub's own, else a plain one. */
-const wordsOf = (error: unknown): string => (error instanceof Refusal ? error.message : "Something went wrong. Try again.");
+const wordsOf = (error: unknown): string => (error instanceof Refusal ? error.message : WRONG);

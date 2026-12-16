@@ -9,7 +9,8 @@ import { clearParsed } from "../markdown/blocks";
 import { hideToastOf } from "../toast";
 import { field } from "../model/text";
 import { isKnownEvent } from "../protocol";
-import { FIELD, answeredAfter, isObj, merged, reconcile, type ListedSession } from "./rows";
+import { isObj } from "../util/guards";
+import { FIELD, answeredAfter, merged, reconcile, type ListedSession } from "./rows";
 
 export interface OctetState {
   /** The live sessions of every Mac, each Mac's as it listed them last, Mac after Mac. */

@@ -17,6 +17,8 @@ import type { ApproveLink } from "../navigation";
 import { askForToken, currentToken, dropPushRegistration, projectId } from "../notifications";
 import type { PushKinds } from "../protocol";
 import { hasEnded, octetStore, type OctetStore } from "../store";
+import { timeoutSchedule, type Schedule } from "../util/schedule";
+import { settleOnce } from "../util/settle";
 import { TOKEN_KEY, keepKey, keyPairOf, keyStore, secureStore, tokenKeyOf, type Keychain, type KeyStore } from "./keychain";
 import { MacLink, UNREACHABLE, macInfoOf, type LinkHost, type MacInfo, type PushResult } from "./macLink";
 
@@ -98,7 +100,7 @@ export class Fleet {
   private readonly keychain: Keychain;
   private readonly platform: string;
   private readonly clientOptions: NonNullable<FleetOptions["clientOptions"]>;
-  private readonly schedule: (fn: () => void, ms: number) => () => void;
+  private readonly schedule: Schedule;
   private readonly newId: () => string;
   private readonly coalescer: Coalescer;
 
@@ -144,12 +146,7 @@ export class Fleet {
     this.platform = opts.platform ?? Platform.OS;
     this.clientOptions = opts.clientOptions ?? {};
     this.newId = opts.newId ?? newMacId;
-    this.schedule =
-      this.clientOptions.schedule ??
-      ((fn, ms) => {
-        const id = setTimeout(fn, ms);
-        return () => clearTimeout(id);
-      });
+    this.schedule = this.clientOptions.schedule ?? timeoutSchedule;
     const store = this.store;
     this.coalescer = createCoalescer((batches) => store.getState().applyBatches(batches), {
       now: this.clientOptions.now,
@@ -656,23 +653,12 @@ export class Fleet {
   approveKey(link: ApproveLink): Promise<string | null> {
     const now = this.approveNow(link);
     if (now !== undefined) return Promise.resolve(now);
-    return new Promise((resolve) => {
-      let done = false;
-      let cancel = () => {};
-      let off = () => {};
-      const finish = (key: string | null) => {
-        if (done) return;
-        done = true;
-        cancel();
-        off();
-        resolve(key);
-      };
-      off = this.store.subscribe(() => {
+    return settleOnce<string | null>(this.schedule, APPROVE_WAIT_MS, null, (finish) =>
+      this.store.subscribe(() => {
         const got = this.approveNow(link);
         if (got !== undefined) finish(got);
-      });
-      cancel = this.schedule(() => finish(null), APPROVE_WAIT_MS);
-    });
+      }),
+    );
   }
 
   /**
@@ -691,37 +677,30 @@ export class Fleet {
     const results = await Promise.all(
       targets.map(
         ({ link, key }) =>
-          new Promise<string | null>((resolve) => {
+          settleOnce<string | null>(this.schedule, HAND_OVER_MS, null, (finish) => {
             const client = this.clientFor(link.pairing, key, { background: true });
-            let done = false;
             let asked = false;
-            let cancel = () => {};
-            let off = () => {};
             const stops = this.handing.get(link.id) ?? new Set<() => void>();
             this.handing.set(link.id, stops);
-            const finish = (acked: boolean) => {
-              if (done) return;
-              done = true;
-              stops.delete(stop);
-              if (stops.size === 0 && this.handing.get(link.id) === stops) this.handing.delete(link.id);
-              cancel();
-              off();
-              client.stop();
-              resolve(acked && !link.gone ? link.id : null);
-            };
-            const stop = () => finish(false);
+            const ended = (acked: boolean) => finish(acked && !link.gone ? link.id : null);
+            const stop = () => ended(false);
             stops.add(stop);
-            off = client.onState((state) => {
-              if (state === "unpaired") finish(false);
+            const off = client.onState((state) => {
+              if (state === "unpaired") ended(false);
               if (state !== "ready" || asked) return;
               asked = true;
               client.request(body).then(
-                () => finish(true),
-                () => finish(false),
+                () => ended(true),
+                () => ended(false),
               );
             });
-            cancel = this.schedule(() => finish(false), HAND_OVER_MS);
             client.start();
+            return () => {
+              stops.delete(stop);
+              if (stops.size === 0 && this.handing.get(link.id) === stops) this.handing.delete(link.id);
+              off();
+              client.stop();
+            };
           }),
       ),
     );

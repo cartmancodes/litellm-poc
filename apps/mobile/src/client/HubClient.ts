@@ -10,10 +10,13 @@ import type {
 } from "../protocol";
 import { MAX_MESSAGE, PROTOCOL_VERSION } from "../protocol";
 import { SHORT_CHARS, field } from "../model/text";
+import { timeoutSchedule, type Schedule } from "../util/schedule";
+import { utf8Length } from "../util/utf8";
+import { NO_ANSWER, UNREACHABLE } from "../words";
 import { cleanChanges, cleanDiff, type ChangesAnswer } from "./answers";
 import { Backoff } from "./backoff";
 import { Cursors } from "./cursors";
-import { parseFrame, utf8Length } from "./frames";
+import { parseFrame } from "./frames";
 import type { KeyPair } from "./noise";
 
 export type HubState = "connecting" | "authenticating" | "ready" | "offline" | "unpaired";
@@ -93,7 +96,7 @@ export interface HubClientOptions {
   factory: SocketFactory;
   now?: () => number;
   /** Runs `fn` after `ms`; returns the function that cancels it. */
-  schedule?: (fn: () => void, ms: number) => () => void;
+  schedule?: Schedule;
   /** [0, 1), for the backoff's jitter. */
   random?: () => number;
   /** Cursors saved by the store, to resume from. */
@@ -138,11 +141,6 @@ interface Pending {
   /** The most characters of a refusal's words kept. */
   words: number;
 }
-
-const defaultSchedule = (fn: () => void, ms: number): (() => void) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
 
 /** The most UTF-16 units kept of a commit's refusal: git's own words, which the hub clips to the
  * last 2,000 characters (`GIT_WORDS`, crates/octet-hub/src/git.rs, counted in Unicode scalars),
@@ -207,7 +205,7 @@ export class HubClient {
   private keyValue: KeyPair | null;
   private readonly factory: SocketFactory;
   private readonly now: () => number;
-  private readonly schedule: (fn: () => void, ms: number) => () => void;
+  private readonly schedule: Schedule;
   private readonly onCursor?: (session: string, cursor: Cursor | null) => void;
   private readonly background: boolean;
   private readonly backoff: Backoff;
@@ -264,7 +262,7 @@ export class HubClient {
     this.background = opts.background === true;
     this.factory = opts.factory;
     this.now = opts.now ?? Date.now;
-    this.schedule = opts.schedule ?? defaultSchedule;
+    this.schedule = opts.schedule ?? timeoutSchedule;
     this.onCursor = opts.onCursor;
     this.backoff = new Backoff(opts.random);
     this.cursors = new Cursors(opts.cursors);
@@ -316,13 +314,13 @@ export class HubClient {
    * and says hello.
    */
   pair(secret: string, name: string, platform: string, onCode: (code: string) => void): Promise<{ device: string; name: string }> {
-    if (this.keyValue === null) return Promise.reject(new Refusal("unsent", "Can't reach your Mac"));
+    if (this.keyValue === null) return Promise.reject(new Refusal("unsent", UNREACHABLE));
     return new Promise((resolve, reject) => {
       const socket = this.factory(this.socketUrl);
       const req = this.nextReq++;
       let done = false;
       const cancelTimer = this.schedule(
-        () => finish(() => reject(new Refusal("lost", "The Mac did not answer in time"))),
+        () => finish(() => reject(new Refusal("lost", NO_ANSWER))),
         PAIR_TIMEOUT_MS,
       );
       // Until the channel opens: a handshake that has not finished by the hub's deadline never will.
@@ -342,7 +340,7 @@ export class HubClient {
         }
         settle();
       };
-      const abort = (): void => finish(() => reject(new Refusal("lost", "Can't reach your Mac")));
+      const abort = (): void => finish(() => reject(new Refusal("lost", UNREACHABLE)));
       this.pairings.add(abort);
 
       socket.onopen = () => {
@@ -352,7 +350,7 @@ export class HubClient {
         try {
           socket.send(JSON.stringify(command));
         } catch {
-          finish(() => reject(new Refusal("unsent", "Can't reach your Mac")));
+          finish(() => reject(new Refusal("unsent", UNREACHABLE)));
         }
       };
       socket.onmessage = (text) => {
@@ -421,13 +419,13 @@ export class HubClient {
   request(cmd: RequestBody): Promise<Ack> {
     const socket = this.socket;
     if (this.stateValue !== "ready" || !socket) {
-      return Promise.reject(new Refusal("unsent", "Can't reach your Mac"));
+      return Promise.reject(new Refusal("unsent", UNREACHABLE));
     }
     const req = this.nextReq++;
     return new Promise<Ack>((resolve, reject) => {
       const cancel = this.schedule(() => {
         this.pending.delete(req);
-        reject(new Refusal("lost", "The Mac did not answer in time"));
+        reject(new Refusal("lost", NO_ANSWER));
         // A hub that is up answers in time; a half-open link (Wi-Fi gone, the Mac asleep) only
         // looks open, and is silent. Its late answers die with it. One that spoke lately is alive.
         if (this.socket === socket && this.now() - this.lastHeard >= QUIET_MS) this.lost();
@@ -442,7 +440,7 @@ export class HubClient {
         reject(
           error instanceof TooLarge
             ? new Refusal("too_large", "That's too long to send.")
-            : new Refusal("unsent", "Can't reach your Mac"),
+            : new Refusal("unsent", UNREACHABLE),
         );
       }
     });
@@ -574,7 +572,7 @@ export class HubClient {
     }
     for (const [, entry] of this.pending) {
       entry.cancel();
-      entry.reject(new Refusal("lost", "Can't reach your Mac"));
+      entry.reject(new Refusal("lost", UNREACHABLE));
     }
     this.pending.clear();
     // A new connection has no stale frames and no subscriptions.

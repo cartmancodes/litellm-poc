@@ -1,30 +1,14 @@
 import { PROTOCOL_VERSION, type ToPhone } from "../protocol";
+import { isObj } from "../util/guards";
+import { utf8Length } from "../util/utf8";
 
 /** The largest frame taken, in bytes of UTF-8; a larger one parses to null. The hub keeps its
  * `sessions`, `changes` and `diff` frames within `MAX_MESSAGE` (96 KiB, protocol.ts), well under
  * this. */
 export const MAX_FRAME_BYTES = 256 * 1024;
 
-type Obj = Record<string, unknown>;
-
-const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isUint = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
-
-/** UTF-8 length of `text`, counted without allocating a copy. */
-export function utf8Length(text: string): number {
-  let bytes = 0;
-  for (let i = 0; i < text.length; i++) {
-    const unit = text.charCodeAt(i);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff) {
-      bytes += 4; // a surrogate pair
-      i += 1;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 /**
  * Parses one text frame from the hub, or returns null for anything not worth acting on: too

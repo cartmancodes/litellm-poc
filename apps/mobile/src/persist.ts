@@ -6,6 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isHex32 } from "./client/link";
 import { MAC_ID, MAX_MACS, UNNAMED_MAC, cleanMacName, type Pairing } from "./macs";
 import type { PushKinds } from "./protocol";
+import { isObj } from "./util/guards";
 
 export interface Settings {
   /** The name this phone pairs under; null until chosen. */
@@ -66,7 +67,6 @@ export const NOT_SAVED = "Couldn't save that setting";
 /** The longest string kept: a longer one is not a name or a URL. */
 const MAX_CHARS = 2_048;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const text = (x: unknown): string | null => (typeof x === "string" && x.length <= MAX_CHARS ? x : null);
 /** Each kind that is missing or not a boolean is the default's. */
 function pushKinds(x: unknown): PushKinds {

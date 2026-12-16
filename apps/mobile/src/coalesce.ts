@@ -3,6 +3,7 @@
 // happened in the last 50 ms; otherwise it waits for the 50 ms mark, and every Mac that has one
 // waiting goes into that one commit, in the order they first arrived. No React here.
 import type { BatchItem } from "./client/HubClient";
+import { timeoutSchedule, type Schedule } from "./util/schedule";
 
 /** The least time between two commits. */
 export const COALESCE_MS = 50;
@@ -36,13 +37,8 @@ export interface Coalescer {
 export interface CoalescerOptions {
   now?: () => number;
   /** Runs `fn` after `ms`; returns the function that cancels it. */
-  schedule?: (fn: () => void, ms: number) => () => void;
+  schedule?: Schedule;
 }
-
-const defaultSchedule = (fn: () => void, ms: number): (() => void) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
 
 interface Waiting {
   mac: string;
@@ -69,7 +65,7 @@ function guarded(what: string, fn: () => void): void {
  */
 export function createCoalescer(commit: (batches: Batch[]) => (string[] | null)[], options: CoalescerOptions = {}): Coalescer {
   const now = options.now ?? Date.now;
-  const schedule = options.schedule ?? defaultSchedule;
+  const schedule = options.schedule ?? timeoutSchedule;
   /** By feed (its sink), or by Mac for pushes that name none; in the order they first came. */
   const waiting = new Map<Sink | string, Waiting>();
   let last = -Infinity;
