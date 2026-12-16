@@ -10,7 +10,7 @@ rust-check: ## Check formatting, lint, docs and tests for the Rust workspace
 	scripts/rust-env.sh cargo test --locked --workspace
 
 mobile-check: ## Type-check, lint and test the mobile app (needs Node 22)
-	cd apps/mobile && npm ci && npm run typecheck && npm run lint && npm test -- --ci
+	cd apps/mobile && npm ci && npm run typecheck && npm run lint && npm test -- --ci && npm run perf
 
 mobile-contract: ## Build octet and octet-relay, then run the app's hub client against them
 	scripts/rust-env.sh cargo build --locked -p octet -p octet-relay

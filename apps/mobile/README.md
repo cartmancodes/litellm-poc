@@ -32,12 +32,14 @@ build. Never pair a development build with the Mac you use every day: see
 | Script | What it does |
 | --- | --- |
 | `npm run typecheck` | `tsc --noEmit`, strict |
-| `npm run lint` | `expo lint` |
-| `npm test` | Jest; hermetic (fake sockets, no network, no Mac) |
+| `npm run lint` | `expo lint` over `app`, `src`, `modules` and `contract`; a warning fails it |
+| `npm test` | Jest; hermetic (fake sockets, no network, no Mac); holds counts, sizes and identity, not wall-clock budgets |
+| `npm run perf` | The timed budgets (`*.timing.ts`), one at a time (see [Performance notes](#performance-notes)) |
+| `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |
 | `npm run contract` | Runs the real `HubClient` against the real `octet hub` (see below) |
 
-`make mobile-check` from the repository root runs typecheck, lint and tests, as CI does.
+`make mobile-check` from the repository root runs typecheck, lint, tests and the timed budgets, as CI does.
 
 ### The contract test
 
@@ -456,17 +458,33 @@ workspace. Tick each one on each phone.
   it had while the count says it still waits.
 - The phone keeps the transcripts of the 4 sessions you looked at last. Opening another one
   replays it from the Mac.
-- Budgets that tests hold, with room for a busy machine:
+- The timed budgets are held by `npm run perf`, which runs the `*.timing.ts` files one at a time so
+  that one budget's work cannot slow another's clock. The counts, sizes and identity of what the
+  work keeps are held by `npm test`. Budgets leave room for a busy machine:
+  - `src/perf.timing.ts`:
+    - 20,000 text and 2,000 tool events through the reducer and store in under 1 s;
+    - a hostile turn of 20,000 empty tool calls in under 600 ms;
+    - a turn of 5,000 Read calls in under 100 ms;
+    - a turn of 60,000 text and call pairs in under 1 s, no batch over 50 ms.
+  - `src/perf.render.timing.tsx`:
+    - 10 chunks into a streaming reply of 16,000 paragraphs in under 500 ms;
+    - a finished reply of 16,000 code fences in under 1 s.
+  - `src/markdown/blocks.timing.ts`, `src/markdown/parse.timing.ts` and
+    `src/model/transcript.timing.ts`: a streamed chunk costs the same however long the reply is,
+    pathological Markdown parses in linear time, and 20,000 tool calls or mixed events apply in
+    a second or two.
+- Counts that tests hold:
   - `src/perf.test.ts`:
-    - 20,000 text and 2,000 tool events through the reducer and store in under 1 s, with
-      another session's view untouched;
-    - a hostile turn of 20,000 empty tool calls in under 600 ms, in bounded memory;
-    - a turn of 5,000 Read calls in under 100 ms.
+    - 20,000 text and 2,000 tool events leave a transcript with the prompts, calls and the last
+      reply, and another session's view untouched;
+    - a hostile turn of 20,000 empty tool calls stays in bounded memory, with every call
+      counted;
+    - a turn of 5,000 Read calls and one of 60,000 text and call pairs stay inside their limits.
   - `src/perf.render.test.tsx`:
     - 100 streamed text events draw a session's transcript at most once per batch plus two, and
       never another session's transcript or a card;
-    - 10 chunks into a streaming reply of 16,000 paragraphs in under 500 ms;
-    - a finished reply of 16,000 code fences with fewer than 1,000 text nodes.
+    - a streaming reply of 16,000 paragraphs and a finished one of 16,000 code fences each draw
+      fewer than 1,000 text nodes.
   - `src/perf.scale.test.tsx`, at several Macs' scale: 4 Macs of 200 sessions each, each sending
     three lists every 50 ms, with the whole shell up (the Inbox, the drawer open, the Live Activity
     controller and the toasts):

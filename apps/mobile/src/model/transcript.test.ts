@@ -150,17 +150,14 @@ describe("grouping tools", () => {
     expect(tools(last(next)).more ?? 0).toBe(0);
   });
 
-  it("takes a hostile 20,000 empty calls in bounded memory and time", () => {
+  it("takes a hostile 20,000 empty calls in bounded memory", () => {
     const events: KnownJournalEvent[] = [started];
     for (let i = 0; i < 20_000; i++) events.push(tool(`c${i}`, "", "", "running"), tool(`c${i}`, "", "", "done"));
-    const began = performance.now();
     let t = EMPTY_TRANSCRIPT;
     for (let i = 0; i < events.length; i += 200) t = applyAll(t, events.slice(i, i + 200));
-    const took = performance.now() - began;
     const stored = t.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
     expect(stored).toBeLessThanOrEqual(MAX_CALLS);
     expect(t.bytes).toBe(stored * CALL_BYTES);
-    expect(took).toBeLessThan(1_000);
   });
 
   it("a second start of the same call, in the same entry, replaces it, as the desk records it", () => {
@@ -498,14 +495,12 @@ describe("huge_records_are_clipped_and_batched", () => {
     expect(base.entries).toHaveLength(2);
   });
 
-  it("is quick: 20,000 mixed events apply well inside a second", () => {
+  it("keeps 20,000 mixed events inside the entry and byte limits", () => {
     const events: KnownJournalEvent[] = [started];
     for (let i = 0; i < 5_000; i++) {
       events.push(tool(String(i), "Read", `f${i}`, "running"), tool(String(i), "Read", "", "done", "x".repeat(100)), text("some words "), user("u"));
     }
-    const began = Date.now();
     const t = applyAll(EMPTY_TRANSCRIPT, events);
-    expect(Date.now() - began).toBeLessThan(2_000);
     expect(t.entries.length).toBeLessThanOrEqual(1_000);
     expect(t.bytes).toBe(measured(t));
   });

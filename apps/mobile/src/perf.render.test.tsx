@@ -1,6 +1,7 @@
-// Render budgets: streaming into one session draws that session's transcript about once per
+// Render counts: streaming into one session draws that session's transcript about once per
 // batch, and nothing of another session. The harness is the hooks and memoised components the
-// Session and Sessions screens use, without the router, so the count is the app's own.
+// Session and Sessions screens use, without the router, so the count is the app's own. How long a
+// long reply takes to draw is held by `perf.render.timing.tsx`, run alone by `npm run perf`.
 import { act, render, screen } from "@testing-library/react-native";
 import { Profiler, useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
@@ -23,15 +24,6 @@ const EVENTS = 100;
 /** A reply of this many paragraphs is 3 bytes each: well inside the limits on text. */
 const PARAGRAPHS = 16_000;
 const CHUNKS = 10;
-// Times on a Mac: alone, beside the other suites, and on a busy machine. Budgets leave room
-// for the last and still fail what the code did before.
-/** 10 chunks: 6-7 ms alone, 14-32 ms beside the other suites, 131 ms busy (it was 2,446 ms:
- * every chunk split and drew all 16,000 paragraphs). */
-const STREAM_BUDGET_MS = 500;
-/** One finished reply of 16,000 fences: 62-64 ms alone, 125-222 ms beside the other suites (it
- * was 501-650 ms alone). The time is a guard; what failed before is the count of text nodes:
- * one view per block, 16,000 of them. */
-const DONE_BUDGET_MS = 1_000;
 /** Text nodes one reply may draw, however long it is. */
 const MAX_TEXT_NODES = 1_000;
 
@@ -146,28 +138,20 @@ const reply = (n: number, done: boolean, extra = ""): Extract<Entry, { kind: "re
 const toggle = () => undefined;
 
 describe("one long reply", () => {
-  it(`streams ${CHUNKS} chunks into a reply of ${PARAGRAPHS} paragraphs in under ${STREAM_BUDGET_MS} ms`, async () => {
+  it(`draws a bounded number of text nodes as ${CHUNKS} chunks stream into a reply of ${PARAGRAPHS} paragraphs`, async () => {
     let entry = reply(PARAGRAPHS, false);
     const view = await render(<TranscriptRow entry={entry} open={false} onToggle={toggle} />);
-    const started = performance.now();
     for (let i = 0; i < CHUNKS; i++) {
       entry = { ...entry, text: `${entry.text} more${i}` };
       await view.rerender(<TranscriptRow entry={entry} open={false} onToggle={toggle} />);
     }
-    const took = performance.now() - started;
-    console.log(`render: ${CHUNKS} chunks into ${PARAGRAPHS} paragraphs took ${took.toFixed(0)} ms`);
-    expect(took).toBeLessThan(STREAM_BUDGET_MS);
-    // What is drawn is bounded too, whatever the reply's length.
+    // What is drawn is bounded, whatever the reply's length.
     expect(screen.container.queryAll((n) => n.type === "Text").length).toBeLessThan(MAX_TEXT_NODES);
-  }, 60_000); // a slow run fails on the budget, with its time, not on jest's timeout
+  }, 60_000);
 
-  it(`draws a finished reply of ${PARAGRAPHS} code fences in under ${DONE_BUDGET_MS} ms`, async () => {
+  it(`draws a bounded number of text nodes for a finished reply of ${PARAGRAPHS} code fences`, async () => {
     const entry: Entry = { kind: "reply", key: "2", text: "```\n".repeat(PARAGRAPHS), done: true };
-    const started = performance.now();
     await render(<TranscriptRow entry={entry} open={false} onToggle={toggle} />);
-    const took = performance.now() - started;
-    console.log(`render: a finished reply of ${PARAGRAPHS} fences took ${took.toFixed(0)} ms`);
-    expect(took).toBeLessThan(DONE_BUDGET_MS);
     expect(screen.container.queryAll((n) => n.type === "Text").length).toBeLessThan(MAX_TEXT_NODES);
   });
 });
