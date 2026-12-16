@@ -15,6 +15,7 @@ import {
   changeSummary,
   commitScope,
   committedText,
+  firstPrompt,
   lastChecks,
   rowKey,
   type ChangeRow,
@@ -30,7 +31,7 @@ import { FIELD_CHARS, field } from "../src/model/text";
 import { useSend } from "../src/send";
 import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
 import { sessionName } from "../src/sessions";
-import { useApprovals, useEntries, useHub } from "../src/store";
+import { entriesNow, octetStore, useApprovals, useEntries, useHub } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
@@ -120,7 +121,13 @@ export default function Changes() {
   // commit whose answer was lost may have gone through: the listing is asked for again, and the
   // sheet stays with the words that say so.
   const [sheet, setSheet] = useState<"commit" | "pr" | null>(null);
-  const openCommit = useCallback(() => setSheet("commit"), []);
+  // The commit message as the sheet opens, read then (each time it opens): the session's first
+  // prompt as one line.
+  const [initialMessage, setInitialMessage] = useState("");
+  const openCommit = useCallback(() => {
+    setInitialMessage(firstPrompt(entriesNow(octetStore, id)));
+    setSheet("commit");
+  }, [id]);
   const openPr = useCallback(() => setSheet("pr"), []);
   const closeSheet = useCallback(() => setSheet(null), []);
   const committed = useCallback(
@@ -259,7 +266,18 @@ export default function Changes() {
           </Pressable>
         </View>
       </View>
-      {sheet === "commit" ? <CommitSheet session={id} scope={scope} blocked={offline || waiting} onCommitted={committed} onLost={relist} onClose={closeSheet} /> : null}
+      {sheet === "commit" ? (
+        <CommitSheet
+          session={id}
+          initialMessage={initialMessage}
+          send={send}
+          scope={scope}
+          blocked={offline || waiting}
+          onCommitted={committed}
+          onLost={relist}
+          onClose={closeSheet}
+        />
+      ) : null}
       {sheet === "pr" ? <PrSheet onClose={closeSheet} /> : null}
     </View>
   );

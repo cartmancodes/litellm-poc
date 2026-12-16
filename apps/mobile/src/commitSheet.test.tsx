@@ -15,7 +15,9 @@ import { LOST } from "./send";
 import { saveSettings } from "./persist";
 import type { FileChange, RefusalCode, SessionInfo } from "./protocol";
 import { launch, pairedStorage, type Rig } from "./testing/screenRig";
-import { octetStore } from "./store";
+import { entriesNow, octetStore } from "./store";
+import { firstPrompt } from "./changes";
+import { stubSend } from "./testing/fakes";
 import { applyM, k } from "./testing/keys";
 import { info, journal } from "./testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "./testing/replies";
@@ -140,6 +142,17 @@ describe("the commit sheet", () => {
     expect(field().props.editable).not.toBe(false);
   });
 
+  it("opens again with the first prompt as it is then, not the words left in it", async () => {
+    const rig = await open();
+    await openSheet(rig);
+    expect(field().props.value).toBe("");
+    await fireEvent.changeText(field(), "Half a message");
+    await press(sheet().getByRole("button", { name: "Cancel" }));
+    await feed(user("Fix the login bug"));
+    await press(commitButton());
+    expect(field().props.value).toBe("Fix the login bug");
+  });
+
   it("is empty when the session has no prompt in view, and Commit waits for a message", async () => {
     const rig = await open();
     await openSheet(rig);
@@ -261,7 +274,16 @@ describe("the commit sheet", () => {
     const none = () => undefined;
     await render(
       <Profiler id="sheet" onRender={() => void (commits += 1)}>
-        <CommitSheet session={k(SESSION)} scope={null} blocked={false} onCommitted={none} onLost={none} onClose={none} />
+        <CommitSheet
+          session={k(SESSION)}
+          initialMessage={firstPrompt(entriesNow(octetStore, k(SESSION)))}
+          send={stubSend(async () => undefined)}
+          scope={null}
+          blocked={false}
+          onCommitted={none}
+          onLost={none}
+          onClose={none}
+        />
       </Profiler>,
     );
     expect(screen.getByLabelText("Commit message").props.value).toBe("Fix the login bug");

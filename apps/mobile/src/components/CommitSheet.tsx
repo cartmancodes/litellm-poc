@@ -5,14 +5,13 @@ import { memo, useCallback, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { confirmBiometric } from "../auth";
-import { COMMIT_CHARS, COMMIT_REASON, PR_COMMAND, PR_INTRO, firstPrompt } from "../changes";
-import { entriesNow, octetStore } from "../store";
+import { COMMIT_CHARS, COMMIT_REASON, PR_COMMAND, PR_INTRO } from "../changes";
 import { radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { Button, Sheet } from "../ui";
 import { Refusal } from "../client/HubClient";
 import { useAlive } from "../hooks/useAlive";
 import { useLatest } from "../hooks/useLatest";
-import { failure, useSend } from "../send";
+import { failure, type Send } from "../send";
 
 /** Said in the sheet when the phone can't ask for Face ID: nothing is committed without it. */
 export const NO_FACE_ID_COMMIT = "Face ID isn't set up on this phone, so it can't commit from here.";
@@ -49,6 +48,12 @@ const useStyles = themed(makeStyles);
 
 interface CommitSheetProps {
   session: string;
+  /** The message as the sheet opens: the session's first prompt as one line (`firstPrompt`), read
+   * by the screen as it opens the sheet. Only the first value is read, so the session's stream
+   * never draws the sheet again. */
+  initialMessage: string;
+  /** Sends to the session's Mac (the commit). Must be stable. */
+  send: Send;
   /** What the commit takes, from the screen's last listing ("Commits 3 files, including 1 new"),
    * or null with none in. */
   scope: string | null;
@@ -73,12 +78,10 @@ interface CommitSheetProps {
  * the sheet stays until the commit's answer is in, so it is seen and no second sheet can send
  * another. A refusal is shown in the hub's words, and the message stays.
  */
-export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, onCommitted, onLost, onClose }: CommitSheetProps) {
+export const CommitSheet = memo(function CommitSheet({ session, initialMessage, send, scope, blocked, onCommitted, onLost, onClose }: CommitSheetProps) {
   const theme = useTheme();
   const s = useStyles();
-  // Read once, as the sheet opens: the session's stream never draws the sheet again.
-  const [message, setMessage] = useState(() => firstPrompt(entriesNow(octetStore, session)));
-  const send = useSend(session);
+  const [message, setMessage] = useState(initialMessage);
   const alive = useAlive();
   // "checking": the Face ID prompt is up. "sending": the commit is out, waiting for its ack.
   const [stage, setStage] = useState<"checking" | "sending" | null>(null);
