@@ -1,5 +1,5 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
-import { useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,18 +27,17 @@ import { CommitSheet, PrSheet } from "../src/components/CommitSheet";
 import { DiffLineRow, DiffNote, FileRow } from "../src/components/FileRow";
 import { HubBanner } from "../src/components/HubBanner";
 import { useAlive } from "../src/hooks/useAlive";
-import { failure, useSend, type Failure } from "../src/send";
-import { useInboxWhenUnpaired } from "../src/unpair";
-import { useClient, useLinks } from "../src/hub";
-import { macOfKey } from "../src/macs";
-import { FIELD_CHARS, field } from "../src/model/text";
 import { useGoBack } from "../src/hooks/useGoBack";
+import { FIELD_CHARS, field } from "../src/model/text";
 import type { DiffFrame, FileChange } from "../src/protocol";
+import { failure, useSend, type Failure } from "../src/send";
+import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
 import { sessionName } from "../src/sessions";
-import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, watch } from "../src/store";
-import { showToast } from "../src/toast";
+import { useApprovals, useEntries, useHub } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
+import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
+import { useInboxWhenUnpaired } from "../src/unpair";
 import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
@@ -141,13 +140,10 @@ const useStyles = themed(makeStyles);
  */
 export default function Changes() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string | string[]; file?: string | string[] }>();
-  const id = typeof params.id === "string" ? params.id : "";
+  const params = useLocalSearchParams<{ file?: string | string[] }>();
   const file = typeof params.file === "string" ? field(params.file, FIELD_CHARS) : "";
   // The key names the Mac the session is on: its link and its commands.
-  const macId = macOfKey(id);
-  const links = useLinks();
-  const client = useClient(macId);
+  const { id, macId } = useSessionKey();
   // Its Mac unpaired: back to the Inbox.
   useInboxWhenUnpaired(id);
   // No id, or one that is not a key, names no session on any Mac: nothing is asked of a Mac,
@@ -155,29 +151,14 @@ export default function Changes() {
   const known = macId !== null;
   const hub = useHub(macId ?? "");
   const focused = useIsFocused();
-  const head = useSessionHead(id);
   const send = useSend(id);
   const alive = useAlive();
   const waiting = useApprovals(id).length > 0;
 
   // The session streams while this screen is in front, as it does for Usage: Checks is live.
-  useFocusEffect(
-    useCallback(() => {
-      // Only with the Mac's link as it is now (see the Conversation's): no hold on a link this
-      // effect's cleanup would not give back.
-      if (!client || id === "" || macId === null || links.client(macId) !== client) return;
-      if (octetStore.getState().bySession.get(id)?.ended) return;
-      if (octetStore.getState().sessions.every((x) => x.id !== id)) return; // not in the list: the hub would refuse
-      watch(octetStore, links, id);
-      return () => {
-        // Its Mac went, or paired again: the new client is not this effect's to let go of.
-        if (macId !== null && links.client(macId) === client) unwatch(links, id);
-      };
-    }, [client, links, macId, id]),
-  );
+  useWatchSession(id, { listedOnly: true });
 
-  const [lastWorkspace, setLastWorkspace] = useState(head.workspace);
-  if (head.workspace !== undefined && head.workspace !== lastWorkspace) setLastWorkspace(head.workspace);
+  const lastWorkspace = useLastWorkspace(id);
   const name = sessionName(lastWorkspace);
 
   const [listing, setListing] = useState<Listing>({ state: "loading", frame: null, pulling: false, failed: null });

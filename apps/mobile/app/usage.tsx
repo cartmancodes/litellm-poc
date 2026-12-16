@@ -1,19 +1,18 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FreshConfirm } from "../src/components/CommandSheet";
 import { useDeskCommand } from "../src/deskCommand";
-import { useSend } from "../src/send";
-import { useInboxWhenUnpaired } from "../src/unpair";
-import { useClient, useLinks } from "../src/hub";
-import { macOfKey, rawOf } from "../src/macs";
-import { field } from "../src/model/text";
 import { useGoBack } from "../src/hooks/useGoBack";
-import { engineModel, shortId } from "../src/session";
-import { sessionName } from "../src/sessions";
+import { rawOf } from "../src/macs";
+import { field } from "../src/model/text";
 import type { SessionInfo } from "../src/protocol";
+import { useSend } from "../src/send";
+import { engineModel, shortId } from "../src/session";
+import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
+import { sessionName } from "../src/sessions";
 import {
   useCatalog,
   useHub,
@@ -24,12 +23,10 @@ import {
   useSessionUsage,
   useTurns,
   useUsageRows,
-  octetStore,
-  unwatch,
-  watch,
 } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
+import { useInboxWhenUnpaired } from "../src/unpair";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
 const NO_USAGE = "No usage reported yet";
@@ -86,17 +83,13 @@ const useStyles = themed(makeStyles);
  * the desk reports no context size. Everything the hub sent is drawn as plain text.
  */
 export default function Usage() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string | string[]; workspace?: string | string[] }>();
-  const id = typeof params.id === "string" ? params.id : "";
+  const params = useLocalSearchParams<{ workspace?: string | string[] }>();
+  // The key names the Mac the session is on: its link and its commands.
+  const { id, macId } = useSessionKey();
   const routed = typeof params.workspace === "string" ? field(params.workspace, ROUTE_CHARS) : "";
   const info = useSessionInfo(id);
   const head = useSessionHead(id);
-  // The key names the Mac the session is on: its link and its commands.
-  const macId = macOfKey(id);
-  const links = useLinks();
-  const client = useClient(macId);
   // Its Mac unpaired: back to the Inbox.
   useInboxWhenUnpaired(id);
 
@@ -105,28 +98,12 @@ export default function Usage() {
   // Conversation before this screen focuses, so opening it is one unsubscribe and one resubscribe
   // (a cursor resume, not a replay); `watch` counts holds so that the other order would not drop
   // the stream either. Changes opens once however fast its row is tapped; back in front, again.
-  const toChanges = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      toChanges.current = false;
-      // Only with the Mac's link as it is now (see the Conversation's): no hold on a link this
-      // effect's cleanup would not give back.
-      if (!client || id === "" || macId === null || links.client(macId) !== client) return;
-      if (octetStore.getState().bySession.get(id)?.ended) return;
-      if (octetStore.getState().sessions.every((x) => x.id !== id)) return; // not in the list: the hub would refuse
-      watch(octetStore, links, id);
-      return () => {
-        // Its Mac went, or paired again: the new client is not this effect's to let go of.
-        if (macId !== null && links.client(macId) === client) unwatch(links, id);
-      };
-    }, [client, links, macId, id]),
-  );
+  useWatchSession(id, { listedOnly: true });
+  const { push: pushOnce } = usePushOnce();
 
   // The workspace outlives the session's place in the list; the route (from the Conversation) gives
   // it when the row is already gone.
-  const [lastWorkspace, setLastWorkspace] = useState(head.workspace);
-  if (head.workspace !== undefined && head.workspace !== lastWorkspace) setLastWorkspace(head.workspace);
-  const workspace = lastWorkspace ?? (routed === "" ? undefined : routed);
+  const workspace = useLastWorkspace(id, routed);
   const catalog = useCatalog(id);
   const status = useSessionStatus(id);
   const usage = useSessionUsage(id);
@@ -143,10 +120,8 @@ export default function Usage() {
 
   const back = useGoBack();
   const openChanges = useCallback(() => {
-    if (toChanges.current) return;
-    toChanges.current = true;
-    router.push({ pathname: "/changes", params: { id } });
-  }, [router, id]);
+    pushOnce({ pathname: "/changes", params: { id } });
+  }, [pushOnce, id]);
   const exportJournal = useCallback(() => void run("export"), [run]);
   const askFresh = useCallback(() => setAsking(true), []);
   const cancelFresh = useCallback(() => setAsking(false), []);

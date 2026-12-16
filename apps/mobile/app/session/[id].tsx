@@ -1,29 +1,26 @@
 import { FlashList, type FlashListRef, type ListRenderItem } from "@shopify/flash-list";
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ConvoControls } from "../../src/components/ConvoControls";
 import { ConvoHeader } from "../../src/components/ConvoHeader";
-import { useFollow } from "../../src/hooks/useFollow";
 import { HubBanner } from "../../src/components/HubBanner";
-import { useSend } from "../../src/send";
 import { TaskStrip } from "../../src/components/TaskStrip";
 import { TranscriptHeader } from "../../src/components/TranscriptHeader";
 import { TranscriptRow } from "../../src/components/TranscriptRow";
-import { useInboxWhenUnpaired } from "../../src/unpair";
 import { clearEdgeBottom, setEdgeBottom, useDrawerOpen } from "../../src/drawer";
-import { useClient, useLinks, useMac } from "../../src/hub";
-import { macOfKey } from "../../src/macs";
-import type { Entry } from "../../src/model/transcript";
+import { useFollow } from "../../src/hooks/useFollow";
 import { useGoBack } from "../../src/hooks/useGoBack";
+import { useMac } from "../../src/hub";
+import type { Entry } from "../../src/model/transcript";
+import { useSend } from "../../src/send";
 import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/session";
+import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../../src/sessionLifecycle";
 import { poseOf } from "../../src/sessions";
 import {
   octetStore,
-  releaseSession,
-  unwatch,
   useApprovals,
   useCatalog,
   useEntries,
@@ -34,11 +31,11 @@ import {
   useSessionStatus,
   useSessionTurn,
   useTaskOpen,
-  watch,
 } from "../../src/store";
 import { useTextSize } from "../../src/textSize";
 import { radius, spacing, type, useTheme } from "../../src/theme";
 import { Button, Strip } from "../../src/ui";
+import { useInboxWhenUnpaired } from "../../src/unpair";
 
 const keyOf = (entry: Entry): string => entry.key;
 const typeOf = (entry: Entry): string => entry.kind;
@@ -55,14 +52,9 @@ const WAITING = "Waiting for your Mac…";
  * session's part of the store, so other sessions' output never draws it again.
  */
 export default function Session() {
-  const params = useLocalSearchParams<{ id: string }>();
-  const id = typeof params.id === "string" ? params.id : "";
-  const theme = useTheme();
-  const router = useRouter();
   // The key names the Mac the session is on: its link, its list and its commands.
-  const macId = macOfKey(id);
-  const links = useLinks();
-  const client = useClient(macId);
+  const { id, macId } = useSessionKey();
+  const theme = useTheme();
   // Its Mac unpaired: back to the Inbox.
   useInboxWhenUnpaired(id);
   const focused = useIsFocused();
@@ -83,28 +75,11 @@ export default function Session() {
 
   // Usage or Changes is opening over this screen: an ended session's view is not let go of
   // meanwhile (they show what it left), and each way there pushes once however fast it is tapped.
-  const toOwn = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      toOwn.current = false; // in front again
-      // Only with the Mac's link as it is now: a client this effect read before the Mac was paired
-      // again would leave a hold on the new link that its cleanup never gives back.
-      if (!client || id === "" || macId === null || links.client(macId) !== client) return;
-      // An ended session's view is what it left behind: there is nothing more to stream.
-      if (!octetStore.getState().bySession.get(id)?.ended) watch(octetStore, links, id);
-      return () => {
-        // Its Mac went, or paired again: what the old client held went with it (the store forgot
-        // that Mac), and a new client is not this effect's to let go of.
-        if (macId === null || links.client(macId) !== client) return;
-        unwatch(links, id);
-        if (!toOwn.current) releaseSession(octetStore, links, id);
-      };
-    }, [client, links, macId, id]),
-  );
+  const { push: pushOnce, pushed } = usePushOnce();
+  useWatchSession(id, { releaseOnLeave: () => !pushed() });
 
   // The workspace outlives the session's place in the list.
-  const [workspace, setWorkspace] = useState(info?.workspace);
-  if (info && info.workspace !== workspace) setWorkspace(info.workspace);
+  const workspace = useLastWorkspace(id);
 
   // The transcript's text size, which the header's Aa cycles; the shell reads the saved one at launch.
   const size = useTextSize();
@@ -132,11 +107,9 @@ export default function Session() {
   }, [focused]);
   const viewChanges = useCallback(
     (file: string) => {
-      if (!inFront.current || toOwn.current) return;
-      toOwn.current = true;
-      router.push({ pathname: "/changes", params: { id, file } });
+      if (inFront.current) pushOnce({ pathname: "/changes", params: { id, file } });
     },
-    [router, id],
+    [pushOnce, id],
   );
   const renderItem = useCallback<ListRenderItem<Entry>>(
     ({ item }) => <TranscriptRow entry={item} open={open.has(item.key)} onToggle={toggle} size={size} onView={viewChanges} />,
@@ -151,16 +124,12 @@ export default function Session() {
 
   // ⋯: this session's Usage, once (a second tap while it opens would stack a second copy).
   const usage = useCallback(() => {
-    if (!focused || toOwn.current) return;
-    toOwn.current = true;
-    router.push({ pathname: "/usage", params: { id, workspace: workspace ?? "" } });
-  }, [focused, router, id, workspace]);
+    if (focused) pushOnce({ pathname: "/usage", params: { id, workspace: workspace ?? "" } });
+  }, [focused, pushOnce, id, workspace]);
   // Session info's "Changes ›".
   const changes = useCallback(() => {
-    if (!focused || toOwn.current) return;
-    toOwn.current = true;
-    router.push({ pathname: "/changes", params: { id } });
-  }, [focused, router, id]);
+    if (focused) pushOnce({ pathname: "/changes", params: { id } });
+  }, [focused, pushOnce, id]);
 
   // Not listed, and nothing to show: never heard of (once the list came), or refused with no
   // transcript (a deep link to an id the Mac does not have).
