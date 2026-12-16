@@ -99,6 +99,15 @@ describe("Settings", () => {
     expect(screen.getByText("Allowing an agent's request asks for Face ID. Full access always asks.")).toBeTruthy();
   });
 
+  it("hands a tap to a button while the keyboard is up, so Save takes one tap, not two", async () => {
+    await open();
+    // The ScrollView the cards are in (the Sessions list under it in the stack has its own).
+    let scroller = screen.getByRole("switch", { name: "Face ID to allow" }).parent;
+    while (scroller && scroller.type !== "RCTScrollView") scroller = scroller.parent;
+    if (!scroller) throw new Error("Settings' cards are in no ScrollView");
+    expect(scroller.props.keyboardShouldPersistTaps).toBe("handled");
+  });
+
   it("lists the Mac with ● online while connected, and ○ asleep when not, with Rename and Unpair", async () => {
     const rig = await open();
     expect(screen.getByText("● mac")).toBeTruthy();

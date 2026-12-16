@@ -1,6 +1,6 @@
 import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
@@ -231,11 +231,10 @@ export default function NewSession() {
   const startColor = hasText && !startOff ? theme.accent : theme.muted;
   const styles = useMemo(() => makeStyles(insets.top, insets.bottom), [insets.top, insets.bottom]);
 
+  // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
+  // it, and padding adds only what the keyboard still covers.
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.screen, { backgroundColor: theme.bg }]}
-    >
+    <KeyboardAvoidingView behavior="padding" style={[styles.screen, { backgroundColor: theme.bg }]}>
       <Stack.Screen options={{ title: "New session", headerShown: false }} />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={cancel} style={styles.side}>

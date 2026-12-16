@@ -22,6 +22,7 @@ import { dark, light } from "../theme";
 import { hideToast, toastStore } from "../toast";
 import { M, newM } from "../testing/keys";
 import { TOKEN } from "../testing/builders";
+import { keyboardBehavior } from "../testing/ui";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};
@@ -474,6 +475,15 @@ describe("the Pair screen", () => {
       await open();
       await enter();
       expect(screen.getByLabelText("Device name").props.value).toBe("Android phone");
+    } finally {
+      replaced.restore();
+    }
+  });
+
+  it("pads itself over the keyboard on Android too, whose edge-to-edge window does not shrink for it", async () => {
+    const replaced = jest.replaceProperty(Platform, "OS", "android");
+    try {
+      expect(await keyboardBehavior(() => open())).toBe("padding");
     } finally {
       replaced.restore();
     }

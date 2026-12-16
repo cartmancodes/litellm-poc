@@ -1,7 +1,7 @@
 import { FlashList, type FlashListRef, type ListRenderItem } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ConvoControls } from "../../src/components/ConvoControls";
@@ -180,9 +180,11 @@ export default function Session() {
     return () => clearEdgeBottom(edgeOwner);
   }, [focused, live, promptTop, offset, edgeOwner]);
 
+  // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
+  // it, and padding adds only what the keyboard still covers.
   return (
     <View ref={root} onLayout={measure} style={[styles.screen, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={offset} style={styles.screen}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={offset} style={styles.screen}>
         <ConvoHeader
           session={id}
           send={send}

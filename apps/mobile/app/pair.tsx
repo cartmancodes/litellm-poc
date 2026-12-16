@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { showCode } from "../src/client/noise";
@@ -75,8 +75,10 @@ export default function Pair() {
   const field = [styles.field, { color: theme.fg, backgroundColor: theme.panel, borderColor: theme.edge }];
   const corner = { borderColor: theme.accent };
 
+  // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
+  // it, and padding adds only what the keyboard still covers.
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.panel }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.panel }} behavior="padding">
       <ScrollView
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         keyboardShouldPersistTaps="handled"

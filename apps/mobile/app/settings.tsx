@@ -56,7 +56,10 @@ export default function Settings() {
     <View style={[styles.screen, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
       <ScreenHeader title="Settings" left="menu" onLeft={openMenu} />
       <DevBuildBanner inset />
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
+        keyboardShouldPersistTaps="handled"
+      >
         <MachinesCard macs={macs} phone={saved.deviceName ?? fleet.initialName()} />
         <NotifyCard notifications={saved.notifications} kinds={saved.pushKinds} notice={pushNotice} />
         {live !== null ? <LiveActivityCard live={live} on={saved.liveActivity} /> : null}

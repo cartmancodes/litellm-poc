@@ -3,7 +3,7 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 import NewSession from "../../app/new";
 import Recent from "../../app/recent";
@@ -17,7 +17,7 @@ import { dark, light } from "../theme";
 import { applyM, k, sessionPath } from "../testing/keys";
 import { info } from "../testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { flush, keyboardBehavior } from "../testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
@@ -109,6 +109,11 @@ describe("New session", () => {
         const s = StyleSheet.flatten(b?.props.style);
         expect(Number(s.minHeight ?? s.height)).toBeGreaterThanOrEqual(44);
       }
+    });
+
+    it("pads itself over the keyboard on Android too, whose edge-to-edge window does not shrink for it", async () => {
+      jest.replaceProperty(Platform, "OS", "android");
+      expect(await keyboardBehavior(open)).toBe("padding");
     });
 
     it("Cancel goes back", async () => {

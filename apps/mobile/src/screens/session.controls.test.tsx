@@ -4,7 +4,7 @@ import { act, fireEvent } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { screen } from "expo-router/testing-library";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 import { closeDrawer, openDrawer } from "../drawer";
 import { saveSettings } from "../persist";
@@ -15,6 +15,7 @@ import { resetTextSize } from "../testing/textSizeRig";
 import { info } from "../testing/builders";
 import { pairedStorage } from "../testing/screenRig";
 import { running, launch, feed, ev, subscribed, stateFrame, openInfo, open, type Rig } from "../testing/sessionScreenRig";
+import { keyboardBehavior } from "../testing/ui";
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
@@ -57,6 +58,12 @@ describe("the Session screen", () => {
       expect(screen.getByRole("button", { name: "Queue (⏎)" })).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Cancel (esc)" }));
       expect(lastCommand(rig, "cancel")).toMatchObject({ session: "a" });
+    });
+
+    it("pads the prompt line over the keyboard on Android too, whose edge-to-edge window does not shrink for it", async () => {
+      jest.replaceProperty(Platform, "OS", "android");
+      const rig = await launch([info("a", { phase: "idle" })]);
+      expect(await keyboardBehavior(() => open(rig, "a"))).toBe("padding");
     });
 
     it("ends the session from Session info over the wire, after asking", async () => {
