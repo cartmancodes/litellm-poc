@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RequestBody } from "./client/HubClient";
 import { useAction, type Action } from "./hooks/useAction";
 import { useAlive } from "./hooks/useAlive";
+import { useLatest } from "./hooks/useLatest";
 import { sendTo, useSendTo, type Send } from "./send";
 import { useLinks } from "./hub";
 import { openSession } from "./navigation";
@@ -76,10 +77,7 @@ export function useStartSession(onListed: (sessionId: string) => void, mac?: str
   const { busy, failed, run, fail } = useAction(startSend);
   const [launch, setLaunch] = useState<Launch | null>(null);
   const opened = useRef(false);
-  const listed = useRef(onListed);
-  useEffect(() => {
-    listed.current = onListed;
-  });
+  const listed = useLatest(onListed);
 
   const waiting = launch !== null && !launch.late;
   const locked = busy || (mac !== undefined && hub !== "ready") || waiting;
@@ -120,7 +118,7 @@ export function useStartSession(onListed: (sessionId: string) => void, mac?: str
     // Its watch is done: a start screen still mounted (covered by another) is ready for the next,
     // with no notice that the session hasn't appeared. (After this effect, and only this launch.)
     queueMicrotask(() => setLaunch((l) => (l === launch ? null : l)));
-  }, [launch, tmux, launchMac, sessions]);
+  }, [launch, tmux, launchMac, sessions, listed]);
 
   return { start, busy, failed, fail, waiting, locked, notice: launchNotice(launch) };
 }

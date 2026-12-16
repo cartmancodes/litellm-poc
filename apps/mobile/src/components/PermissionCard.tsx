@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useApprovalAnswer, type ApprovalAnswer } from "../approvals";
+import { useLatest } from "../hooks/useLatest";
 import { foldCommand } from "../model/command";
 import type { PendingApproval } from "../model/session";
 import { dim, radius, spacing, themed, type, type Theme } from "../theme";
@@ -61,11 +62,8 @@ export function usePermission(session: string, approvals: PendingApproval[], { s
   // The ids still open, for a request to ask after Face ID: the store may have closed it meanwhile.
   // A layout effect, not a passive one: it runs in the commit itself, so a close is visible at
   // once to an Allow that is awaiting Face ID, with no frame in between.
-  const open = useRef<readonly number[]>([]);
-  useLayoutEffect(() => {
-    open.current = approvals.map((a) => a.id);
-  });
-  const isOpen = useCallback((id: number) => open.current.includes(id), []);
+  const open = useLatest(approvals.map((a) => a.id));
+  const isOpen = useCallback((id: number) => open.current.includes(id), [open]);
   const waiting = approvals.filter((a) => !listed.includes(a.id));
   const front = waiting[0] ?? null;
   const more = Math.max(0, waiting.length - 1);

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { onMenuRequest } from "../convoMenu";
@@ -13,6 +13,7 @@ import { spacing, themed, type, type Theme } from "../theme";
 import { Button, Label, Sheet } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
 import { useAction } from "../hooks/useAction";
+import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
 
 /** The header's height under the safe area. */
@@ -117,10 +118,7 @@ export const ConvoHeader = memo(function ConvoHeader({
   // The prompt line's /model opens the menu, on the screen in front only (a session that takes
   // no commands has none: the check above closes it again). Not over Session info: iOS shows one
   // Modal at a time.
-  const infoUp = useRef(info);
-  useLayoutEffect(() => {
-    infoUp.current = info;
-  });
+  const infoUp = useLatest(info);
   useEffect(() => {
     if (!focused) return;
     return onMenuRequest(session, () => {
@@ -128,7 +126,7 @@ export const ConvoHeader = memo(function ConvoHeader({
       setToInfo(false);
       setMenu(true);
     });
-  }, [session, focused]);
+  }, [session, focused, infoUp]);
   const closeMenu = useCallback(() => setMenu(false), []);
   const menuToInfo = useCallback(() => {
     setMenu(false);

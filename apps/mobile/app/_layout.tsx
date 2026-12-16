@@ -9,6 +9,7 @@ import { LiveActivity, LiveActivityContext, LiveApiContext } from "../src/activi
 import { ApprovalToasts } from "../src/components/ApprovalToasts";
 import { Drawer, DrawerHost } from "../src/components/Drawer";
 import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
+import { useLatest } from "../src/hooks/useLatest";
 import { useFleetStatus, useHubController, useOffer } from "../src/hub";
 import { openSession, parseApproveLink, watchApproveLinks } from "../src/navigation";
 import { clearDelivered, configureNotifications, watchTaps, type Tap } from "../src/notifications";
@@ -124,11 +125,10 @@ export default function RootLayout() {
   };
   const links = useRef(0);
   // The latest of these, for the listeners below, which are set up once.
-  const route = useRef({ status, offer, open, approve, pathname });
+  const route = useLatest({ status, offer, open, approve, pathname });
   const waiting = useRef<Tap | null>(null);
   const waitingLink = useRef<string | null>(null);
   useEffect(() => {
-    route.current = { status, offer, open, approve, pathname };
     if (status === "loading" || offer) return;
     // A tap or a link that arrived before the saved pairings were read, or during the
     // notifications step.
@@ -146,7 +146,7 @@ export default function RootLayout() {
         if (route.current.status === "loading" || route.current.offer) waitingLink.current = url;
         else route.current.approve(url);
       }),
-    [],
+    [route],
   );
 
   // Nothing shows while the app is open; Android gets its channels. Then taps on notifications,
@@ -157,7 +157,7 @@ export default function RootLayout() {
       if (route.current.status === "loading" || route.current.offer) waiting.current = tap;
       else route.current.open(tap);
     });
-  }, []);
+  }, [route]);
 
   // The splash lifts once the saved pairing is known.
   useEffect(() => {

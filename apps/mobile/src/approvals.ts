@@ -1,9 +1,10 @@
 // Answering an approval from the phone, wherever it shows (a session's Permission card and its
 // y n esc keys, an Inbox card, Allow all): the guards every Allow goes through. Allow is once only.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { confirmBiometric, type BiometricResult } from "./auth";
 import { useAlive } from "./hooks/useAlive";
+import { useLatest } from "./hooks/useLatest";
 import { failure, type Send } from "./send";
 import { successTap } from "./haptics";
 import { loadSettings } from "./persist";
@@ -157,16 +158,11 @@ export function useApprovalAnswer(
   // Read after Face ID: what is on screen now, and whether the link is up. Layout effects, not
   // passive ones: they run in the commit itself, so a change is seen at once by an answer that is
   // awaiting Face ID, with no frame in between.
-  const generation = useRef(key);
-  const down = useRef(offline);
+  const generation = useLatest(key);
+  const down = useLatest(offline);
   // Still armed: a link that dropped and came back while Face ID was up is armed again only 400
   // ms on, and an answer in that window is not sent.
-  const armedNow = useRef(armed);
-  useLayoutEffect(() => {
-    generation.current = key;
-    down.current = offline;
-    armedNow.current = armed;
-  });
+  const armedNow = useLatest(armed);
 
   const id = approval?.id;
   const action = approval?.summary.action ?? "";
@@ -210,7 +206,7 @@ export function useApprovalAnswer(
         if (alive()) setStage(null);
       }
     },
-    [id, armed, key, answeredKey, action, session, send, isOpen, onAnswered, ledger, alive],
+    [id, armed, key, answeredKey, action, session, send, isOpen, onAnswered, ledger, alive, armedNow, down, generation],
   );
   const allow = useCallback(() => answer(true), [answer]);
   const deny = useCallback(() => answer(false), [answer]);

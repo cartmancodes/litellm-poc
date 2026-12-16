@@ -10,6 +10,7 @@ import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { HubBanner } from "../src/components/HubBanner";
 import { InboxCard } from "../src/components/InboxCard";
 import { useAlive } from "../src/hooks/useAlive";
+import { useLatest } from "../src/hooks/useLatest";
 import { useSingleFlight } from "../src/hooks/useSingleFlight";
 import type { HubState } from "../src/client/HubClient";
 import { openDrawer, useDrawerOpen } from "../src/drawer";
@@ -134,14 +135,12 @@ export default function Inbox() {
   // the cards, for an Allow all awaiting Face ID: layout effects, so a change is seen in the commit
   // that makes it. A Mac's count in `drops` moves on with each render while it can't be reached: a
   // link that dropped and came back during Face ID answers nothing.
-  const shown = useRef<ReadonlySet<string>>(new Set());
-  const down = useRef(offline);
-  const readyNow = useRef(ready);
+  const shownKeys = useMemo<ReadonlySet<string>>(() => new Set(showAll ? keys : []), [showAll, keys]);
+  const shown = useLatest(shownKeys);
+  const down = useLatest(offline || covered);
+  const readyNow = useLatest(ready);
   const drops = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    shown.current = new Set(showAll ? keys : []);
-    down.current = offline || covered;
-    readyNow.current = ready;
     for (const id of names.keys()) if (!ready.has(id)) drops.current.set(id, (drops.current.get(id) ?? 0) + 1);
   });
 
@@ -177,11 +176,11 @@ export default function Inbox() {
     });
     if (result === "unavailable" && alive()) setBatchError({ batch, text: NO_FACE_ID });
     if (taken > 0) successTap();
-  }, [answerable, batchKey, alive, ledger, send]);
+  }, [answerable, batchKey, alive, ledger, send, down, readyNow, shown]);
   const { busy: batchBusy, go: allowAllNow } = useSingleFlight(allowEvery);
   const pressAll = useCallback(() => {
     if (allArmed && !down.current) allowAllNow();
-  }, [allArmed, allowAllNow]);
+  }, [allArmed, allowAllNow, down]);
 
   // A card opens its session the one way every other surface does: back to it when it is
   // already in the stack. A plain open spends any earlier Reply; Reply asks for the prompt.

@@ -1,7 +1,7 @@
 // The Changes screen's two sheets: the commit message, sent behind Face ID, and "Open PR on the
 // desk", which only says what to run at the Mac. The phone commits everything in the session's
 // workspace; it never pushes, opens a pull request or commits part of the changes.
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { confirmBiometric } from "../auth";
@@ -11,6 +11,7 @@ import { radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { Button, Sheet } from "../ui";
 import { Refusal } from "../client/HubClient";
 import { useAlive } from "../hooks/useAlive";
+import { useLatest } from "../hooks/useLatest";
 import { failure, useSend } from "../send";
 
 /** Said in the sheet when the phone can't ask for Face ID: nothing is committed without it. */
@@ -85,10 +86,7 @@ export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, 
   const out = useRef(false);
   const sending = useRef(false);
   // Read after Face ID, in the commit itself so no frame passes unseen: whether it may still go.
-  const blockedNow = useRef(blocked);
-  useLayoutEffect(() => {
-    blockedNow.current = blocked;
-  });
+  const blockedNow = useLatest(blocked);
 
   const commit = useCallback(async () => {
     const text = message;
@@ -117,7 +115,7 @@ export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, 
       sending.current = false;
       if (alive()) setStage(null);
     }
-  }, [message, send, session, alive, onCommitted, onLost]);
+  }, [message, send, session, alive, onCommitted, onLost, blockedNow]);
   const press = useCallback(() => void commit(), [commit]);
   const close = useCallback(() => {
     if (!sending.current) onClose();

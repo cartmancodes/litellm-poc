@@ -1,6 +1,7 @@
 import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import { memo, useEffect, useRef } from "react";
 
+import { useLatest } from "../hooks/useLatest";
 import { openSession } from "../navigation";
 import type { SessionInfo } from "../protocol";
 import { sessionName } from "../sessions";
@@ -72,10 +73,7 @@ export const ApprovalToasts = memo(function ApprovalToasts() {
   const sessions = useSessions();
   const listed = useListedMacs();
   // The latest screen, for the effect below, which runs on the sessions only.
-  const here = useRef(pathname);
-  useEffect(() => {
-    here.current = pathname;
-  });
+  const here = useLatest(pathname);
   const seen = useRef<{ listed: ReadonlySet<string>; sessions: readonly ListedSession[] }>({ listed: NO_MACS, sessions: [] });
   // The front approval each session last showed, so that one returning after a gap is not news.
   const toasted = useRef(new Map<string, number>());
@@ -101,7 +99,7 @@ export const ApprovalToasts = memo(function ApprovalToasts() {
     const id = fresh.id;
     // View opens it as the drawer does: back to it when it is in the stack already.
     showToast(`${sessionName(fresh.workspace)}${APPROVAL_TOAST}`, () => openSession(router, nav.getRootState(), here.current, id), VIEW, fresh.mac);
-  }, [sessions, listed, router, nav]);
+  }, [sessions, listed, router, nav, here]);
 
   return null;
 });

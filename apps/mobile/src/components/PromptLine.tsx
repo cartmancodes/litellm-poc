@@ -15,6 +15,7 @@ import { PLAIN_MODES } from "../model/enums";
 import { SLASH_NOTE, TOO_LONG, isSlash, tooLong } from "../prompt";
 import { useAction } from "../hooks/useAction";
 import { useAlive } from "../hooks/useAlive";
+import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
 import { SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
 
@@ -183,13 +184,9 @@ export const PromptLine = memo(function PromptLine({
   // The last prompt or steer sent, as it went: Try again sends exactly this.
   const lastBody = useRef<{ kind: "prompt" | "steer"; text: string } | null>(null);
   // The approvals waiting, front first, as of the last commit: read after the deny's await.
-  const waitingNow = useRef<readonly number[]>(permission.waiting);
+  const waitingNow = useLatest(permission.waiting);
   // Read after an await: whether the link is up now.
-  const down = useRef(offline);
-  useLayoutEffect(() => {
-    down.current = offline;
-    waitingNow.current = permission.waiting;
-  });
+  const down = useLatest(offline);
 
   // A first prompt the Mac did not take comes back into the field, ahead of anything typed,
   // whether it was refused before this screen opened or after.
@@ -301,7 +298,7 @@ export const PromptLine = memo(function PromptLine({
       if (waitingNow.current.some((id) => id !== pinned)) return;
       sendText("prompt", sent);
     },
-    [denyFront, alive, sendText],
+    [denyFront, alive, sendText, down, waitingNow],
   );
 
   /** True if it sent a mode. */
@@ -311,7 +308,7 @@ export const PromptLine = memo(function PromptLine({
     if (next === null) return false;
     setControlKind("mode");
     return runControl({ type: "set_mode", session, mode: next }, () => setAssumed(next));
-  }, [busy, currentMode, modes, runControl, session]);
+  }, [busy, currentMode, modes, runControl, session, down]);
   const cycleKey = useCallback(() => void cycle(), [cycle]);
 
   // The slash menu's commands wait while an approval does (the keys are its) and while a command
@@ -339,7 +336,7 @@ export const PromptLine = memo(function PromptLine({
         }
       }
     },
-    [slashOff, session, cycle, runDesk],
+    [slashOff, session, cycle, runDesk, down],
   );
   const cancelFresh = useCallback(() => setAsking(false), []);
   const startFresh = useCallback(() => {
@@ -347,7 +344,7 @@ export const PromptLine = memo(function PromptLine({
     if (down.current) return;
     const ran = shown.current;
     runDesk("new", () => setText((current) => (current === ran ? "" : current)));
-  }, [runDesk]);
+  }, [runDesk, down]);
 
   const submit = useCallback(() => {
     const sent = shown.current;
@@ -378,13 +375,13 @@ export const PromptLine = memo(function PromptLine({
     }
     lightTap();
     sendText(steers ? "steer" : "prompt", sent);
-  }, [busy, runSlash, failPrompt, session, front, canAnswer, armed, permission.look, denyThenPrompt, sendText, steers]);
+  }, [busy, runSlash, failPrompt, session, front, canAnswer, armed, permission.look, denyThenPrompt, sendText, steers, down]);
 
   const cancel = useCallback(() => {
     if (down.current || busy || !running) return;
     setControlKind("cancel");
     runControl({ type: "cancel", session });
-  }, [busy, running, runControl, session]);
+  }, [busy, running, runControl, session, down]);
 
   // Try again: exactly the body that failed, never a deny, and not past an approval at the front.
   const retryOff = offline || busy || front !== null;
@@ -393,7 +390,7 @@ export const PromptLine = memo(function PromptLine({
     if (down.current || retryOff || !body) return;
     lightTap();
     sendText(body.kind, body.text);
-  }, [retryOff, sendText]);
+  }, [retryOff, sendText, down]);
 
   // Where ↑ stands: -1 for an empty field, the entry shown, or null for the user's own words.
   const n = history.length;
