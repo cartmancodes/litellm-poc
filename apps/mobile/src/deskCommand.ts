@@ -2,7 +2,7 @@
 // one action at a time. Used by the prompt line's slash menu and the Usage screen.
 import { useCallback, useState } from "react";
 
-import type { CommandName } from "./protocol";
+import type { AckFrame, CommandName } from "./protocol";
 import { field } from "./model/text";
 import { octetStore } from "./store";
 import { showToast } from "./toast";
@@ -17,10 +17,7 @@ export const NO_DETAILS = "The desk sent no details";
 export const EXPORTED = "Exported the journal";
 
 /** An ack's `message`, cleaned of escapes and controls and clipped; "" when it has none. */
-export function ackText(ack: unknown): string {
-  const message = typeof ack === "object" && ack !== null ? (ack as { message?: unknown }).message : undefined;
-  return field(message, ACK_CHARS).trimEnd();
-}
+export const ackText = (ack: AckFrame): string => field(ack.message, ACK_CHARS).trimEnd();
 
 /** The divider /new leaves in the transcript. The session keeps its id and the hub replays its
  * journals from the first, so the earlier conversation stays on screen: this marks where the new

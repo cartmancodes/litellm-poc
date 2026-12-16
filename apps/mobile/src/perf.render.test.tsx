@@ -15,6 +15,7 @@ import { InboxCard } from "./components/InboxCard";
 import { TranscriptRow } from "./components/TranscriptRow";
 import * as cardWords from "./inbox";
 import { bindHooks, createOctetStore } from "./store";
+import { stubSend } from "./testing/fakes";
 import { applyM, k } from "./testing/keys";
 import { info } from "./testing/builders";
 import * as rowWords from "./session";
@@ -75,7 +76,7 @@ function Conversation({ session }: { session: string }) {
   const approvals = useApprovals(k(session));
   const catalog = useCatalog(k(session));
   const phase = useSessionState(k(session))?.phase ?? "running";
-  const send = useCallback(async () => undefined, []);
+  const send = useMemo(() => stubSend(async () => undefined), []);
   return (
     <View>
       <Text testID={`entries-${session}`}>{entries.length}</Text>
@@ -104,7 +105,7 @@ function Cards() {
     return [...inbox.needs, ...inbox.running, ...inbox.done];
   }, [sessions]);
   const open = useCallback(() => undefined, []);
-  const send = useCallback(async () => undefined, []);
+  const send = useMemo(() => stubSend(async () => undefined), []);
   const isFront = useCallback(() => false, []);
   const [ledger] = useState(createAnswerLedger);
   return (

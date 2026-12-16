@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import type { RequestBody } from "../client/HubClient";
+import type { AnswerOf, RequestBody } from "../client/HubClient";
 import { failure, type Failure, type Send } from "../send";
 import { useAlive } from "./useAlive";
 
@@ -9,7 +9,7 @@ export interface Action {
   failed: Failure | null;
   /** Sends `body` unless a send is out; `onAck` runs, with the Mac's answer, when it acks. True
    * if it sent. */
-  run: (body: RequestBody, onAck?: (ack: unknown) => void) => boolean;
+  run: <C extends RequestBody>(body: C, onAck?: (ack: AnswerOf<C>) => void) => boolean;
   fail: (failed: Failure | null) => void;
 }
 
@@ -20,7 +20,7 @@ export function useAction(send: Send): Action {
   const out = useRef(false);
   const alive = useAlive();
   const run = useCallback(
-    (body: RequestBody, onAck?: (ack: unknown) => void) => {
+    <C extends RequestBody>(body: C, onAck?: (ack: AnswerOf<C>) => void) => {
       if (out.current) return false;
       out.current = true;
       setBusy(true);

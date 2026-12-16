@@ -2,7 +2,7 @@
 // models can be offered, and the tmux name in the hub's start ack. Pure; the screen draws it.
 import { ENGINES, member } from "./model/enums";
 import { FIELD_CHARS, field } from "./model/text";
-import type { CatalogInfo, Engine, ModelInfo, RecentInfo, SessionInfo } from "./protocol";
+import type { CatalogInfo, Engine, ModelInfo, RecentFrame, RecentInfo, SessionInfo } from "./protocol";
 import { folderName } from "./sessions";
 
 const isItem = (r: unknown): r is RecentInfo =>
@@ -14,14 +14,12 @@ const isItem = (r: unknown): r is RecentInfo =>
   typeof (r as RecentInfo).title === "string" &&
   typeof (r as RecentInfo).started === "number";
 
-/** The items of a `recent` answer, or null for anything without its shape. The title and
- * workspace are cleaned and clipped like a listed session's; the session id is kept exactly, for
- * the Mac to resume by. */
-export function recentItems(frame: unknown): RecentInfo[] | null {
-  if (typeof frame !== "object" || frame === null) return null;
-  const { type: kind, items } = frame as { type?: unknown; items?: unknown };
-  if (kind !== "recent" || !Array.isArray(items)) return null;
-  return items
+/** The items of a `recent` answer that have the shape of one, each the hub's and so unchecked
+ * until here (the client has checked only that they are a list). The title and workspace are
+ * cleaned and clipped like a listed session's; the session id is kept exactly, for the Mac to
+ * resume by. */
+export function recentItems(frame: RecentFrame): RecentInfo[] {
+  return (frame.items as unknown[])
     .filter(isItem)
     .map((r) => ({ ...r, title: field(r.title, FIELD_CHARS), workspace: field(r.workspace, FIELD_CHARS) }));
 }

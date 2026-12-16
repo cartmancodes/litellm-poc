@@ -4,7 +4,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import type { Links, Pairing } from "../macs";
-import type { HubClient, HubClientOptions, Socket, SocketFactory } from "../client/HubClient";
+import type { HubClient, HubClientOptions, RequestBody, Send, Socket, SocketFactory } from "../client/HubClient";
 import { toHex } from "../client/link";
 import { newKeyPair, type KeyPair } from "../client/noise";
 
@@ -134,6 +134,10 @@ export class FakeClock {
 
 /** The relay of the tests that need only one. */
 export const TEST_RELAY = "wss://relay.test/";
+
+/** `answer` as a `Send`, for a test that answers its commands by hand. What it answers with is the
+ * test's to get right: in the app, the client refuses an answer of the wrong kind (requests.ts). */
+export const stubSend = <F extends (body: RequestBody) => Promise<unknown>>(answer: F): F & Send => answer as F & Send;
 
 /** The channel id of the Mac on `host`: its own 64 hex digits, the same at every call. */
 export const channelOf = (host: string): string => toHex(sha256(new TextEncoder().encode(host)));

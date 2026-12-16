@@ -1,19 +1,29 @@
-import type { Cursor, RefusalCode, RefusedFrame } from "../protocol";
+import type { AckFrame, ChangesFrame, Cursor, DiffFrame, RecentFrame, RefusalCode, RefusedFrame } from "../protocol";
 import { MAX_MESSAGE, PROTOCOL_VERSION } from "../protocol";
-import { SHORT_CHARS } from "../model/text";
 import { timeoutSchedule, type Schedule } from "../util/schedule";
 import { utf8Length } from "../util/utf8";
-import { NO_ANSWER, UNREACHABLE } from "../words";
+import { NO_ANSWER, UNREACHABLE, WRONG } from "../words";
 import { cleanChanges, cleanDiff } from "./answers";
 import { Backoff } from "./backoff";
 import { Cursors } from "./cursors";
 import { parseFrame } from "./frames";
 import type { KeyPair } from "./noise";
 import { pairOver } from "./pairing";
-import { Refusal, refusalOf, type Ack, type BatchItem, type HubState, type RequestBody, type Socket, type SocketFactory } from "./types";
+import { answerType, wordsOf, type AnswerType } from "./requests";
+import {
+  Refusal,
+  refusalOf,
+  type Ack,
+  type AnswerOf,
+  type BatchItem,
+  type HubState,
+  type RequestBody,
+  type Socket,
+  type SocketFactory,
+} from "./types";
 
 // The shared types live in types.ts; importers keep reaching them here.
-export type { Ack, BatchItem, HubState, ReplayedMark, RequestBody, Socket, SocketFactory } from "./types";
+export type { Ack, AnswerOf, BatchItem, HubState, ReplayedMark, RequestBody, Send, Socket, SocketFactory } from "./types";
 export { Refusal };
 
 export interface HubClientOptions {
@@ -57,17 +67,15 @@ export const PING_INTERVAL_MS = 25_000;
 export const PING_TIMEOUT_MS = 10_000;
 
 interface Pending {
-  resolve: (ack: Ack) => void;
+  /** Takes only an answer of the kind `expects`. */
+  resolve: (answer: Ack) => void;
   reject: (error: Refusal) => void;
   cancel: () => void;
+  /** The kind of frame that answers it (requests.ts). */
+  expects: AnswerType;
   /** The most characters of a refusal's words kept. */
   words: number;
 }
-
-/** The most UTF-16 units kept of a commit's refusal: git's own words, which the hub clips to the
- * last 2,000 characters (`GIT_WORDS`, crates/octet-hub/src/git.rs, counted in Unicode scalars),
- * where a hook puts its summary. A scalar is at most two units, so the hub's words come whole. */
-const COMMIT_WORDS_CHARS = 4_000;
 
 /** A command as the frame the hub reads. One past the hub's MAX_MESSAGE would make it end the
  * whole channel, so it is refused here instead (`TooLarge`), never sent. The prompt limit counts
@@ -266,20 +274,21 @@ export class HubClient {
     this.connect();
   }
 
-  /** Sends a command and resolves with its `ack` (or `recent`, `changes` or `diff`) frame.
-   * Rejects with a `Refusal`: the hub's code and words, `lost` after 45 s, or `unsent` when not
-   * ready. The hub answers a command it gave up on (30 s, swept every second) with its own
-   * `timeout`, so the phone waits longer than that. A request with no answer in 45 s on a link
-   * that has also been silent for 10 s takes the link for dead: the socket is closed and the
-   * client reconnects with its backoff, resuming every session from its cursor. A link that is
-   * still talking is kept. */
-  request(cmd: RequestBody): Promise<Ack> {
+  /** Sends a command and resolves with the frame its command implies: `recent`, `changes` or
+   * `diff` for those three, `ack` for any other (`AnswerOf`, requests.ts). Rejects with a
+   * `Refusal`: the hub's code and words, `invalid` for an answer of another kind, `lost` after
+   * 45 s, or `unsent` when not ready. The hub answers a command it gave up on (30 s, swept every
+   * second) with its own `timeout`, so the phone waits longer than that. A request with no answer
+   * in 45 s on a link that has also been silent for 10 s takes the link for dead: the socket is
+   * closed and the client reconnects with its backoff, resuming every session from its cursor. A
+   * link that is still talking is kept. */
+  request<C extends RequestBody>(cmd: C): Promise<AnswerOf<C>> {
     const socket = this.socket;
     if (this.stateValue !== "ready" || !socket) {
       return Promise.reject(new Refusal("unsent", UNREACHABLE));
     }
     const req = this.nextReq++;
-    return new Promise<Ack>((resolve, reject) => {
+    return new Promise<AnswerOf<C>>((resolve, reject) => {
       const cancel = this.schedule(() => {
         this.pending.delete(req);
         reject(new Refusal("lost", NO_ANSWER));
@@ -287,8 +296,9 @@ export class HubClient {
         // looks open, and is silent. Its late answers die with it. One that spoke lately is alive.
         if (this.socket === socket && this.now() - this.lastHeard >= QUIET_MS) this.lost();
       }, REQUEST_TIMEOUT_MS);
-      const words = cmd.type === "commit" ? COMMIT_WORDS_CHARS : SHORT_CHARS;
-      this.pending.set(req, { resolve, reject, cancel, words });
+      // `answered` resolves it only with a frame of the kind `expects`: the kind `AnswerOf<C>` is.
+      const settle = resolve as (answer: Ack) => void;
+      this.pending.set(req, { resolve: settle, reject, cancel, expects: answerType(cmd), words: wordsOf(cmd) });
       try {
         socket.send(frameOf(cmd, req));
       } catch (error) {
@@ -521,13 +531,9 @@ export class HubClient {
         return; // only answer a pairing, which has its own connection
       case "ack":
       case "recent": {
-        const entry = this.pending.get(frame.req);
+        if (this.answered(frame)) return;
         const subscribed = this.subscribeReqs.get(frame.req);
-        if (entry) {
-          this.pending.delete(frame.req);
-          entry.cancel();
-          entry.resolve(frame);
-        } else if (subscribed !== undefined) {
+        if (subscribed !== undefined) {
           this.subscribeReqs.delete(frame.req);
           this.retries.delete(subscribed);
           if (this.wanted.has(subscribed) && !this.isSettling(subscribed)) this.queue({ type: "replayed", session: subscribed });
@@ -537,15 +543,10 @@ export class HubClient {
         return;
       }
       case "changes":
-      case "diff": {
+      case "diff":
         // Only ever an answer to a request: a late one (it timed out) is dropped.
-        const entry = this.pending.get(frame.req);
-        if (!entry) return;
-        this.pending.delete(frame.req);
-        entry.cancel();
-        entry.resolve(frame.type === "changes" ? cleanChanges(frame) : cleanDiff(frame));
+        this.answered(frame);
         return;
-      }
       case "refused":
         this.refused(frame);
         return;
@@ -562,6 +563,21 @@ export class HubClient {
       default:
         this.queue(frame);
     }
+  }
+
+  /** Settles the request `frame` answers, if one waits: with the frame (`changes` and `diff`
+   * cleaned, answers.ts) when it is of the kind the request expects, else with a refusal. False
+   * when no request waits on its `req`. */
+  private answered(frame: AckFrame | RecentFrame | ChangesFrame | DiffFrame): boolean {
+    const entry = this.pending.get(frame.req);
+    if (!entry) return false;
+    this.pending.delete(frame.req);
+    entry.cancel();
+    if (frame.type !== entry.expects) entry.reject(new Refusal("invalid", WRONG));
+    else if (frame.type === "changes") entry.resolve(cleanChanges(frame));
+    else if (frame.type === "diff") entry.resolve(cleanDiff(frame));
+    else entry.resolve(frame);
+    return true;
   }
 
   private refused(frame: RefusedFrame): void {

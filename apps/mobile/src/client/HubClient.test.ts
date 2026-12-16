@@ -1,6 +1,7 @@
 import { MAX_MESSAGE, MAX_SESSION_ROWS, type Cursor } from "../protocol";
 import { FakeClock, Sockets, TEST_RELAY, channelOf, identityOf, testKey } from "../testing/fakes";
 import { utf8Length } from "../util/utf8";
+import { WRONG } from "../words";
 import { MAX_FRAME_BYTES } from "./frames";
 import {
   HubClient,
@@ -395,6 +396,43 @@ describe("requests", () => {
     r.sockets.last.receive({ type: "changes", req, ahead: 0, behind: 0, files: [], more: 0 });
     await Promise.resolve();
     expect(outcome).toMatchObject({ type: "changes" });
+  });
+
+  it("an answer of the wrong kind is refused", async () => {
+    const r = rig();
+    ready(r);
+    const asked = r.client.request({ type: "changes", session: "s" });
+    const req = r.sockets.last.commandsOf("changes")[0]?.req;
+    r.sockets.last.receive({ type: "ack", req, message: "ok" });
+    await expect(asked).rejects.toMatchObject({ code: "invalid", message: WRONG });
+  });
+
+  it("a command the hub acks is refused when a recent, changes or diff frame answers it", async () => {
+    const r = rig();
+    ready(r);
+    const asked = r.client.request({ type: "end", session: "s" });
+    const req = r.sockets.last.commandsOf("end")[0]?.req;
+    r.sockets.last.receive({ type: "recent", req, items: [] });
+    await expect(asked).rejects.toMatchObject({ code: "invalid", message: WRONG });
+    // So is a diff asked for and answered with a listing.
+    const diff = r.client.request({ type: "diff", session: "s", path: "a" });
+    r.sockets.last.receive({ type: "changes", req: r.sockets.last.commandsOf("diff")[0]?.req, ahead: 0, behind: 0, files: [], more: 0 });
+    await expect(diff).rejects.toMatchObject({ code: "invalid", message: WRONG });
+    // Neither answer is passed on as traffic, and the link is kept.
+    deliverBatch(r);
+    expect(delivered(r).map((f) => f.type)).toEqual(["sessions"]);
+    expect(r.client.state).toBe("ready");
+  });
+
+  it("a late answer is still dropped", async () => {
+    const r = rig();
+    ready(r);
+    const asked = r.client.request({ type: "changes", session: "s" });
+    const req = r.sockets.last.commandsOf("changes")[0]?.req;
+    chatter(r, REQUEST_TIMEOUT_MS); // the link is alive
+    await expect(asked).rejects.toMatchObject({ code: "lost" });
+    expect(() => r.sockets.last.receive({ type: "changes", req, files: [], more: 0 })).not.toThrow();
+    expect(r.client.state).toBe("ready");
   });
 
   it("a late changes or diff answer is dropped, not delivered", async () => {

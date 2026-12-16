@@ -4,15 +4,14 @@
 // drives them against real hubs and the Island's Deny sends through them.
 import { useCallback } from "react";
 
-import { Refusal, type Ack, type RequestBody } from "./client/HubClient";
+import { Refusal, type AnswerOf, type RequestBody, type Send } from "./client/HubClient";
 import { useLinks } from "./hub";
 import { splitKey, type Links } from "./macs";
 import { UNREACHABLE, WRONG } from "./words";
 
 export const CHOOSE_MAC = "Choose a Mac";
 
-/** Sends a command to the Mac; resolves on its ack, rejects with a `Refusal`. */
-export type Send = (body: RequestBody) => Promise<unknown>;
+export type { Send };
 
 export const LOST = "Not sure this reached the Mac. Check the session before sending again.";
 
@@ -42,7 +41,7 @@ export function failure(error: unknown): Failure {
  * a key, a body for another Mac than `key`'s, no Mac connected, or no Mac named while there are
  * several.
  */
-export function sendVia(links: Links, key: string | undefined, body: RequestBody): Promise<Ack> {
+export function sendVia<C extends RequestBody>(links: Links, key: string | undefined, body: C): Promise<AnswerOf<C>> {
   const unsent = (words: string) => Promise.reject(new Refusal("unsent", words));
   const named = "session" in body ? body.session : undefined;
   const target = named ?? key;
@@ -63,7 +62,7 @@ export function sendVia(links: Links, key: string | undefined, body: RequestBody
   if (client === null) return unsent(UNREACHABLE);
   if (named === undefined) return client.request(body);
   const raw = splitKey(named)?.raw ?? "";
-  return client.request({ ...body, session: raw } as RequestBody);
+  return client.request({ ...body, session: raw });
 }
 
 /**
@@ -72,7 +71,7 @@ export function sendVia(links: Links, key: string | undefined, body: RequestBody
  * the session's Mac, which must be `mac`. Refused as `unsent`: a session of another Mac, or a Mac
  * with no connection. With no `mac`, `sendVia` with no key.
  */
-export function sendTo(links: Links, mac: string | undefined, body: RequestBody): Promise<Ack> {
+export function sendTo<C extends RequestBody>(links: Links, mac: string | undefined, body: C): Promise<AnswerOf<C>> {
   if (mac === undefined) return sendVia(links, undefined, body);
   if ("session" in body) {
     if (splitKey(body.session)?.mac !== mac) return Promise.reject(new Refusal("unsent", UNREACHABLE));

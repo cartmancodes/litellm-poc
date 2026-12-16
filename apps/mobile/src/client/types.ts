@@ -36,6 +36,16 @@ export type BatchItem = ToPhone | ReplayedMark;
  * `diff` (the last two cleaned, answers.ts). */
 export type Ack = AckFrame | RecentFrame | ChangesAnswer | DiffFrame;
 
+/** What answers command `C`: the frame of its own name for `recent`, `changes` and `diff`, and
+ * `ack` for any other. The client refuses an answer of another kind (requests.ts). */
+export type AnswerOf<C> = C extends { type: "recent" }
+  ? RecentFrame
+  : C extends { type: "changes" }
+    ? ChangesAnswer
+    : C extends { type: "diff" }
+      ? DiffFrame
+      : AckFrame;
+
 /**
  * A command that was not done. `code` is the hub's, or one of two the phone makes up:
  * - `unsent`: the command never left the phone (no link yet, or the socket was already closed).
@@ -69,3 +79,7 @@ export type RequestBody = FromPhone extends infer C
       ? Omit<C, "v" | "req">
       : never
   : never;
+
+/** Sends a command to the Mac; resolves with the answer its command implies, rejects with a
+ * `Refusal`. */
+export type Send = <C extends RequestBody>(body: C) => Promise<AnswerOf<C>>;

@@ -29,7 +29,7 @@ import { HubBanner } from "../src/components/HubBanner";
 import { useAlive } from "../src/hooks/useAlive";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { FIELD_CHARS, field } from "../src/model/text";
-import type { DiffFrame, FileChange } from "../src/protocol";
+import type { FileChange } from "../src/protocol";
 import { failure, useSend, type Failure } from "../src/send";
 import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
 import { sessionName } from "../src/sessions";
@@ -38,7 +38,6 @@ import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/t
 import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
 import { useInboxWhenUnpaired } from "../src/unpair";
-import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
  * (`not_a_repository`, crates/octet-hub/src/git.rs): the screen's empty state, not a failure. */
@@ -46,7 +45,6 @@ const NOT_A_REPOSITORY = "This folder isn't a git repository";
 const NOT_A_REPOSITORY_CODE = "unavailable";
 const LOADING = "Loading changes…";
 const NO_CHANGES = "Nothing changed since the last commit";
-const BAD_ANSWER: Failure = { text: WRONG, retry: true };
 /** Diffs out at once, at most: the hub runs two git calls at a time and refuses a third as busy. */
 const DIFFS_AT_ONCE = 2;
 /** A diff the Mac was too busy for is asked for again at most this many times, after this pause. */
@@ -89,9 +87,6 @@ const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: ReadonlyMap<string, Diff> = new Map();
 const keyOf = (item: ChangeRow): string => item.key;
 const typeOf = (item: ChangeRow): string => item.kind;
-
-const isChanges = (x: unknown): x is ChangesAnswer => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "changes";
-const isDiff = (x: unknown): x is DiffFrame => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "diff";
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
@@ -225,10 +220,6 @@ export default function Changes() {
       send({ type: "diff", session: id, path: raw }).then(
         (frame) =>
           settle(() => {
-            if (!isDiff(frame)) {
-              setDiff(raw, { state: "failed", text: BAD_ANSWER.text });
-              return;
-            }
             const { lines, truncated } = diffLines(frame.text);
             setDiff(raw, { state: "ready", of: stamp, rows: diffRows(raw, lines), clipped: frame.clipped, truncated, binary: frame.binary });
           }),
@@ -290,10 +281,6 @@ export default function Changes() {
       send({ type: "changes", session: id }).then(
         (frame) => {
           if (!alive() || loadId.current !== mine) return;
-          if (!isChanges(frame)) {
-            setListing((l) => ({ ...l, pulling: false, failed: BAD_ANSWER }));
-            return;
-          }
           const byRaw = new Map(frame.files.map((f) => [f.raw, f]));
           listed.current = byRaw;
           branchNow.current = frame.branch ?? null;

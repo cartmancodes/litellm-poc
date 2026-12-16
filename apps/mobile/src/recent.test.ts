@@ -1,4 +1,4 @@
-import type { CatalogInfo, RecentInfo } from "./protocol";
+import type { CatalogInfo, RecentFrame, RecentInfo } from "./protocol";
 import { ENGINES } from "./model/enums";
 import { modelsFor, recentItems, startedAgo, tmuxOfAck, workspaceChoices } from "./recent";
 import { info } from "./testing/builders";
@@ -78,9 +78,12 @@ describe("tmuxOfAck", () => {
 });
 
 describe("recentItems", () => {
+  // The items as the hub sent them: the client checked only that they are a list (frames.ts), and
+  // refuses an answer that is not a `recent` frame (requests.ts).
+  const answer = (items: unknown[]): RecentFrame => ({ v: 1, type: "recent", req: 1, items: items as RecentInfo[] });
   it("keeps a recent session of every engine the app knows", () => {
     for (const engine of ENGINES) {
-      expect(recentItems({ type: "recent", req: 1, items: [{ ...recent("/w"), engine }] })).toHaveLength(1);
+      expect(recentItems(answer([{ ...recent("/w"), engine }]))).toHaveLength(1);
     }
   });
   const item = (extra: Record<string, unknown> = {}) => ({
@@ -92,23 +95,15 @@ describe("recentItems", () => {
     ...extra,
   });
 
-  it("keeps only items with the shape of a recent answer", () => {
-    expect(recentItems({ type: "ack" })).toBeNull();
-    expect(recentItems(null)).toBeNull();
-    expect(recentItems({ type: "recent", items: "no" })).toBeNull();
-    const items = recentItems({
-      type: "recent",
-      items: [item(), item({ engine: "vim" }), item({ title: 3 }), item({ started: "x" }), null],
-    });
+  it("keeps only items with the shape of a recent session", () => {
+    const items = recentItems(answer([item(), item({ engine: "vim" }), item({ title: 3 }), item({ started: "x" }), null]));
     expect(items).toEqual([item()]);
   });
 
   it("cleans the title and workspace the way sessions are, and clips them", () => {
-    const [cleaned] =
-      recentItems({
-        type: "recent",
-        items: [item({ title: "\u001b[31mred\u001b[0m \u202eevil\u0007", workspace: "/w\u001b]0;title\u0007/x" + "y".repeat(10_000) })],
-      }) ?? [];
+    const [cleaned] = recentItems(
+      answer([item({ title: "\u001b[31mred\u001b[0m \u202eevil\u0007", workspace: "/w\u001b]0;title\u0007/x" + "y".repeat(10_000) })]),
+    );
     expect(cleaned?.title).toBe("red evil");
     expect(cleaned?.workspace.startsWith("/w/xyyy")).toBe(true);
     expect(cleaned?.workspace.length).toBe(4_096);
