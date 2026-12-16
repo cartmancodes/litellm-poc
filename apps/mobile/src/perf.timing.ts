@@ -33,7 +33,7 @@ const PAIRS_BUDGET_MS = 1000;
 const PAIRS_BATCH_MS = 50;
 
 /** Applies `frames` in batches of `size`; the total and the worst batch, in ms. */
-const timed = (store: ReturnType<typeof createOctetStore>, frames: BatchItem[], size: number) => {
+const timedBatches = (store: ReturnType<typeof createOctetStore>, frames: BatchItem[], size: number) => {
   let worst = 0;
   const started = performance.now();
   for (let i = 0; i < frames.length; i += size) {
@@ -64,21 +64,21 @@ describe("performance budgets", () => {
 
   it(`takes a hostile turn of ${HOSTILE_CALLS} empty calls in under ${HOSTILE_BUDGET_MS} ms`, () => {
     const store = createOctetStore();
-    const { took, worst } = timed(store, callTurn(HOSTILE_CALLS, () => ({ name: "", target: "", detail: "" })), 200);
+    const { took, worst } = timedBatches(store, callTurn(HOSTILE_CALLS, () => ({ name: "", target: "", detail: "" })), 200);
     console.log(`perf: ${HOSTILE_CALLS} empty calls took ${took.toFixed(0)} ms, worst batch ${worst.toFixed(1)} ms`);
     expect(took).toBeLessThan(HOSTILE_BUDGET_MS);
   });
 
   it(`takes a turn of ${READ_CALLS} Read calls in under ${READ_BUDGET_MS} ms`, () => {
     const store = createOctetStore();
-    const { took, worst } = timed(store, callTurn(READ_CALLS, (i) => ({ name: "Read", target: `src/f${i}.rs`, detail: "" })), BATCH);
+    const { took, worst } = timedBatches(store, callTurn(READ_CALLS, (i) => ({ name: "Read", target: `src/f${i}.rs`, detail: "" })), BATCH);
     console.log(`perf: ${READ_CALLS} Read calls took ${took.toFixed(0)} ms, worst batch ${worst.toFixed(1)} ms`);
     expect(took).toBeLessThan(READ_BUDGET_MS);
   });
 
   it(`takes a turn of ${PAIRS} text and call pairs in under ${PAIRS_BUDGET_MS} ms, no batch over ${PAIRS_BATCH_MS} ms`, () => {
     const store = createOctetStore();
-    const { took, worst } = timed(store, pairTurn(PAIRS), 200);
+    const { took, worst } = timedBatches(store, pairTurn(PAIRS), 200);
     const transcript = store.getState().bySession.get(k(SESSION))?.transcript;
     const size = transcript ? callIndexSize(transcript) : -1;
     console.log(`perf: ${PAIRS} text and call pairs took ${took.toFixed(0)} ms, worst batch ${worst.toFixed(1)} ms, ${size} ids kept`);
