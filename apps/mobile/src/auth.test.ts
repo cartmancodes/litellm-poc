@@ -50,9 +50,9 @@ describe("confirmBiometric", () => {
     expect(auth.getEnrolledLevelAsync).not.toHaveBeenCalled();
   });
 
-  describe("on Android 9 and 10 (below API 30), where a prompt cannot take strong biometrics or the PIN", () => {
-    it("asks for strong biometrics with no PIN fallback, and a Cancel button", async () => {
-      android(29);
+  describe("on Android 9 and 10 (API 28 and 29), where a prompt cannot take strong biometrics or the PIN", () => {
+    it.each([28, 29])("at API %i asks for strong biometrics with no PIN fallback, and a Cancel button", async (version) => {
+      android(version);
       expect(await confirmBiometric("x")).toBe("ok");
       expect(auth.authenticateAsync).toHaveBeenCalledWith({
         promptMessage: "x",
@@ -68,6 +68,13 @@ describe("confirmBiometric", () => {
       expect(await confirmBiometric("x")).toBe("unavailable");
       expect(auth.authenticateAsync).not.toHaveBeenCalled();
     });
+  });
+
+  it("on Android 8.1 and older (API 27) keeps the PIN fallback, which AndroidX builds there: the options are as on iOS", async () => {
+    android(27);
+    await confirmBiometric("x");
+    expect(auth.authenticateAsync).toHaveBeenCalledWith({ promptMessage: "x", biometricsSecurityLevel: "strong" });
+    expect(auth.getEnrolledLevelAsync).not.toHaveBeenCalled();
   });
 
   it("on Android 11 and later (API 30) keeps the PIN fallback: the options are as on iOS", async () => {
