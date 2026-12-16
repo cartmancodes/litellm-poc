@@ -38,9 +38,17 @@ build. Never pair a development build with the Mac you use every day: see
 | `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |
 | `npm run contract` | Runs the real `HubClient` against the real `octet hub` (see below) |
-| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode |
+| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK, warnings as errors (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode |
 
-`make mobile-check` from the repository root runs typecheck, lint, tests and the timed budgets, as CI does.
+`make mobile-check` from the repository root installs the modules (`npm ci`), then runs typecheck,
+lint, tests, the timed budgets and `swift:check`, as CI does (CI's runner has no Xcode, so there
+`swift:check` skips).
+
+Tests follow one rule: a unit's test sits beside it with its name and case, plus an optional
+concern (`Unit.concern.test.tsx`); a route's tests are `src/screens/<route>.<concern>.test.tsx`,
+their first line naming the `app/` file; a flow across screens is in `src/flows/`. Setup that
+several test files share is a rig in `src/testing/`, which the app never imports (lint refuses
+it).
 
 ### The contract test
 
@@ -206,7 +214,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
     can't be reached or an approval waits.
   - **Open PR on the desk** shows `gh pr create` to run at the Mac, and sends nothing. The phone
     can't push, open a pull request or commit only some files.
-- **Settings.** Three cards. **Machines**: each Mac with ● or ○, its own state (`online`,
+- **Settings.** Five cards: **Machines**, **Notify me when**, **Live Activity** (only on an iPhone
+  that has Live Activities), **Face ID to allow** and **Encryption speed**. **Machines**: each Mac with ● or ○, its own state (`online`,
   `connecting…`, `asleep` or `offline`), its relay address, **Rename** and **Unpair**; this phone's name; and
   **+ Pair another machine**. **Notify me when**: three switches, **An action needs approval**, **A turn
   finishes** and **A session hits an error**, one per kind of push. A switch moves only when the
@@ -218,7 +227,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   **Face ID to allow**: turns the Face ID check on allowing an approval on or off (turning it off
   asks for Face ID; full access always asks). **Live Activity** (only on an iPhone that has Live
   Activities: iOS 17.2 or later): on by default; see [Live Activity](#live-activity-dynamic-island).
-  The footer names the app version.
+  **Encryption speed**: **Measure** times this phone's encryption, in every build, and shows the
+  mean handshake time and the rate. The footer names the app version.
 - **Toasts.** One line at the top of a screen, under its header (over the drawer too). When an
   approval newly arrives for a session other than the one you are in (and you are not on the
   Inbox), `<name> needs approval` appears with **View**, which opens it.
@@ -361,14 +371,19 @@ shows no switch for it.
     shared constant equal to the TypeScript one, the attributes type and its fields, the kinds and
     their poses, the App Group, the entitlements, the iOS floors, `STALE_AFTER` against the hub's);
     `native.source.test.ts` pins the Swift's statements, and is expected to change with the Swift.
-  - `npm run swift:check`: type-checks the widget's Swift, `_shared` included, against the iOS
-    simulator SDK at its 17.2 floor. It needs Xcode (it uses `/Applications/Xcode.app` when the
-    selected developer directory has no iOS SDK) and is skipped, passing, without it, as on Linux CI.
+  - `npm run swift:check`, which `make mobile-check` runs too: type-checks against the iOS
+    simulator SDK, with every warning an error, the widget's Swift (`targets/octet-live`, `_shared`
+    included) at the widget's 17.2 floor, and the `_shared` files, which the app compiles too, with
+    the attributes type they use, at the app's 16.4 floor. It needs Xcode (it uses
+    `/Applications/Xcode.app` when the selected developer directory has no iOS SDK); without one
+    it prints `swift:check skipped: no Xcode` and passes, so on Linux, CI's `mobile` job included,
+    it checks nothing.
 
-  The module's Swift imports `ExpoModulesCore`, so only an app build compiles it: run
-  `npx expo prebuild --platform ios` in a scratch copy of this folder, `pod install`, then build the
-  `Octet` scheme for the iOS simulator. Nothing automatic builds it. Only a phone shows whether the
-  activity starts, updates, dims, ends and answers Deny: the device pass below.
+  `swift:check` does not cover the module's Swift (`modules/octet-live/ios`): it imports
+  `ExpoModulesCore`, so only an app build compiles it. Run `npx expo prebuild --platform ios` in a
+  scratch copy of this folder, `pod install`, then build the `Octet` scheme for the iOS simulator.
+  Nothing automatic builds it. Only a phone shows whether the activity starts, updates, dims, ends
+  and answers Deny: the device pass below.
 
 ## Device pass
 
@@ -453,6 +468,8 @@ workspace. Tick each one on each phone.
 - Rows (`TranscriptRow`, `InboxCard`, the drawer's rows, `RecentRow`) are `React.memo` with stable
   callbacks and no inline object or function props. An Inbox card draws again only when what it
   shows changed (`sameItem`).
+- The saved settings are read from storage once, and held: every screen draws them from that copy
+  (`useSettings`), and a write that goes through updates it (`src/persist.ts`).
 - A reply is Markdown, whether it is streaming or done. A streaming reply keeps the blocks before
   its last whole one and parses only what came since, so a chunk costs the same however long the
   reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing

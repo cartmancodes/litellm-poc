@@ -15,7 +15,7 @@ export const ENDED_KEPT_MS = 10 * 60_000;
 export interface ConnectOptions {
   /** The phone's id for the Mac the client reaches: every session it names is keyed by it. */
   mac: string;
-  /** Where each Mac's client is (the Fleet's, src/hub.ts): the view budget asks it for the client
+  /** Where each Mac's client is (the Fleet's, src/fleet): the view budget asks it for the client
    * of each key it lets go. Read at each use, so it must follow the Macs as they change. */
   links: Links;
   /** Runs `fn` after `ms`; returns the function that cancels it. */

@@ -10,7 +10,8 @@ interface SwitchRowProps {
   accessibilityLabel?: string;
   value: boolean;
   disabled?: boolean;
-  /** Not the first row of its card: a rule above it. */
+  /** Whether this is its card's first row (the default). A row that is not (`first={false}`) draws a
+   * rule above itself. */
   first?: boolean;
   onValueChange?: (on: boolean) => void;
 }

@@ -68,9 +68,12 @@ export const radius = { sm: 6, md: 10, lg: 16, card: 12 } as const;
 /** The one face of the terminal look. One family name: React Native takes no CSS fallback list. */
 export const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
-/** The type scale. `body` and `label` are the terminal look's (14 / 20 and 12 / 16, monospace;
- * labels are upper-case and muted where they are drawn); the others stay for the screens not
- * redrawn yet. */
+/** The type scale. `body`, `label` and `mono` are the terminal look's (monospace; labels are
+ * upper-case and muted where they are drawn). `caption`, `title` and `display` are in the system
+ * face: `caption` is the small print of Recent's rows, the Settings cards and footer, the
+ * Conversation's Task strip, its "New output below" and offline lines and the full-access confirm,
+ * and a reply's Markdown; `title` is a reply's top heading and Pair's "Pair with this Mac?";
+ * `display` is the six digits Pair shows and the notifications step's heading. */
 export const type = {
   body: { fontSize: 14, lineHeight: 20, fontFamily: MONO },
   label: { fontSize: 12, lineHeight: 16, fontFamily: MONO },

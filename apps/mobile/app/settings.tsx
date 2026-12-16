@@ -23,8 +23,9 @@ import { useSettings } from "../src/useSettings";
 const FOOTER = "reaches your Macs through a relay, end-to-end encrypted.";
 
 /** This phone's settings: the Macs it is paired with (each to rename or unpair, and another to
- * pair), what to notify it about, and whether Allow asks for Face ID. Each card is its own
- * (src/components/settings/), and keeps its own failure line. */
+ * pair), what to notify it about, the Live Activity (where the phone has it), whether Allow asks for
+ * Face ID, and how fast it encrypts. Each card but the last is its own (src/components/settings/),
+ * and keeps its own failure line. */
 export default function Settings() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();

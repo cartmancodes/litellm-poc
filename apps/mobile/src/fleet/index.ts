@@ -1,7 +1,8 @@
 // The app's links to its Macs: up to `MAX_MACS` pairings, each a `MacLink` (its client, its private
 // key in the keychain, its push registration and its notice), and the `Fleet` that owns them:
 // where the pairings come from, how pairing and unpairing keep them, and what the app's lifecycle
-// does to every link. No JSX here; `app/_layout.tsx` provides the Fleet to screens.
+// does to every link. No JSX here: screens read the app's Fleet through `FleetContext` (hooks.ts),
+// whose default it is; only tests provide another.
 //
 // The parts are the files beside this one: the keychain (`keychain.ts`), one link (`macLink.ts`),
 // push registration (`push.ts`), background sends (`handOver.ts`), the approve link's session
