@@ -41,6 +41,20 @@ export const light: Theme = {
   selected: "#ecdde1",
 };
 
+/** `make`'s styles for each theme, made now when the module loads; the hook it returns hands back
+ * the same object for the theme in use. */
+export function themed<S>(make: (theme: Theme) => S): () => S {
+  const forDark = make(dark);
+  const forLight = make(light);
+  return () => (useTheme() === light ? forLight : forDark);
+}
+
+/** The page's side margin: every screen's horizontal padding, which a diff's lines run past. */
+export const layout = { side: 20 } as const;
+
+/** Opacities: `off` is a disabled control's. */
+export const dim = { off: 0.4 } as const;
+
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
 /** `card`: every card's corners, with its 1 px edge border. */
