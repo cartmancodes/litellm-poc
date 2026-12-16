@@ -163,9 +163,12 @@ describe("starting", () => {
   it("pairs over garbled settings: the save replaces them, and the pairing is kept", async () => {
     for (const junk of ["not json", "[]", "null"]) {
       await AsyncStorage.setItem("octet.settings.v1", junk);
+      forgetSettings(); // the last pass left its settings held: this pass must read the junk
+      jest.mocked(AsyncStorage.getItem).mockClear();
       await SecureStore.deleteItemAsync(KEY);
       const r = rig();
       await r.hub.init();
+      expect([junk, jest.mocked(AsyncStorage.getItem).mock.calls.length]).toEqual([junk, 1]);
       const pending = r.hub.pair(LINK, "iPhone");
       accept(r);
       expect([junk, await pending]).toEqual([junk, { ok: true, macName: expect.any(String) }]);

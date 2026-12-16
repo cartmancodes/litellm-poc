@@ -9,7 +9,7 @@ import { Alert, AppState, type AlertButton } from "react-native";
 import Settings from "../app/settings";
 import { drawerStore, closeDrawer } from "./drawer";
 import { tokenKeyOf } from "./hub";
-import { loadSettings, saveSettings } from "./persist";
+import { forgetSettings, loadSettings, saveSettings } from "./persist";
 import { FakeLive } from "./testing/liveRig";
 import { launch, pairedStorage } from "./testing/screenRig";
 import { M } from "./testing/keys";
@@ -140,6 +140,23 @@ describe("Settings", () => {
   it("shows what was saved", async () => {
     await saveSettings({ faceId: false });
     await open();
+    expect(toggle().props.value).toBe(false);
+  });
+
+  it("draws its cards with the defaults when the settings cannot be read, and the saved ones once they can", async () => {
+    await saveSettings({ faceId: false });
+    await launch("/", { settings: Settings }, [info("live")]);
+    forgetSettings(); // the app has read them; this screen's read is a fresh one, and it fails
+    jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("locked"));
+    await act(async () => router.push("/settings"));
+    await flush();
+    expect(screen.getByText("Machines")).toBeTruthy();
+    expect(screen.getByText("Notify me when")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unpair mac" })).toBeTruthy();
+    expect(toggle().props.value).toBe(true); // the default: what was saved (off) is unknown
+    // A write that goes through is the truth from then on.
+    await act(async () => void (await saveSettings({ faceId: false })));
+    await flush();
     expect(toggle().props.value).toBe(false);
   });
 

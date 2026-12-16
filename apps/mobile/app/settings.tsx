@@ -14,7 +14,7 @@ import { openDrawer } from "../src/drawer";
 import { useHubController, useMacs, useNotices, type MacInfo } from "../src/hub";
 import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../src/macs";
 import { NO_PROJECT_ID, projectId } from "../src/notifications";
-import { NOT_SAVED, loadSettings, saveSettings } from "../src/persist";
+import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from "../src/persist";
 import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
 import { radius, spacing, type, useTheme } from "../src/theme";
@@ -36,8 +36,12 @@ export default function Settings() {
   const router = useRouter();
   const hub = useHubController();
   const alive = useAlive();
-  // What is saved: null until read, then redrawn by every write (this screen's and any other's).
-  const saved = useSettings();
+  // What is saved: null until read, then redrawn by every write (this screen's and any other's). A
+  // read that failed holds nothing, so until one succeeds the screen draws the defaults `loadSettings`
+  // answers with (its switches then say nothing true of what is saved, as before).
+  const held = useSettings();
+  const [unread, setUnread] = useState<Saved | null>(null);
+  const saved = held ?? unread;
   const [error, setError] = useState(false);
   const checking = useRef(false);
   // Why some Mac did not take the push registration: one line each.
@@ -57,8 +61,8 @@ export default function Settings() {
   const flipping = useRef(false);
 
   useEffect(() => {
-    if (saved === null) void loadSettings();
-  }, [saved]);
+    if (held === null) void loadSettings().then((s) => alive() && setUnread(s));
+  }, [held, alive]);
 
   const change = useCallback(
     async (on: boolean) => {

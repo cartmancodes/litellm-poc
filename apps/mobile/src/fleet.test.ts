@@ -12,7 +12,7 @@ import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from "./hub";
 import { MAC_ID, TOO_MANY_MACS, keyOf, macStatus } from "./macs";
-import { SETTINGS_KEY, loadSettings, saveSettings } from "./persist";
+import { SETTINGS_KEY, forgetSettings, loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
 import { showToast, toastStore } from "./toast";
 
@@ -502,6 +502,7 @@ describe("the relay", () => {
       for (const development of [true, false]) {
         dev.__DEV__ = development;
         await AsyncStorage.clear();
+        forgetSettings(); // the last pass left its settings held: this one starts from nothing
         await SecureStore.setItemAsync(tokenKeyOf("m00000001"), "aa".repeat(32));
         await saveSettings({ pairings: [plain] });
         const r = rig();
