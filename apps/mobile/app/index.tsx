@@ -10,16 +10,17 @@ import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { HubBanner } from "../src/components/HubBanner";
 import { InboxCard } from "../src/components/InboxCard";
 import { useAlive } from "../src/hooks/useAlive";
-import { failure, useSend } from "../src/send";
+import { useSingleFlight } from "../src/hooks/useSingleFlight";
+import type { HubState } from "../src/client/HubClient";
 import { openDrawer, useDrawerOpen } from "../src/drawer";
 import { successTap } from "../src/haptics";
-import type { HubState } from "../src/client/HubClient";
 import { useLinks, useMacNames, useMacs } from "../src/hub";
 import { inboxOf, type InboxItem } from "../src/inbox";
 import { fleetLine, macOfKey } from "../src/macs";
 import { Mascot } from "../src/mascot/Mascot";
 import { openSession } from "../src/navigation";
 import type { ApprovalInfo } from "../src/protocol";
+import { failure, useSend } from "../src/send";
 import { octetStore, useConnecting, useListed, useReadyMacs, useSessions } from "../src/store";
 import { layout, spacing, type, useTheme } from "../src/theme";
 import { BAR_GAP, BAR_HEIGHT, Button, Segmented } from "../src/ui";
@@ -144,50 +145,43 @@ export default function Inbox() {
     for (const id of names.keys()) if (!ready.has(id)) drops.current.set(id, (drops.current.get(id) ?? 0) + 1);
   });
 
-  const [batchBusy, setBatchBusy] = useState(false);
   // Belongs to the requests it was for: it goes when they change.
   const [batchError, setBatchError] = useState<{ batch: string; text: string } | null>(null);
   const batchFailure = batchError && batchError.batch === batchKey ? batchError.text : null;
-  const batchOut = useRef(false);
   const allowEvery = useCallback(async () => {
-    if (batchOut.current || !allArmed || down.current) return;
-    batchOut.current = true;
     const batch = batchKey;
     const since = new Map(drops.current);
-    setBatchBusy(true);
     setBatchError(null);
     let taken = 0;
-    try {
-      const result = await allowAll(answerable, async ({ session, approval }) => {
-        // Each still drawn as it was when tapped (so shown and armed), still the session's front
-        // one, and not answered from its card; and the link never dropped meanwhile. A request
-        // that closed or arrived since is left alone.
-        const key = approvalKey(session, approval);
-        const at = macOfKey(session) ?? "";
-        const dropped = !readyNow.current.has(at) || (drops.current.get(at) ?? 0) !== (since.get(at) ?? 0);
-        if (!alive() || down.current || dropped || !shown.current.has(key)) return;
-        const front = frontNow(session);
-        if (!front || approvalKey(session, front) !== key) return;
-        if (!ledger.claim(key)) return;
-        let ok = false;
-        try {
-          await send({ type: "answer", session, approval: approval.id, allow: true });
-          ok = true;
-          taken += 1;
-        } catch (e) {
-          if (alive()) setBatchError({ batch, text: failure(e).text });
-        } finally {
-          ledger.finish(key, ok);
-        }
-      });
-      if (result === "unavailable" && alive()) setBatchError({ batch, text: NO_FACE_ID });
-      if (taken > 0) successTap();
-    } finally {
-      batchOut.current = false;
-      if (alive()) setBatchBusy(false);
-    }
-  }, [allArmed, answerable, batchKey, alive, ledger, send]);
-  const pressAll = useCallback(() => void allowEvery(), [allowEvery]);
+    const result = await allowAll(answerable, async ({ session, approval }) => {
+      // Each still drawn as it was when tapped (so shown and armed), still the session's front
+      // one, and not answered from its card; and the link never dropped meanwhile. A request
+      // that closed or arrived since is left alone.
+      const key = approvalKey(session, approval);
+      const at = macOfKey(session) ?? "";
+      const dropped = !readyNow.current.has(at) || (drops.current.get(at) ?? 0) !== (since.get(at) ?? 0);
+      if (!alive() || down.current || dropped || !shown.current.has(key)) return;
+      const front = frontNow(session);
+      if (!front || approvalKey(session, front) !== key) return;
+      if (!ledger.claim(key)) return;
+      let ok = false;
+      try {
+        await send({ type: "answer", session, approval: approval.id, allow: true });
+        ok = true;
+        taken += 1;
+      } catch (e) {
+        if (alive()) setBatchError({ batch, text: failure(e).text });
+      } finally {
+        ledger.finish(key, ok);
+      }
+    });
+    if (result === "unavailable" && alive()) setBatchError({ batch, text: NO_FACE_ID });
+    if (taken > 0) successTap();
+  }, [answerable, batchKey, alive, ledger, send]);
+  const { busy: batchBusy, go: allowAllNow } = useSingleFlight(allowEvery);
+  const pressAll = useCallback(() => {
+    if (allArmed && !down.current) allowAllNow();
+  }, [allArmed, allowAllNow]);
 
   // A card opens its session the one way every other surface does: back to it when it is
   // already in the stack. A plain open spends any earlier Reply; Reply asks for the prompt.

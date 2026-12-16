@@ -9,14 +9,15 @@ import { pairLinkProblem, parsePairLink } from "../src/client/link";
 import { showCode } from "../src/client/noise";
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { useAlive } from "../src/hooks/useAlive";
-import { confirmUnpair } from "../src/unpair";
+import { useGoBack } from "../src/hooks/useGoBack";
+import { useSingleFlight } from "../src/hooks/useSingleFlight";
 import { NOT_A_LINK, useFleetStatus, useHubController, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/hub";
 import { Mascot } from "../src/mascot/Mascot";
-import { useGoBack } from "../src/hooks/useGoBack";
 import { useHub } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { Button } from "../src/ui";
+import { confirmUnpair } from "../src/unpair";
 
 const QR_ONLY = { barcodeTypes: ["qr" as const] };
 /** The Mac refuses a name over 64 characters. */
@@ -338,8 +339,6 @@ function NotificationsStep() {
   const hub = useHubController();
   const alive = useAlive();
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const working = useRef(false);
 
   const leave = useCallback(() => {
     hub.finishOffer();
@@ -347,21 +346,13 @@ function NotificationsStep() {
   }, [hub, router]);
 
   const turnOn = useCallback(async () => {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
     setError(null);
-    try {
-      const result = await hub.turnOnNotifications();
-      if (!alive()) return;
-      if (result.ok) leave();
-      else setError(result.message);
-    } finally {
-      working.current = false;
-      if (alive()) setBusy(false);
-    }
+    const result = await hub.turnOnNotifications();
+    if (!alive()) return;
+    if (result.ok) leave();
+    else setError(result.message);
   }, [alive, hub, leave]);
-  const onTurnOn = useCallback(() => void turnOn(), [turnOn]);
+  const { busy, go: onTurnOn } = useSingleFlight(turnOn);
 
   return (
     <View style={[styles.step, { flex: 1, backgroundColor: theme.bg }]}>

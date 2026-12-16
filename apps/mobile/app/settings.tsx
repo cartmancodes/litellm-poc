@@ -1,24 +1,25 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLiveActivity } from "../src/activity";
 import { confirmBiometric } from "../src/auth";
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
-import { useAlive } from "../src/hooks/useAlive";
-import { confirmUnpair } from "../src/unpair";
 import { runCryptoBench } from "../src/dev/cryptoBench";
 import { openDrawer } from "../src/drawer";
+import { useAlive } from "../src/hooks/useAlive";
+import { useSingleFlight } from "../src/hooks/useSingleFlight";
 import { useHubController, useMacs, useNotices, type MacInfo } from "../src/hub";
 import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../src/macs";
 import { NO_PROJECT_ID, projectId } from "../src/notifications";
 import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from "../src/persist";
-import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
+import { useHub, useTried } from "../src/store";
 import { layout, radius, spacing, type, useTheme } from "../src/theme";
 import { Button, Card, ScreenHeader, StatusLine } from "../src/ui";
+import { confirmUnpair } from "../src/unpair";
 import { useSettings } from "../src/useSettings";
 
 const TURN_OFF_REASON = "Turn off Face ID for allowing";
@@ -43,13 +44,11 @@ export default function Settings() {
   const [unread, setUnread] = useState<Saved | null>(null);
   const saved = held ?? unread;
   const [error, setError] = useState(false);
-  const checking = useRef(false);
   // Why some Mac did not take the push registration: one line each.
   const notices = useNotices();
   const pushNotice = notices.length > 0 ? notices.join("\n") : null;
   const macs = useMacs();
   const [pushError, setPushError] = useState<string | null>(null);
-  const pushing = useRef(false);
   /** The switch is being worked on: "on" or "off"; null when idle. */
   const [working, setWorking] = useState<"on" | "off" | null>(null);
   // The Live Activity's switch: only where the phone has Live Activities.
@@ -58,7 +57,6 @@ export default function Settings() {
   // goes with the phone's own setting while this screen is open.
   const supported = useSyncExternalStore(live?.subscribe ?? noSubscribe, () => live?.supported ?? false);
   const [liveError, setLiveError] = useState(false);
-  const flipping = useRef(false);
 
   useEffect(() => {
     if (held === null) void loadSettings().then((s) => alive() && setUnread(s));
@@ -66,38 +64,24 @@ export default function Settings() {
 
   const change = useCallback(
     async (on: boolean) => {
-      if (checking.current) return;
-      checking.current = true;
-      try {
-        setError(false);
-        if (!on) {
-          // Turning it off is the one change worth proving it is the owner. A phone with no
-          // biometrics cannot answer, and Face ID cannot protect anything there: it may be turned off.
-          const checked = await confirmBiometric(TURN_OFF_REASON);
-          if (!alive() || checked === "failed") return;
-        }
-        const kept = await saveSettings({ faceId: on });
-        if (!alive()) return;
-        if (!kept) setError(true);
-      } finally {
-        checking.current = false;
+      setError(false);
+      if (!on) {
+        // Turning it off is the one change worth proving it is the owner. A phone with no
+        // biometrics cannot answer, and Face ID cannot protect anything there: it may be turned off.
+        const checked = await confirmBiometric(TURN_OFF_REASON);
+        if (!alive() || checked === "failed") return;
       }
+      const kept = await saveSettings({ faceId: on });
+      if (!alive()) return;
+      if (!kept) setError(true);
     },
     [alive],
   );
-
-  const flip = useCallback(
-    (on: boolean) => {
-      void change(on);
-    },
-    [change],
-  );
+  const { go: flip } = useSingleFlight(change);
 
   // One kind of push on or off: the Mac is told first, and the switch moves on its ack.
   const changeKind = useCallback(
     async (kind: keyof PushKinds, on: boolean) => {
-      if (pushing.current) return;
-      pushing.current = true;
       try {
         setPushError(null);
         setWorking(on ? "on" : "off");
@@ -105,34 +89,29 @@ export default function Settings() {
         if (!alive()) return;
         if (!result.ok) setPushError(result.message);
       } finally {
-        pushing.current = false;
         if (alive()) setWorking(null);
       }
     },
     [alive, hub],
   );
+  const { go: pushKind } = useSingleFlight(changeKind);
 
-  const flipApprovals = useCallback((on: boolean) => void changeKind("approvals", on), [changeKind]);
-  const flipTurns = useCallback((on: boolean) => void changeKind("turns", on), [changeKind]);
-  const flipErrors = useCallback((on: boolean) => void changeKind("errors", on), [changeKind]);
+  const flipApprovals = useCallback((on: boolean) => pushKind("approvals", on), [pushKind]);
+  const flipTurns = useCallback((on: boolean) => pushKind("turns", on), [pushKind]);
+  const flipErrors = useCallback((on: boolean) => pushKind("errors", on), [pushKind]);
 
   // On or off, saved first: off ends the activity and has every Mac forget this phone's tokens.
   const flipLive = useCallback(
     async (on: boolean) => {
-      if (!live || flipping.current) return;
-      flipping.current = true;
-      try {
-        setLiveError(false);
-        const kept = await live.setEnabled(on);
-        if (!alive()) return;
-        if (!kept) setLiveError(true);
-      } finally {
-        flipping.current = false;
-      }
+      if (!live) return;
+      setLiveError(false);
+      const kept = await live.setEnabled(on);
+      if (!alive()) return;
+      if (!kept) setLiveError(true);
     },
     [alive, live],
   );
-  const onLive = useCallback((on: boolean) => void flipLive(on), [flipLive]);
+  const { go: onLive } = useSingleFlight(flipLive);
 
   const openMenu = useCallback(() => openDrawer(), []);
 
@@ -238,7 +217,6 @@ const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: 
   const alive = useAlive();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const saving = useRef(false);
   const hub = useHub(mac.id);
   const tried = useTried(mac.id);
   const online = hub === "ready";
@@ -250,18 +228,13 @@ const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: 
   }, [mac.macName]);
   const cancel = useCallback(() => setDraft(null), []);
   const save = useCallback(async () => {
-    if (saving.current || name === null) return;
-    saving.current = true;
-    try {
-      const kept = await onRename(mac.id, name);
-      if (!alive()) return;
-      setDraft(null);
-      setError(!kept);
-    } finally {
-      saving.current = false;
-    }
+    if (name === null) return;
+    const kept = await onRename(mac.id, name);
+    if (!alive()) return;
+    setDraft(null);
+    setError(!kept);
   }, [alive, mac.id, name, onRename]);
-  const onSave = useCallback(() => void save(), [save]);
+  const { go: onSave } = useSingleFlight(save);
   const unpair = useCallback(() => onUnpair(mac), [mac, onUnpair]);
 
   return (
