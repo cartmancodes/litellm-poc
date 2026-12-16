@@ -1,7 +1,7 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { Stack, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import type { HubState } from "../src/client/HubClient";
 import { HubBanner } from "../src/components/HubBanner";
@@ -12,7 +12,8 @@ import type { RecentInfo } from "../src/protocol";
 import { mergeRecent, recentItems, recentKey, type RecentItem } from "../src/recent";
 import { useOpenStarted, useStartSession } from "../src/start";
 import { useConnecting, useHub, useReadyMacs } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { spacing, type, useTheme } from "../src/theme";
+import { Button } from "../src/ui";
 import { WRONG } from "../src/words";
 
 /** What one Mac answered last. */
@@ -192,14 +193,7 @@ export default function Recent() {
       {oneFailed ? (
         <View accessibilityLiveRegion="polite" style={styles.status}>
           <Text style={[type.body, { color: theme.fg }]}>{oneFailed.text}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Try again"
-            onPress={loadAll}
-            style={[styles.button, { borderColor: theme.accent }]}
-          >
-            <Text style={[type.body, { color: theme.accent }]}>Try again</Text>
-          </Pressable>
+          <Button label="Try again" variant="outline" onPress={loadAll} style={styles.retry} />
         </View>
       ) : null}
       {several
@@ -233,14 +227,5 @@ const styles = StyleSheet.create({
   failed: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, gap: 2 },
   list: { paddingBottom: spacing.xxl },
   center: { textAlign: "center", padding: spacing.xl },
-  button: {
-    minHeight: 44,
-    minWidth: 44,
-    alignSelf: "flex-start",
-    paddingHorizontal: spacing.xl,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
+  retry: { alignSelf: "flex-start" },
 });

@@ -107,18 +107,8 @@ function makeStyles(theme: Theme) {
     empty: { ...type.body, color: theme.muted, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
     status: { paddingHorizontal: layout.side, paddingVertical: spacing.md, gap: spacing.sm },
     failure: { ...type.body, color: theme.fg },
-    button: {
-      minHeight: 44,
-      minWidth: 44,
-      alignSelf: "flex-start",
-      paddingHorizontal: spacing.xl,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: theme.accent,
-    },
-    retry: { ...type.body, color: theme.accent },
+    // Not dimmed when off, as it never was: the list under it is greyed whole when it is.
+    retry: { alignSelf: "flex-start", opacity: 1 },
     footer: { gap: spacing.xl, paddingHorizontal: layout.side, paddingTop: spacing.lg },
     more: { ...type.label, color: theme.muted },
     actions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
@@ -525,9 +515,7 @@ export default function Changes() {
         {listing.failed ? (
           <View accessibilityLiveRegion="polite" style={s.status}>
             <Text style={s.failure}>{listing.failed.text}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Try again" disabled={offline} onPress={retry} style={s.button}>
-              <Text style={s.retry}>Try again</Text>
-            </Pressable>
+            <Button label="Try again" variant="outline" disabled={offline} onPress={retry} style={s.retry} />
           </View>
         ) : null}
         <FlashList

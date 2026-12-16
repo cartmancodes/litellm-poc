@@ -131,6 +131,26 @@ describe("Button", () => {
   });
 });
 
+describe("an outline Button", () => {
+  it("is an accent outline, 10 pt round, with room at its sides, and no fill", async () => {
+    await render(<Button label="Try again" variant="outline" onPress={jest.fn()} />);
+    const button = style(screen.getByRole("button", { name: "Try again" }));
+    expect([dark.accent, light.accent]).toContain(button.borderColor);
+    expect(button).toMatchObject({ borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 24, minHeight: 44, minWidth: 44 });
+    expect(button.backgroundColor).toBeUndefined();
+    const text = style(screen.getByText("Try again"));
+    expect([dark.accent, light.accent]).toContain(text.color);
+    expect(text.fontWeight).toBeUndefined();
+  });
+
+  it("presses, and does nothing while disabled", async () => {
+    const press = jest.fn();
+    await render(<Button label="Try again" variant="outline" disabled onPress={press} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(press).not.toHaveBeenCalled();
+  });
+});
+
 describe("Chip", () => {
   it("is a 44 pt button with its dot and label", async () => {
     const press = jest.fn();

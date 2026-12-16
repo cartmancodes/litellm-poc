@@ -38,6 +38,7 @@ import {
 } from "../../src/store";
 import { useTextSize } from "../../src/textSize";
 import { radius, spacing, type, useTheme } from "../../src/theme";
+import { Button } from "../../src/ui";
 
 const keyOf = (entry: Entry): string => entry.key;
 const typeOf = (entry: Entry): string => entry.kind;
@@ -232,14 +233,7 @@ export default function Session() {
             <Text style={[type.body, styles.center, { color: theme.muted }]}>
               This session isn&apos;t running anymore
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to the Inbox"
-              onPress={back}
-              style={[styles.button, { borderColor: theme.accent }]}
-            >
-              <Text style={[type.body, { color: theme.accent }]}>Back to the Inbox</Text>
-            </Pressable>
+            <Button label="Back to the Inbox" variant="outline" onPress={back} />
           </View>
         ) : (
           <>
@@ -327,15 +321,6 @@ const styles = StyleSheet.create({
   list: { paddingVertical: spacing.sm },
   gone: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.lg, padding: spacing.xl },
   center: { textAlign: "center" },
-  button: {
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: spacing.xl,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
   notice: {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
