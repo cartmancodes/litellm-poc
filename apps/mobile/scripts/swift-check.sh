@@ -2,8 +2,9 @@
 # `npm run swift:check` (and `make mobile-check`): type-checks the Live Activity widget's Swift
 # against the iOS simulator SDK, with every warning an error, twice: the whole widget
 # (targets/octet-live, with its _shared files) at the widget's floor (expo-target.config.js's
-# deploymentTarget), and the files the app compiles too (_shared, with the attributes type they use)
-# at the app's floor (Expo's own). native.contract.test.ts holds each -target equal to its floor.
+# deploymentTarget), and the files the app compiles too at the app's floor (Expo's own): _shared, and
+# OctetActivityAttributes.swift, whose copy in the module (modules/octet-live/ios) is the same bytes.
+# native.contract.test.ts holds each -target equal to its floor.
 # The module's Swift (modules/octet-live/ios) imports ExpoModulesCore, so only an app build compiles
 # it; its copy of OctetLiveShared.swift is the same bytes as the one checked here.
 #

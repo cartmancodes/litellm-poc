@@ -373,8 +373,9 @@ shows no switch for it.
     `native.source.test.ts` pins the Swift's statements, and is expected to change with the Swift.
   - `npm run swift:check`, which `make mobile-check` runs too: type-checks against the iOS
     simulator SDK, with every warning an error, the widget's Swift (`targets/octet-live`, `_shared`
-    included) at the widget's 17.2 floor, and the `_shared` files, which the app compiles too, with
-    the attributes type they use, at the app's 16.4 floor. It needs Xcode (it uses
+    included) at the widget's 17.2 floor, and what the app compiles too at the app's 16.4 floor:
+    the `_shared` files and `OctetActivityAttributes.swift`, whose copy in the module is the same
+    bytes. It needs Xcode (it uses
     `/Applications/Xcode.app` when the selected developer directory has no iOS SDK); without one
     it prints `swift:check skipped: no Xcode` and passes, so on Linux, CI's `mobile` job included,
     it checks nothing.

@@ -1,6 +1,6 @@
 // The Island's Deny: each tap answers its approval no, once, on the Mac its channel id names. Moved out of
 // src/activity.ts, which hands it the taps, the app's place (in front or not) and each Mac's link
-// coming up. Plain TypeScript.
+// coming up.
 import type { DenyEvent } from "../modules/octet-live";
 import { Refusal, type RequestBody } from "./client/HubClient";
 import { macOfKey, splitKey, type Links } from "./macs";
