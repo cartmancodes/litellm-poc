@@ -7,6 +7,7 @@ import { cleanChanges, cleanDiff } from "./answers";
 import { Backoff } from "./backoff";
 import { Cursors } from "./cursors";
 import { parseFrame } from "./frames";
+import { Keepalive } from "./keepalive";
 import type { KeyPair } from "./noise";
 import { pairOver } from "./pairing";
 import { answerType, wordsOf, type AnswerType } from "./requests";
@@ -25,6 +26,7 @@ import {
 // The shared types live in types.ts; importers keep reaching them here.
 export type { Ack, AnswerOf, BatchItem, HubState, ReplayedMark, RequestBody, Send, Socket, SocketFactory } from "./types";
 export { Refusal };
+export { PING_INTERVAL_MS, PING_TIMEOUT_MS } from "./keepalive";
 
 export interface HubClientOptions {
   /** The relay the pairing link named, `wss://<authority>/` (`ws://` in development). */
@@ -61,10 +63,6 @@ export const HANDSHAKE_TIMEOUT_MS = 15_000;
 const BATCH_INTERVAL_MS = 50;
 /** A link ready this long counts as good: its drop starts the backoff over. */
 const STABLE_MS = 10_000;
-/** While ready and quiet, the channel's ping goes out this often; with no answer within
- * `PING_TIMEOUT_MS` the link is dead. */
-export const PING_INTERVAL_MS = 25_000;
-export const PING_TIMEOUT_MS = 10_000;
 
 interface Pending {
   /** Takes only an answer of the kind `expects`. */
@@ -134,6 +132,8 @@ export class HubClient {
   private readonly background: boolean;
   private readonly backoff: Backoff;
   private readonly cursors: Cursors;
+  /** The channel's ping while ready (keepalive.ts); it also knows when the link last spoke. */
+  private readonly keepalive: Keepalive;
 
   private stateValue: HubState;
   private running = false;
@@ -145,12 +145,6 @@ export class HubClient {
   private cancelHandshake: (() => void) | null = null;
   /** When this connection said welcome; null before. */
   private readyAt: number | null = null;
-  /** The next ping, or the deadline of the one sent; at most one is ever armed. */
-  private cancelPing: (() => void) | null = null;
-  /** A ping awaits its pong. */
-  private pinging = false;
-  /** When a frame last came in on the current socket. */
-  private lastHeard = 0;
 
   private readonly wanted = new Set<string>();
   private readonly pending = new Map<number, Pending>();
@@ -184,6 +178,13 @@ export class HubClient {
     this.schedule = opts.schedule ?? timeoutSchedule;
     this.backoff = new Backoff(opts.random);
     this.cursors = new Cursors(opts.cursors);
+    this.keepalive = new Keepalive({
+      schedule: this.schedule,
+      now: this.now,
+      // Armed only while a socket is up: `teardown` stops it before the socket goes.
+      ping: () => this.socket !== null && this.socket.ping(),
+      onDead: () => this.lost(),
+    });
     this.stateValue = opts.key === null ? "unpaired" : "offline";
   }
 
@@ -294,7 +295,7 @@ export class HubClient {
         reject(new Refusal("lost", NO_ANSWER));
         // A hub that is up answers in time; a half-open link (Wi-Fi gone, the Mac asleep) only
         // looks open, and is silent. Its late answers die with it. One that spoke lately is alive.
-        if (this.socket === socket && this.now() - this.lastHeard >= QUIET_MS) this.lost();
+        if (this.socket === socket && this.keepalive.quietFor() >= QUIET_MS) this.lost();
       }, REQUEST_TIMEOUT_MS);
       // `answered` resolves it only with a frame of the kind `expects`: the kind `AnswerOf<C>` is.
       const settle = resolve as (answer: Ack) => void;
@@ -394,7 +395,7 @@ export class HubClient {
       if (this.socket === socket) this.handle(text);
     };
     socket.onpong = () => {
-      if (this.socket === socket) this.ponged();
+      if (this.socket === socket) this.keepalive.ponged();
     };
     socket.onclose = () => {
       if (this.socket === socket) this.lost();
@@ -419,9 +420,7 @@ export class HubClient {
   private teardown(): void {
     this.cancelHandshake?.();
     this.cancelHandshake = null;
-    this.cancelPing?.();
-    this.cancelPing = null;
-    this.pinging = false;
+    this.keepalive.stop();
     this.readyAt = null;
     const socket = this.socket;
     this.socket = null;
@@ -445,48 +444,6 @@ export class HubClient {
     this.retries.clear();
     for (const cancel of this.retryTimers.values()) cancel();
     this.retryTimers.clear();
-  }
-
-  /** Arms the keepalive: a ping when the link has been silent for `delay` (the full interval after
-   * a welcome or a pong). Any inbound frame is proof of life, so a link that spoke since is not
-   * pinged yet, and one that spoke since a ping went out is not dead: a pong queued behind a heavy
-   * replay is no reason to drop the link. A link silent for a whole interval with its last ping
-   * unanswered is dead: the channel sends no second ping before the first's pong. */
-  private armPing(delay = PING_INTERVAL_MS): void {
-    this.cancelPing?.();
-    const socket = this.socket;
-    this.cancelPing = this.schedule(() => {
-      this.cancelPing = null;
-      if (this.socket !== socket || socket === null) return;
-      const quiet = this.now() - this.lastHeard;
-      if (quiet < PING_INTERVAL_MS) {
-        this.armPing(PING_INTERVAL_MS - quiet);
-        return;
-      }
-      const sentAt = this.now();
-      if (!socket.ping()) {
-        this.lost(); // a channel that cannot ping is as good as dead
-        return;
-      }
-      this.pinging = true;
-      this.cancelPing = this.schedule(() => {
-        this.cancelPing = null;
-        if (this.socket !== socket) return;
-        // It spoke since the ping: count the quiet from its last frame, not from now, so that a link
-        // that went silent just after speaking is still found dead within ~25 s of that frame.
-        if (this.lastHeard > sentAt) this.armPing(Math.max(0, PING_INTERVAL_MS - (this.now() - this.lastHeard)));
-        else this.lost();
-      }, PING_TIMEOUT_MS);
-    }, delay);
-  }
-
-  /** The hub answered the channel's ping: the link is alive, and the next ping is armed. A late
-   * pong, after its deadline let the link stay, is still a sign of life. */
-  private ponged(): void {
-    this.lastHeard = this.now();
-    if (!this.pinging) return;
-    this.pinging = false;
-    this.armPing();
   }
 
   private unpair(): void {
@@ -514,7 +471,7 @@ export class HubClient {
   // Frames
 
   private handle(text: string): void {
-    this.lastHeard = this.now();
+    this.keepalive.heard();
     const frame = parseFrame(text);
     if (!frame) return;
     switch (frame.type) {
@@ -523,7 +480,7 @@ export class HubClient {
         this.cancelHandshake = null;
         this.readyAt = this.now();
         this.setState("ready");
-        this.armPing();
+        this.keepalive.arm();
         for (const session of this.wanted) this.sendSubscribe(session);
         return;
       case "paired":
