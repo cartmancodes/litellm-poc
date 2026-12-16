@@ -353,6 +353,19 @@ describe("the commit sheet", () => {
     expect(screen.queryByTestId("commit-sheet")).toBeNull();
   });
 
+  it("is modal to a screen reader, whose escape closes it like Cancel, but not while the commit is out", async () => {
+    const rig = await open();
+    await openSheet(rig);
+    expect(screen.getByTestId("commit-sheet-body").props.accessibilityViewIsModal).toBe(true);
+    await fireEvent.changeText(field(), "Fix it");
+    await press(confirm());
+    await act(async () => screen.getByTestId("commit-sheet-body").props.onAccessibilityEscape());
+    expect(screen.getByTestId("commit-sheet")).toBeTruthy();
+    await refuse(rig, "Nothing to commit", "invalid");
+    await act(async () => screen.getByTestId("commit-sheet-body").props.onAccessibilityEscape());
+    expect(screen.queryByTestId("commit-sheet")).toBeNull();
+  });
+
   it("Cancel closes the sheet and sends nothing", async () => {
     const rig = await open();
     await openSheet(rig);
@@ -433,6 +446,15 @@ describe("Open PR on the desk", () => {
     expect(screen.queryByTestId("pr-sheet")).toBeNull();
     expect(rig.sockets.last.sent).toHaveLength(before);
     expect(auth.authenticateAsync).not.toHaveBeenCalled();
+  });
+
+  it("is modal to a screen reader, whose escape closes it", async () => {
+    const rig = await open();
+    await answer(rig);
+    await press(prButton());
+    expect(screen.getByTestId("pr-sheet-body").props.accessibilityViewIsModal).toBe(true);
+    await act(async () => screen.getByTestId("pr-sheet-body").props.onAccessibilityEscape());
+    expect(screen.queryByTestId("pr-sheet")).toBeNull();
   });
 
   it("opens offline too, since it sends nothing", async () => {

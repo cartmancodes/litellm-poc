@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { onMenuRequest } from "../convoMenu";
 import { openDrawer } from "../drawer";
@@ -9,8 +9,8 @@ import { engineModel, headEngine, headLine, headMode } from "../session";
 import { clipLabel, sessionName } from "../sessions";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
-import { dark, layout, radius, spacing, themed, type, type Theme } from "../theme";
-import { Button, Label } from "../ui";
+import { spacing, themed, type, type Theme } from "../theme";
+import { Button, Label, Sheet } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
 import { useAction, type Send } from "./send";
 
@@ -28,19 +28,6 @@ function makeStyles(theme: Theme) {
     glyph: { width: 44, minWidth: 44, height: HEADER_HEIGHT, minHeight: HEADER_HEIGHT, alignItems: "center", justifyContent: "center" },
     aa: { ...type.body, color: theme.accent },
     more: { ...type.body, color: theme.fg },
-    root: { flex: 1, justifyContent: "flex-end" },
-    scrim: { ...StyleSheet.absoluteFill, backgroundColor: dark.bg, opacity: 0.5 },
-    sheet: {
-      backgroundColor: theme.panel,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      borderColor: theme.edge,
-      borderWidth: 1,
-      paddingHorizontal: layout.side,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.xxl,
-      gap: spacing.md,
-    },
     head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     heading: { ...type.body, fontWeight: "700", color: theme.fg },
     field: { gap: 2 },
@@ -228,52 +215,46 @@ export const ConvoHeader = memo(function ConvoHeader({
         />
       ) : null}
       {info ? (
-        <Modal testID="info" visible transparent animationType="slide" onRequestClose={hideInfo}>
-          <View style={s.root}>
-            <View style={s.scrim} />
-            <Pressable testID="info-scrim" accessible={false} onPress={hideInfo} style={StyleSheet.absoluteFill} />
-            <View style={s.sheet}>
-              <View style={s.head}>
-                <Text accessibilityRole="header" style={s.heading}>
-                  Session info
-                </Text>
-                <Button label="Close" onPress={hideInfo} />
-              </View>
-              <Field label="Engine / model" value={engineModel(catalog, head)} />
-              <Field label="Mode" value={headMode(catalog, head)} />
-              <Field label="Workspace" value={workspace ?? ""} />
-              <Field label="Session" value={rawOf(session) ?? session} />
-              <View style={s.endRow}>
-                <Button label="Changes ›" accessibilityLabel="Changes" onPress={toChanges} />
-              </View>
-              {canEnd ? (
-                <View style={s.end}>
-                  {ending ? (
-                    <View style={s.endRow}>
-                      <Text style={s.question}>End this session?</Text>
-                      <Button label="Yes, end it" variant="accent" onPress={end} disabled={offline} />
-                      <Button label="Keep it" onPress={keep} />
-                    </View>
-                  ) : (
-                    <View style={s.endRow}>
-                      <Button
-                        label={ended ? "Ending…" : "End session"}
-                        onPress={askEnd}
-                        disabled={endOff}
-                        busy={control.busy || ended}
-                      />
-                    </View>
-                  )}
-                  {control.failed ? (
-                    <View accessibilityLiveRegion="polite">
-                      <Text style={s.failure}>{control.failed.text}</Text>
-                    </View>
-                  ) : null}
+        <Sheet testID="info" bodyTestID="info-body" onClose={hideInfo}>
+          <View style={s.head}>
+            <Text accessibilityRole="header" style={s.heading}>
+              Session info
+            </Text>
+            <Button label="Close" onPress={hideInfo} />
+          </View>
+          <Field label="Engine / model" value={engineModel(catalog, head)} />
+          <Field label="Mode" value={headMode(catalog, head)} />
+          <Field label="Workspace" value={workspace ?? ""} />
+          <Field label="Session" value={rawOf(session) ?? session} />
+          <View style={s.endRow}>
+            <Button label="Changes ›" accessibilityLabel="Changes" onPress={toChanges} />
+          </View>
+          {canEnd ? (
+            <View style={s.end}>
+              {ending ? (
+                <View style={s.endRow}>
+                  <Text style={s.question}>End this session?</Text>
+                  <Button label="Yes, end it" variant="accent" onPress={end} disabled={offline} />
+                  <Button label="Keep it" onPress={keep} />
+                </View>
+              ) : (
+                <View style={s.endRow}>
+                  <Button
+                    label={ended ? "Ending…" : "End session"}
+                    onPress={askEnd}
+                    disabled={endOff}
+                    busy={control.busy || ended}
+                  />
+                </View>
+              )}
+              {control.failed ? (
+                <View accessibilityLiveRegion="polite">
+                  <Text style={s.failure}>{control.failed.text}</Text>
                 </View>
               ) : null}
             </View>
-          </View>
-        </Modal>
+          ) : null}
+        </Sheet>
       ) : null}
     </View>
   );

@@ -6,7 +6,7 @@ import { PLAIN_MODES } from "../model/enums";
 import type { CatalogInfo, Engine, Mode, ModelInfo } from "../protocol";
 import { shortId } from "../session";
 import { clipLabel, engineName } from "../sessions";
-import { dark, dim, radius, spacing, themed, type, type Theme } from "../theme";
+import { dim, radius, scrim, spacing, themed, type, type Theme } from "../theme";
 import { Segmented, type SegmentedOption } from "../ui";
 import { FullAccessConfirm } from "./FullAccessConfirm";
 import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "./fullAccess";
@@ -29,9 +29,6 @@ export const MODE_HELP: Record<Mode, string> = {
 };
 /** How long a hidden menu waits on iOS for its Modal's `onDismiss` before calling itself gone. */
 export const MENU_DISMISS_MS = 400;
-
-/** The scrim is dark ink in both themes. */
-const INK = dark.bg;
 
 const keyOfModel = (m: ModelInfo): string => `model:${m.engine}:${m.selection}`;
 
@@ -60,7 +57,7 @@ function groupsOf(catalog: CatalogInfo, engine: Engine): Group[] {
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
     root: { flex: 1 },
-    scrim: { ...StyleSheet.absoluteFill, backgroundColor: INK, opacity: 0.5 },
+    scrim: { ...StyleSheet.absoluteFill, ...scrim },
     panel: {
       flexShrink: 1,
       marginHorizontal: spacing.md,

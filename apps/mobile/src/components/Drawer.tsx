@@ -11,7 +11,7 @@ import { drawerList, drawerRowLabel, drawerSub, type DrawerItem, type DrawerRow 
 import { macStatus } from "../macs";
 import { isSessionPath, openSession } from "../navigation";
 import { useHub, useSessions, useTried } from "../store";
-import { dark, radius, spacing, themed, type, type Theme } from "../theme";
+import { dark, radius, scrim, spacing, themed, type, type Theme } from "../theme";
 
 /** The drawer's width, and how long it takes to open or close. */
 export const DRAWER_WIDTH = 304;
@@ -30,7 +30,7 @@ const CLAIM_DRAG = 8;
  * area's bottom. */
 const EDGE_TOP = 56;
 export const EDGE_BOTTOM = 120;
-/** The scrim is dark ink in both themes. */
+/** Dark ink in both themes: the badge's text. */
 const INK = dark.bg;
 
 /** Where the edge strip ends, in window points: the prompt line's top when a screen measured it,
@@ -386,7 +386,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
   );
 }
 
-const SCRIM_BOX = { backgroundColor: INK } as const;
+const SCRIM_BOX = { backgroundColor: scrim.backgroundColor } as const;
 
 /** A touch start that is in no gutter. */
 const NOWHERE = Number.POSITIVE_INFINITY;

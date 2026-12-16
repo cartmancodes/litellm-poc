@@ -49,11 +49,16 @@ export function themed<S>(make: (theme: Theme) => S): () => S {
   return () => (useTheme() === light ? forLight : forDark);
 }
 
-/** The page's side margin: every screen's horizontal padding, which a diff's lines run past. */
+/** The screens' side margin: their horizontal padding, which a diff's lines run past. (The drawer's
+ * panel keeps its own.) */
 export const layout = { side: 20 } as const;
 
 /** Opacities: `off` is a disabled control's. */
 export const dim = { off: 0.4 } as const;
+
+/** What lies over a screen behind a sheet or a menu: dark ink in both themes, half seen through.
+ * The drawer takes only the colour, as its opacity moves with the drag. */
+export const scrim = { backgroundColor: dark.bg, opacity: 0.5 } as const;
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 

@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { AccessibilityInfo, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { dark, light, radius, type } from "../theme";
+import { dark, light, radius, scrim, type } from "../theme";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
-import { Button, Card, Chip, Label, Segmented, ToastHost as BareToastHost } from "./index";
+import { Button, Card, Chip, Label, Segmented, Sheet, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 /** The host as the app has it: inside the safe area. */
@@ -256,5 +256,75 @@ describe("Toast", () => {
     const text = screen.getByText("<b>x</b> [y](http://evil)");
     expect(text).toBeTruthy();
     expect(screen.getByTestId("toast").props.accessibilityLiveRegion).toBe("polite");
+  });
+});
+
+describe("Sheet", () => {
+  it("is modal to a screen reader and closes on its escape", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    const body = screen.getByTestId("s-body");
+    expect(body.props.accessibilityViewIsModal).toBe(true);
+    await act(async () => body.props.onAccessibilityEscape());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a transparent Modal that slides up, and Android's back closes it", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    const modal = screen.getByTestId("s");
+    expect(modal.props).toMatchObject({ visible: true, transparent: true, animationType: "slide" });
+    await act(async () => modal.props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows its children in the body, over a scrim that closes it and is hidden from a screen reader", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(within(screen.getByTestId("s-body")).getByText("hi")).toBeTruthy();
+    const scrimTarget = screen.getByTestId("s-scrim", { includeHiddenElements: true });
+    expect(scrimTarget.props.accessible).toBe(false);
+    await fireEvent.press(scrimTarget);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws its scrim as the scrim token and the body as a panel with rounded top corners", async () => {
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(scrim).toEqual({ backgroundColor: dark.bg, opacity: 0.5 });
+    const body = style(screen.getByTestId("s-body"));
+    expect([dark.panel, light.panel]).toContain(body.backgroundColor);
+    expect(body).toMatchObject({ borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: 20, gap: 12 });
+  });
+
+  it("with keyboard, lifts the sheet over the keyboard", async () => {
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" keyboard onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    // KeyboardAvoidingView is the one that puts a bottom padding on its view, to make room.
+    expect(style(screen.getByTestId("s-body").parent as never)).toHaveProperty("paddingBottom");
+    await render(
+      <Sheet testID="t" bodyTestID="t-body" onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(style(screen.getByTestId("t-body").parent as never)).not.toHaveProperty("paddingBottom");
   });
 });

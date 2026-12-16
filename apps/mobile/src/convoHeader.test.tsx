@@ -253,6 +253,18 @@ describe("the conversation header", () => {
       expect(covered).toHaveBeenLastCalledWith(false);
     });
 
+    it("is modal to a screen reader, whose escape closes it", async () => {
+      await hear(CATALOG);
+      const covered = jest.fn();
+      await render(header(rig(), { onCovered: covered }));
+      await openInfo();
+      expect(screen.getByTestId("info-body").props.accessibilityViewIsModal).toBe(true);
+      await act(async () => screen.getByTestId("info-body").props.onAccessibilityEscape());
+      await flush(0);
+      expect(screen.queryByTestId("info")).toBeNull();
+      expect(covered).toHaveBeenLastCalledWith(false);
+    });
+
     it("opens from the menu's Session info row, with the session's short id", async () => {
       await hear(CATALOG);
       await render(header(rig()));

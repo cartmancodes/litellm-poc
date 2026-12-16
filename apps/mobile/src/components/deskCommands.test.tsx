@@ -3,7 +3,7 @@
 // open the ack's text in a sheet, /export toasts it. Each row is off while offline, while an
 // approval waits, and while a command is out; the words clear only when a command ran.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
 import { Refusal } from "../client/HubClient";
@@ -172,6 +172,16 @@ describe("the /new ask for a screen reader", () => {
     expect(screen.getByRole("header", { name: FRESH_QUESTION })).toBeTruthy();
     expect(within(screen.getByTestId("fresh-confirm")).getByTestId("fresh-confirm-sheet").props.accessibilityViewIsModal).toBe(true);
   });
+
+  it("closes on the screen reader's escape, sending nothing", async () => {
+    const r = rig();
+    await render(controls(r.send));
+    await type("/new");
+    await fireEvent.press(row("/new"));
+    await act(async () => screen.getByTestId("fresh-confirm-sheet").props.onAccessibilityEscape());
+    expect(screen.queryByTestId("fresh-confirm")).toBeNull();
+    expect(r.sent).toEqual([]);
+  });
 });
 
 describe("/session and /help", () => {
@@ -191,6 +201,18 @@ describe("/session and /help", () => {
     expect(style.fontFamily).toMatch(/Menlo|monospace/);
     expect(input().props.value).toBe("");
     await fireEvent.press(sheet.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("command-sheet")).toBeNull();
+  });
+
+  it("the ack's sheet is modal to a screen reader, whose escape closes it", async () => {
+    const r = rig();
+    await render(controls(r.send));
+    await type("/session");
+    await fireEvent.press(row("/session"));
+    r.waiting[0]?.resolve({ message: "Session s1" });
+    await flush(0);
+    expect(screen.getByTestId("command-sheet-body").props.accessibilityViewIsModal).toBe(true);
+    await act(async () => screen.getByTestId("command-sheet-body").props.onAccessibilityEscape());
     expect(screen.queryByTestId("command-sheet")).toBeNull();
   });
 

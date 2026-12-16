@@ -2,13 +2,13 @@
 // desk", which only says what to run at the Mac. The phone commits everything in the session's
 // workspace; it never pushes, opens a pull request or commits part of the changes.
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { confirmBiometric } from "../auth";
 import { COMMIT_CHARS, COMMIT_REASON, PR_COMMAND, PR_INTRO, firstPrompt } from "../changes";
 import { entriesNow, octetStore } from "../store";
-import { dark, layout, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
-import { Button } from "../ui";
+import { radius, spacing, themed, type, useTheme, type Theme } from "../theme";
+import { Button, Sheet } from "../ui";
 import { Refusal } from "../client/HubClient";
 import { failure, useAlive, useSend } from "./send";
 
@@ -17,19 +17,6 @@ export const NO_FACE_ID_COMMIT = "Face ID isn't set up on this phone, so it can'
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    root: { flex: 1, justifyContent: "flex-end" },
-    scrim: { ...StyleSheet.absoluteFill, backgroundColor: dark.bg, opacity: 0.5 },
-    sheet: {
-      backgroundColor: theme.panel,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      borderColor: theme.edge,
-      borderWidth: 1,
-      paddingHorizontal: layout.side,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.xxl,
-      gap: spacing.md,
-    },
     heading: { ...type.body, fontWeight: "700", color: theme.fg },
     text: { ...type.body, color: theme.fg },
     input: {
@@ -57,7 +44,6 @@ function makeStyles(theme: Theme) {
   });
 }
 const useStyles = themed(makeStyles);
-const KEYBOARD = Platform.OS === "ios" ? "padding" : undefined;
 
 interface CommitSheetProps {
   session: string;
@@ -139,37 +125,31 @@ export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, 
   const busy = stage !== null;
   const off = blocked || busy || message.trim() === "";
   return (
-    <Modal testID="commit-sheet" visible transparent animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView behavior={KEYBOARD} style={s.root}>
-        <View style={s.scrim} />
-        <Pressable testID="commit-sheet-scrim" accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
-        <View testID="commit-sheet-body" accessibilityViewIsModal style={s.sheet}>
-          <Text accessibilityRole="header" style={s.heading}>
-            Commit
-          </Text>
-          {scope !== null ? <Text style={s.text}>{scope}</Text> : null}
-          <TextInput
-            accessibilityLabel="Commit message"
-            multiline
-            maxLength={COMMIT_CHARS}
-            placeholder="Commit message"
-            placeholderTextColor={theme.muted}
-            value={message}
-            onChangeText={setMessage}
-            style={s.input}
-          />
-          {failed !== null ? (
-            <Text accessibilityLiveRegion="polite" style={s.text}>
-              {failed}
-            </Text>
-          ) : null}
-          <View style={s.buttons}>
-            <Button label="Cancel" disabled={stage === "sending"} onPress={close} />
-            <Button label="Commit" accessibilityLabel="Commit the changes" variant="primary" disabled={off} busy={busy} onPress={press} />
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    <Sheet testID="commit-sheet" bodyTestID="commit-sheet-body" keyboard onClose={close}>
+      <Text accessibilityRole="header" style={s.heading}>
+        Commit
+      </Text>
+      {scope !== null ? <Text style={s.text}>{scope}</Text> : null}
+      <TextInput
+        accessibilityLabel="Commit message"
+        multiline
+        maxLength={COMMIT_CHARS}
+        placeholder="Commit message"
+        placeholderTextColor={theme.muted}
+        value={message}
+        onChangeText={setMessage}
+        style={s.input}
+      />
+      {failed !== null ? (
+        <Text accessibilityLiveRegion="polite" style={s.text}>
+          {failed}
+        </Text>
+      ) : null}
+      <View style={s.buttons}>
+        <Button label="Cancel" disabled={stage === "sending"} onPress={close} />
+        <Button label="Commit" accessibilityLabel="Commit the changes" variant="primary" disabled={off} busy={busy} onPress={press} />
+      </View>
+    </Sheet>
   );
 });
 
@@ -178,23 +158,17 @@ export const CommitSheet = memo(function CommitSheet({ session, scope, blocked, 
 export const PrSheet = memo(function PrSheet({ onClose }: { onClose: () => void }) {
   const s = useStyles();
   return (
-    <Modal testID="pr-sheet" visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={s.root}>
-        <View style={s.scrim} />
-        <Pressable testID="pr-sheet-scrim" accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View testID="pr-sheet-body" accessibilityViewIsModal style={s.sheet}>
-          <Text style={s.text}>{PR_INTRO}</Text>
-          <View style={s.command}>
-            {/* The terminal look's one face, monospace (type.body). */}
-            <Text selectable style={s.text}>
-              {PR_COMMAND}
-            </Text>
-          </View>
-          <View style={s.buttons}>
-            <Button label="Close" onPress={onClose} />
-          </View>
-        </View>
+    <Sheet testID="pr-sheet" bodyTestID="pr-sheet-body" onClose={onClose}>
+      <Text style={s.text}>{PR_INTRO}</Text>
+      <View style={s.command}>
+        {/* The terminal look's one face, monospace (type.body). */}
+        <Text selectable style={s.text}>
+          {PR_COMMAND}
+        </Text>
       </View>
-    </Modal>
+      <View style={s.buttons}>
+        <Button label="Close" onPress={onClose} />
+      </View>
+    </Sheet>
   );
 });
