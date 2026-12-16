@@ -4,7 +4,7 @@
 import { act, fireEvent, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { screen } from "expo-router/testing-library";
-import { ScrollView, StyleSheet } from "react-native";
+import { Platform, ScrollView, StyleSheet } from "react-native";
 
 import { DRAWER_MS } from "../components/Drawer";
 import { closeDrawer, openDrawer } from "../drawer";
@@ -18,6 +18,9 @@ import { info } from "../testing/builders";
 import { pairedStorage } from "../testing/screenRig";
 import { dark, light } from "../theme";
 import { running, launch, feed, ev, subscribed, other, tool, stateFrame, open, color, pressHandler } from "../testing/sessionScreenRig";
+
+/** The monospace face by its name on this platform: `npm test` runs these tests as iOS and as Android. */
+const MONO_FACE = Platform.OS === "ios" ? "Menlo" : "monospace";
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
@@ -84,7 +87,7 @@ describe("the Session screen", () => {
       await fireEvent.press(row);
       expect(screen.getByText("✓ Read a.rs")).toBeTruthy();
       expect(screen.getByText("✓ Bash cargo build")).toBeTruthy();
-      expect(StyleSheet.flatten(screen.getByText("Compiling\nFinished").props.style).fontFamily).toBe("Menlo");
+      expect(StyleSheet.flatten(screen.getByText("Compiling\nFinished").props.style).fontFamily).toBe(MONO_FACE);
       expect(screen.getByRole("button", { name: /Read 3 files/ }).props.accessibilityState).toMatchObject({ expanded: true });
       await fireEvent.press(screen.getByRole("button", { name: /Read 3 files/ }));
       expect(screen.queryByText("✓ Read a.rs")).toBeNull();
@@ -137,7 +140,7 @@ describe("the Session screen", () => {
     expect(StyleSheet.flatten(screen.getByText("bold").props.style).fontWeight).toBe("700");
     await feed(rig, ev({ type: "finished", data: "" }));
     expect(StyleSheet.flatten(screen.getByText("bold").props.style).fontWeight).toBe("700");
-    expect(StyleSheet.flatten(screen.getByText("code").props.style).fontFamily).toBe("Menlo");
+    expect(StyleSheet.flatten(screen.getByText("code").props.style).fontFamily).toBe(MONO_FACE);
   });
 
   it("draws a streaming reply in paragraphs, so a chunk lays out only the last", async () => {

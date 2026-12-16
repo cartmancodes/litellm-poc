@@ -7,7 +7,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { Alert, AppState, type AlertButton } from "react-native";
+import { Alert, AppState, Platform, type AlertButton } from "react-native";
 
 import Settings from "../../app/settings";
 import { drawerStore, closeDrawer } from "../drawer";
@@ -36,6 +36,11 @@ jest.mock("../diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const notifications = Notifications as jest.Mocked<typeof Notifications>;
+
+// `npm test` runs this file as iOS and as Android. React Native Testing Library knows a switch
+// only as iOS draws it (`RCTSwitch`, its state in `value`); Android's (`AndroidSwitch`, its state in
+// `on`) it cannot find by role, nor read. So a test of a switch runs as iOS alone.
+const onIOS = Platform.OS === "ios" ? it : it.skip;
 
 beforeEach(async () => {
   await pairedStorage();
@@ -89,7 +94,7 @@ describe("Settings", () => {
     expect(drawerStore.getState().open).toBe(true);
   });
 
-  it("has three notched cards: Machines, Notify me when, and Face ID to allow", async () => {
+  onIOS("has three notched cards: Machines, Notify me when, and Face ID to allow", async () => {
     await open();
     expect(screen.getByText("Machines")).toBeTruthy();
     expect(screen.getByText("Notify me when")).toBeTruthy();
@@ -102,7 +107,7 @@ describe("Settings", () => {
   it("hands a tap to a button while the keyboard is up, so Save takes one tap, not two", async () => {
     await open();
     // The ScrollView the cards are in (the Sessions list under it in the stack has its own).
-    let scroller = screen.getByRole("switch", { name: "Face ID to allow" }).parent;
+    let scroller = screen.getByRole("button", { name: "Rename mac" }).parent;
     while (scroller && scroller.type !== "RCTScrollView") scroller = scroller.parent;
     if (!scroller) throw new Error("Settings' cards are in no ScrollView");
     expect(scroller.props.keyboardShouldPersistTaps).toBe("handled");
@@ -122,7 +127,7 @@ describe("Settings", () => {
     expect(screen.getByText("asleep")).toBeTruthy();
   });
 
-  it("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {
+  onIOS("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {
     await open();
     for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
       expect(screen.getByRole("switch", { name })).toBeTruthy();
@@ -131,7 +136,7 @@ describe("Settings", () => {
     expect(screen.getByRole("switch", { name: "A turn finishes" }).props.accessibilityHint).toBeUndefined();
   });
 
-  it("shows each switch from the saved kinds, and all off while notifications are off", async () => {
+  onIOS("shows each switch from the saved kinds, and all off while notifications are off", async () => {
     mockConfig = { extra: { eas: { projectId: "11111111-2222-3333-4444-555555555555" } } };
     await saveSettings({ notifications: true, pushKinds: { approvals: false, errors: true, turns: true } });
     await open();
@@ -142,18 +147,18 @@ describe("Settings", () => {
     mockConfig = { version: "4.5.6" };
   });
 
-  it("has Face ID to allow on by default", async () => {
+  onIOS("has Face ID to allow on by default", async () => {
     await open();
     expect(toggle().props.value).toBe(true);
   });
 
-  it("shows what was saved", async () => {
+  onIOS("shows what was saved", async () => {
     await saveSettings({ faceId: false });
     await open();
     expect(toggle().props.value).toBe(false);
   });
 
-  it("draws its cards with the defaults when the settings cannot be read, and the saved ones once they can", async () => {
+  onIOS("draws its cards with the defaults when the settings cannot be read, and the saved ones once they can", async () => {
     await saveSettings({ faceId: false });
     await launch("/", { settings: Settings }, [info("live")]);
     forgetSettings(); // the app has read them; this screen's read is a fresh one, and it fails
@@ -171,7 +176,7 @@ describe("Settings", () => {
   });
 
   describe("turning Face ID off", () => {
-    it("asks for biometrics first and then saves it off", async () => {
+    onIOS("asks for biometrics first and then saves it off", async () => {
       await open();
       await turn(false);
       expect(auth.authenticateAsync).toHaveBeenCalledWith(expect.objectContaining({ promptMessage: "Turn off Face ID for allowing" }));
@@ -179,7 +184,7 @@ describe("Settings", () => {
       expect((await loadSettings()).faceId).toBe(false);
     });
 
-    it("stays on, and saved on, when biometrics fail", async () => {
+    onIOS("stays on, and saved on, when biometrics fail", async () => {
       auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: "user_cancel" } as never);
       await open();
       await turn(false);
@@ -187,7 +192,7 @@ describe("Settings", () => {
       expect((await loadSettings()).faceId).toBe(true);
     });
 
-    it("saves it off when the phone has no biometrics: the user cannot use Face ID anyway", async () => {
+    onIOS("saves it off when the phone has no biometrics: the user cannot use Face ID anyway", async () => {
       auth.isEnrolledAsync.mockResolvedValueOnce(false);
       await open();
       await turn(false);
@@ -196,7 +201,7 @@ describe("Settings", () => {
       expect((await loadSettings()).faceId).toBe(false);
     });
 
-    it("gives one prompt for a double flip", async () => {
+    onIOS("gives one prompt for a double flip", async () => {
       let finish: (r: LocalAuthentication.LocalAuthenticationResult) => void = () => {};
       auth.authenticateAsync.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
       await open();
@@ -207,7 +212,7 @@ describe("Settings", () => {
     });
   });
 
-  it("turning it on never asks", async () => {
+  onIOS("turning it on never asks", async () => {
     await saveSettings({ faceId: false });
     await open();
     await turn(true);
@@ -216,7 +221,7 @@ describe("Settings", () => {
     expect((await loadSettings()).faceId).toBe(true);
   });
 
-  it("keeps the old setting and says so when it cannot be saved", async () => {
+  onIOS("keeps the old setting and says so when it cannot be saved", async () => {
     await open();
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
     await turn(false);
@@ -272,7 +277,7 @@ describe("Settings", () => {
     });
   });
 
-  it("gives the Face ID switch a 44-point hit area", async () => {
+  onIOS("gives the Face ID switch a 44-point hit area", async () => {
     await open();
     const slop = toggle().props.hitSlop as { top: number; bottom: number; left: number; right: number };
     // The native switch is 51 by 31 points.
@@ -311,7 +316,7 @@ describe("Settings", () => {
       mockConfig = { version: "4.5.6" };
     });
 
-    it("is off, disabled and explained when the app has no EAS project id; flipping it asks nothing", async () => {
+    onIOS("is off, disabled and explained when the app has no EAS project id; flipping it asks nothing", async () => {
       const rig = await open();
       expect(switchOf().props.value).toBe(false);
       expect(switchOf().props.disabled).toBe(true);
@@ -321,7 +326,7 @@ describe("Settings", () => {
       expect(registered(rig)).toHaveLength(0);
     });
 
-    it("shows what was saved, and is enabled with a project id", async () => {
+    onIOS("shows what was saved, and is enabled with a project id", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       await saveSettings({ notifications: true });
       await open();
@@ -330,7 +335,7 @@ describe("Settings", () => {
       expect(screen.queryByText(NO_ID)).toBeNull();
     });
 
-    it("on, granted: asks permission, registers the token, and the switch stays on once the Mac answers", async () => {
+    onIOS("on, granted: asks permission, registers the token, and the switch stays on once the Mac answers", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       const rig = await open();
       await flip(true);
@@ -342,7 +347,7 @@ describe("Settings", () => {
       expect((await loadSettings()).notifications).toBe(true);
     });
 
-    it("on, denied: says so in the phone's words and the switch stays off", async () => {
+    onIOS("on, denied: says so in the phone's words and the switch stays off", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       notifications.requestPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: false, status: "denied" } as never);
       const rig = await open();
@@ -353,7 +358,7 @@ describe("Settings", () => {
       expect((await loadSettings()).notifications).toBe(false);
     });
 
-    it("on, refused by the Mac: shows its words here and stays off", async () => {
+    onIOS("on, refused by the Mac: shows its words here and stays off", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       const rig = await open();
       await flip(true);
@@ -362,7 +367,7 @@ describe("Settings", () => {
       expect(switchOf().props.value).toBe(false);
     });
 
-    it("off, with nothing else on: sends a null token and saves it off, with no biometrics", async () => {
+    onIOS("off, with nothing else on: sends a null token and saves it off, with no biometrics", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       await saveSettings({ notifications: true, pushKinds: { approvals: true, errors: false, turns: false } });
       const rig = await open();
@@ -385,7 +390,7 @@ describe("Settings", () => {
       expect(alert).not.toHaveBeenCalled();
     });
 
-    it("while it works the switch is off-limits and says what it is doing", async () => {
+    onIOS("while it works the switch is off-limits and says what it is doing", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       const rig = await open();
       await flip(true);
@@ -400,7 +405,7 @@ describe("Settings", () => {
       expect(screen.queryByText("Turning off…")).toBeNull();
     });
 
-    it("off with the Mac out of reach: the switch does not move, and says so", async () => {
+    onIOS("off with the Mac out of reach: the switch does not move, and says so", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       await saveSettings({ notifications: true });
       const rig = await open();
@@ -435,7 +440,7 @@ describe("Settings", () => {
         return rig;
       };
 
-      it.each([
+      onIOS.each([
         ["approvals", false, { approvals: false, errors: true, turns: false }],
         ["errors", false, { approvals: true, errors: false, turns: false }],
         ["turns", true, { approvals: true, errors: true, turns: true }],
@@ -450,7 +455,7 @@ describe("Settings", () => {
         expect((await loadSettings()).notifications).toBe(true);
       });
 
-      it("shows its working words, and every switch waits meanwhile", async () => {
+      onIOS("shows its working words, and every switch waits meanwhile", async () => {
         const rig = await live();
         await flipKind("turns", true);
         expect(screen.getByText("Turning on…")).toBeTruthy();
@@ -463,7 +468,7 @@ describe("Settings", () => {
         expect(screen.queryByText("Turning off…")).toBeNull();
       });
 
-      it("a refusal puts the switch back and shows the Mac's words", async () => {
+      onIOS("a refusal puts the switch back and shows the Mac's words", async () => {
         const rig = await live();
         await flipKind("turns", true);
         await reply(rig, { type: "refused", code: "invalid", reason: "Bad kinds" });
@@ -472,7 +477,7 @@ describe("Settings", () => {
         expect((await loadSettings()).pushKinds).toEqual({ approvals: true, errors: true, turns: false });
       });
 
-      it("offline, the switch does not move, and says so", async () => {
+      onIOS("offline, the switch does not move, and says so", async () => {
         const rig = await live();
         await act(async () => rig.sockets.last.drop());
         await flipKind("turns", true);
@@ -485,7 +490,7 @@ describe("Settings", () => {
         expect((await loadSettings()).pushKinds).toEqual({ approvals: true, errors: true, turns: false });
       });
 
-      it("the last one turned off sends a null token and puts every switch off", async () => {
+      onIOS("the last one turned off sends a null token and puts every switch off", async () => {
         const rig = await live({ approvals: true, errors: false, turns: false });
         await flipKind("approvals", false);
         expect(registered(rig).at(-1)).toMatchObject({ token: null });
@@ -494,7 +499,7 @@ describe("Settings", () => {
         expect((await loadSettings()).notifications).toBe(false);
       });
 
-      it("one turned on while notifications are off turns them on, through the permission flow, with the defaults plus that kind", async () => {
+      onIOS("one turned on while notifications are off turns them on, through the permission flow, with the defaults plus that kind", async () => {
         mockConfig = { extra: { eas: { projectId: PROJECT } } };
         const rig = await open();
         for (const kind of ["approvals", "errors", "turns"] as const) expect(kindSwitch(kind).props.value).toBe(false);
@@ -508,13 +513,13 @@ describe("Settings", () => {
         expect((await loadSettings()).notifications).toBe(true);
       });
 
-      it("is disabled, with the project-id words, when the app has no EAS project id", async () => {
+      onIOS("is disabled, with the project-id words, when the app has no EAS project id", async () => {
         await open();
         for (const kind of ["approvals", "errors", "turns"] as const) expect(kindSwitch(kind).props.disabled).toBe(true);
         expect(screen.getByText(NO_ID)).toBeTruthy();
       });
 
-      it("has the switch role, a label and a 44-point hit area on the new switches", async () => {
+      onIOS("has the switch role, a label and a 44-point hit area on the new switches", async () => {
         await live();
         for (const kind of ["errors", "turns"] as const) {
           const slop = kindSwitch(kind).props.hitSlop as { top: number; bottom: number; left: number; right: number };
@@ -523,7 +528,7 @@ describe("Settings", () => {
       });
     });
 
-    it("has a label, the switch role and a 44-point hit area", async () => {
+    onIOS("has a label, the switch role and a 44-point hit area", async () => {
       mockConfig = { extra: { eas: { projectId: PROJECT } } };
       await open();
       const slop = switchOf().props.hitSlop as { top: number; bottom: number; left: number; right: number };
@@ -549,14 +554,14 @@ describe("Settings › Live Activity", () => {
     expect(screen.queryByText("Live Activity")).toBeNull();
   });
 
-  it("is there, and on, where they are", async () => {
+  onIOS("is there, and on, where they are", async () => {
     await openWith(new FakeLive());
     expect(island()?.props.value).toBe(true);
     const slop = island()?.props.hitSlop as { top: number; bottom: number };
     expect(31 + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
   });
 
-  it("follows the phone's own setting: it goes when Live Activities are turned off for Octet, and comes back", async () => {
+  onIOS("follows the phone's own setting: it goes when Live Activities are turned off for Octet, and comes back", async () => {
     let changeAppState: (state: string) => void = () => {};
     jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
       changeAppState = listener as (state: string) => void;
@@ -577,7 +582,7 @@ describe("Settings › Live Activity", () => {
     expect(island()).not.toBeNull();
   });
 
-  it("off ends the activity, tells the Mac to forget the tokens and empties the widget's entries; on registers again", async () => {
+  onIOS("off ends the activity, tells the Mac to forget the tokens and empties the widget's entries; on registers again", async () => {
     const api = new FakeLive();
     const rig = await openWith(api);
     await act(async () => api.pushToStartToken("ab12"));

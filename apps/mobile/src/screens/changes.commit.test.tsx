@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { Profiler } from "react";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 import Changes from "../../app/changes";
 import { REQUEST_TIMEOUT_MS, type BatchItem } from "../client/HubClient";
@@ -200,7 +200,12 @@ describe("the commit sheet", () => {
     auth.isEnrolledAsync.mockResolvedValueOnce(false);
     await press(confirm());
     expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
-    expect(sheet().getByText("Face ID isn't set up on this phone, so it can't commit from here.")).toBeTruthy();
+    // In the phone's own words: Android's say biometric unlock.
+    const why =
+      Platform.OS === "ios"
+        ? "Face ID isn't set up on this phone, so it can't commit from here."
+        : "Biometric unlock isn't set up on this phone, so it can't commit from here.";
+    expect(sheet().getByText(why)).toBeTruthy();
   });
 
   it("on the ack toasts the hash and the branch, closes the sheet and asks for the changes again", async () => {

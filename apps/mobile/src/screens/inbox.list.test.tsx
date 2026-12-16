@@ -4,7 +4,7 @@
 import { act, fireEvent, within } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import { screen } from "expo-router/testing-library";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 
 import { closeDrawer } from "../drawer";
 import { saveSettings } from "../persist";
@@ -436,7 +436,9 @@ describe("the Inbox", () => {
         rig.sockets.last.drop();
       });
       expect(screen.getByLabelText("Can't reach your Mac").props.accessibilityLiveRegion).toBe("polite");
-      expect(announce).toHaveBeenCalledWith("Can't reach your Mac");
+      // iOS has no live regions, so there it is announced; on Android the live region speaks it, alone.
+      if (Platform.OS === "ios") expect(announce).toHaveBeenCalledWith("Can't reach your Mac");
+      else expect(announce).not.toHaveBeenCalled();
     });
   });
 

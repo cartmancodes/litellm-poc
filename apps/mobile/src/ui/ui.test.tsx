@@ -15,6 +15,10 @@ const ToastHost = () => (
 );
 
 const style = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+/** The monospace face by its name on this platform: `npm test` runs these tests as iOS and as Android. */
+const MONO_FACE = Platform.OS === "ios" ? "Menlo" : "monospace";
+/** `it` as iOS, `it.skip` as Android: for what only iOS does. */
+const onIOS = Platform.OS === "ios" ? it : it.skip;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -61,15 +65,15 @@ describe("Label", () => {
   it("is 12 / 16 monospace, upper-case and muted", async () => {
     await render(<Label>Tap to change</Label>);
     const s = style(screen.getByText("Tap to change"));
-    expect(s).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: "Menlo", textTransform: "uppercase" });
+    expect(s).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: MONO_FACE, textTransform: "uppercase" });
     expect([dark.muted, light.muted]).toContain(s.color);
   });
 });
 
 describe("type", () => {
   it("body is 14 / 20 and label 12 / 16, both monospace", () => {
-    expect(type.body).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: "Menlo" });
-    expect(type.label).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: "Menlo" });
+    expect(type.body).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: MONO_FACE });
+    expect(type.label).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: MONO_FACE });
   });
 });
 
@@ -156,11 +160,11 @@ describe("StatusLine", () => {
     await render(<StatusLine text="<b>Could not save</b>" />);
     const words = screen.getByText("<b>Could not save</b>");
     expect(words.parent?.props.accessibilityLiveRegion).toBe("polite");
-    expect(style(words)).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: "Menlo" });
+    expect(style(words)).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: MONO_FACE });
     expect([dark.fg, light.fg]).toContain(style(words).color);
   });
 
-  it("on iOS, which has no live regions, announces its words when it appears and when they change", async () => {
+  onIOS("on iOS, which has no live regions, announces its words when it appears and when they change", async () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     announce.mockClear();
     const view = await render(<StatusLine text="Could not save" />);
@@ -463,7 +467,8 @@ describe("Sheet", () => {
     expect(body).toMatchObject({ borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: 20, gap: 12 });
   });
 
-  it("with keyboard, lifts the sheet over the keyboard", async () => {
+  // Only iOS lifts a sheet: on Android it has no keyboard behaviour (src/ui/Sheet.tsx).
+  onIOS("with keyboard, lifts the sheet over the keyboard", async () => {
     await render(
       <Sheet testID="s" bodyTestID="s-body" keyboard onClose={jest.fn()}>
         <Text>hi</Text>

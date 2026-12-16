@@ -33,7 +33,7 @@ build. Never pair a development build with the Mac you use every day: see
 | --- | --- |
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run lint` | `expo lint` over `app`, `src`, `modules` and `contract`; a warning fails it |
-| `npm test` | Jest; hermetic (fake sockets, no network, no Mac); holds counts, sizes and identity, not wall-clock budgets |
+| `npm test` | Jest; hermetic (fake sockets, no network, no Mac); holds counts, sizes and identity, not wall-clock budgets. Every test runs as iOS, and the UI, hook and screen tests (`src/ui`, `src/hooks`, `src/screens`) run again as Android |
 | `npm run perf` | The timed budgets (`*.timing.ts`), one at a time (see [Performance notes](#performance-notes)) |
 | `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |

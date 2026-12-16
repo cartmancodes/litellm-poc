@@ -631,7 +631,9 @@ describe("New session", () => {
       auth.isEnrolledAsync.mockResolvedValueOnce(false);
       await open();
       await arm();
-      expect(screen.getByText("Full access needs Face ID set up on this phone.")).toBeTruthy();
+      // In the phone's own words: Android's say biometric unlock.
+      const why = Platform.OS === "ios" ? "Full access needs Face ID set up on this phone." : "Full access needs biometric unlock set up on this phone.";
+      expect(screen.getByText(why)).toBeTruthy();
       expect(typed()).toBeNull();
     });
 

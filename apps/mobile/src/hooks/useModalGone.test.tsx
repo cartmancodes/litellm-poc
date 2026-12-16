@@ -11,6 +11,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** `it` as iOS, `it.skip` as Android: only iOS waits for `onDismiss`, with a timer behind it. */
+const onIOS = Platform.OS === "ios" ? it : it.skip;
+
 const mount = async (visible: boolean, onGone: () => void) =>
   renderHook(({ v }: { v: boolean }) => useModalGone(v, onGone, MS), { initialProps: { v: visible } });
 
@@ -22,7 +25,7 @@ describe("useModalGone", () => {
     expect(onGone).not.toHaveBeenCalled();
   });
 
-  it("on iOS runs once at the Modal's onDismiss, and not again when the timer would have", async () => {
+  onIOS("on iOS runs once at the Modal's onDismiss, and not again when the timer would have", async () => {
     const onGone = jest.fn();
     const { result, rerender } = await mount(true, onGone);
     await rerender({ v: false });
@@ -34,7 +37,7 @@ describe("useModalGone", () => {
     expect(onGone).toHaveBeenCalledTimes(1);
   });
 
-  it("on iOS runs once after the timer when onDismiss never comes", async () => {
+  onIOS("on iOS runs once after the timer when onDismiss never comes", async () => {
     const onGone = jest.fn();
     const { result, rerender } = await mount(true, onGone);
     await rerender({ v: false });
@@ -46,7 +49,7 @@ describe("useModalGone", () => {
     expect(onGone).toHaveBeenCalledTimes(1);
   });
 
-  it("clears its timer when unmounted before the Modal has gone", async () => {
+  onIOS("clears its timer when unmounted before the Modal has gone", async () => {
     const onGone = jest.fn();
     const { rerender, unmount } = await mount(true, onGone);
     const set = jest.spyOn(globalThis, "setTimeout");

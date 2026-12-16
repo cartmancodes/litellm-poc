@@ -457,15 +457,17 @@ describe("the Pair screen", () => {
   });
 
   it("names the device by platform, and sends the name it was given", async () => {
+    // `npm test` runs this as iOS and as Android: the phone's name, and the platform, are its own.
+    const [phone, platform] = Platform.OS === "ios" ? ["iPhone", "ios"] : ["Android phone", "android"];
     const rig = await open();
     await enter();
-    expect(screen.getByLabelText("Device name").props.value).toBe("iPhone");
+    expect(screen.getByLabelText("Device name").props.value).toBe(phone);
     await fireEvent.changeText(screen.getByLabelText("Device name"), "Work phone");
     await paste(LINK);
     await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
     rig.sockets.last.open();
     expect(rig.sockets.last.commandsOf("pair")).toEqual([
-      expect.objectContaining({ name: "Work phone", platform: "ios" }),
+      expect.objectContaining({ name: "Work phone", platform }),
     ]);
   });
 
