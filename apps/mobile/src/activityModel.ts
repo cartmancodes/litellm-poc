@@ -1,7 +1,7 @@
 // What the Live Activity shows, the same way the hub's driver decides it while the phone is away
 // (crates/octet-hub/src/activity.rs), so the widget sees one shape whoever drives it; what the
-// widget's App Group holds of each waiting approval; and the tokens a Mac is told. Pure: no React,
-// no native module, no storage (src/activity.ts drives it).
+// widget's App Group holds of each waiting approval; the Mac that drives the Island; and the
+// tokens a Mac is told. Pure: no React, no native module, no storage (src/activity.ts drives it).
 import { entryKey, type ActivityKind, type WidgetEntry } from "../modules/octet-live";
 import type { RequestBody } from "./client/HubClient";
 import { isSessionId } from "./macs";
@@ -195,4 +195,22 @@ export interface ActivityTokens {
 export function activityRegistration({ token, start }: ActivityTokens): RequestBody | null {
   if (token === null && start === null) return null;
   return { type: "register_activity", ...(token !== null ? { token } : {}), ...(start !== null ? { start_token: start } : {}) };
+}
+
+/** The Mac that drives the Island while the phone is away: while the app is in front, the lead
+ * session's Mac (`leadMac`) when it is paired; otherwise (or with no lead) the owner it had
+ * (`current`) while that one is still paired; else the first paired; null with none paired. */
+export function pickOwner({
+  current,
+  paired,
+  leadMac,
+  inFront,
+}: {
+  current: string | null;
+  paired: readonly string[];
+  leadMac: string | null;
+  inFront: boolean;
+}): string | null {
+  if (inFront && leadMac !== null && paired.includes(leadMac)) return leadMac;
+  return current !== null && paired.includes(current) ? current : (paired[0] ?? null);
 }

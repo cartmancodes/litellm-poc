@@ -1,7 +1,17 @@
 // For the tests: the Live Activity's native module as the controller sees it (src/activity.ts),
-// every call kept, and its events sent by hand. Not imported by the app.
+// every call kept, and its events sent by hand; and the controller over two paired Macs, with the
+// Fleet, the store and a clock of their own. Not imported by the app.
+import * as SecureStore from "expo-secure-store";
+
 import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../../modules/octet-live";
-import type { LiveApi } from "../activity";
+import { LiveActivity, type LiveApi } from "../activity";
+import { Fleet, tokenKeyOf } from "../hub";
+import type { SessionInfo } from "../protocol";
+import { forgetSettings, saveSettings } from "../persist";
+import { createOctetStore } from "../store";
+import { settle } from "./async";
+import { TOKEN } from "./builders";
+import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
 
 type Call = { what: "start" | "update" | "end" | "setEntries"; at: number; arg?: unknown };
 
@@ -70,3 +80,93 @@ function add<T>(set: Set<T>, fn: T): Subscription {
   set.add(fn);
   return { remove: () => void set.delete(fn) };
 }
+
+/** The two Macs' pairing ids. */
+export const STUDIO = "m00000001";
+export const MINI = "m00000002";
+/** The two Macs, by the names their hubs go by, both reached through the one relay; outside the
+ * app (the content state, the App Group, a Deny) each is named by its channel id. */
+export const STUDIO_NAME = "studio";
+export const MINI_NAME = "mini";
+export const RELAY = "relay.example.test";
+/** The address of the phone's sockets to the Mac `name`. */
+export const urlOf = (name: string): string => phoneUrlOf(name, RELAY);
+
+export interface LiveRigOptions {
+  /** The Macs paired, by name, in order: studio, then mini. */
+  macs?: string[];
+  supported?: boolean;
+  /** The app is launched now, the settings and the pairings still to be read: opened (`front`), or
+   * by iOS in the background (`cold`). The test reads the pairings (`fleet.init()`) when it wants,
+   * and readies the links itself. Without it, the app is in front with every link ready. */
+  launch?: "front" | "cold";
+}
+
+/** Two Macs paired (studio, then mini), both links ready, and the controller over them; or, with
+ * `launch`, the controller just started, nothing read yet. */
+export async function rig({ macs = [STUDIO_NAME, MINI_NAME], supported = true, launch }: LiveRigOptions = {}) {
+  const ids = [STUDIO, MINI];
+  for (const i of macs.keys()) await SecureStore.setItemAsync(tokenKeyOf(ids[i] ?? ""), TOKEN);
+  await saveSettings({
+    deviceName: "iPhone",
+    pairings: macs.map((name, i) => pairingOf(ids[i] ?? "", name, RELAY, { macName: name })),
+  });
+  const sockets = new Sockets();
+  const clock = new FakeClock();
+  const store = createOctetStore();
+  const fleet = new Fleet({
+    factory: () => sockets.factory,
+    store,
+    platform: "ios",
+    clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
+  });
+  const api = new FakeLive(clock.now);
+  api.supported = supported;
+  const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
+  const socketOf = (host: string): FakeSocket => {
+    const all = sockets.all.filter((s) => s.url === urlOf(host));
+    const socket = all[all.length - 1];
+    if (!socket) throw new Error(`no socket to ${host}`);
+    return socket;
+  };
+  const ready = async (host: string) => {
+    const socket = socketOf(host);
+    socket.open();
+    socket.receive({ type: "welcome", device: "iPhone" });
+    await settle();
+  };
+  /** Mac `host` lists `list`; the batch is delivered. */
+  const list = async (host: string, sessions: SessionInfo[]) => {
+    socketOf(host).receive({ type: "sessions", sessions });
+    clock.advance(50);
+    await settle();
+  };
+  const advance = async (ms: number) => {
+    clock.advance(ms);
+    await settle();
+  };
+  /** The Mac acks every command of `type` it has not acked yet. */
+  const ack = async (host: string, type: string) => {
+    for (const c of socketOf(host).commandsOf(type)) socketOf(host).receive({ type: "ack", req: c.req, message: "ok" });
+    await settle();
+  };
+  const r = { sockets, clock, store, fleet, api, live, socketOf, ready, list, advance, ack };
+  if (launch !== undefined) {
+    // A launch holds nothing yet: the settings are read from storage.
+    forgetSettings();
+    const front = launch === "front";
+    fleet.setForeground(front);
+    live.start();
+    live.setForeground(front);
+    return r;
+  }
+  fleet.setForeground(true);
+  await fleet.init();
+  live.start();
+  live.setForeground(true);
+  await settle();
+  for (const host of macs) await ready(host);
+  return r;
+}
+
+export type LiveRig = Awaited<ReturnType<typeof rig>>;

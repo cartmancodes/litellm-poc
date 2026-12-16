@@ -1,47 +1,27 @@
-// The Live Activity while the app runs: what it shows (the hub's own rules, on the same scenarios as
-// crates/octet-hub/src/activity.rs), how often it changes, the tokens each Mac is given, what the
-// widget's App Group holds, Deny, and the switch. The native module is a fake here: the wrapper's
-// own fallback is tested in modules/octet-live.
+// The Live Activity while the app runs: what the controller shows and how often it changes, the
+// tokens each Mac is given, what the widget's App Group holds, Deny, and the switch (the rig is
+// src/testing/liveRig.ts). The model's own rules are in src/activityModel.test.ts, and when the
+// activity starts, updates and ends in src/activityDrive.test.ts. The native module is a fake here:
+// the wrapper's own fallback is tested in modules/octet-live.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import type { ActivityState, WidgetEntry } from "../modules/octet-live";
-import { DRIVE_GAP_MS, LiveActivity, REGISTER_RETRY_MS } from "./activity";
-import {
-  COMMAND_CHARS,
-  ENTRIES_BYTES,
-  ENTRIES_LIMIT,
-  IDLE_END_MS,
-  NAME_CHARS,
-  ActivityModel,
-  widgetEntries,
-  type ActivityRow,
-} from "./activityModel";
-import { FakeClock, Sockets, channelOf, pairingOf, phoneUrlOf, type FakeSocket } from "./testing/fakes";
-import { FakeLive } from "./testing/liveRig";
-import { TOKEN, info } from "./testing/builders";
+import { DRIVE_GAP_MS } from "./activity";
+import { REGISTER_RETRY_MS } from "./activityRegistrar";
+import { COMMAND_CHARS, ENTRIES_BYTES, ENTRIES_LIMIT, IDLE_END_MS, NAME_CHARS } from "./activityModel";
+import { channelOf } from "./testing/fakes";
+import { MINI, MINI_NAME, RELAY, STUDIO, STUDIO_NAME, rig, urlOf, type LiveRig } from "./testing/liveRig";
 import { settle } from "./testing/async";
-import { Fleet, HAND_OVER_MS, tokenKeyOf } from "./hub";
-import { keyOf } from "./macs";
+import { info } from "./testing/builders";
+import { HAND_OVER_MS, tokenKeyOf } from "./hub";
+import * as persist from "./persist";
 import { loadSettings, saveSettings } from "./persist";
-import type { SessionInfo } from "./protocol";
-import { createOctetStore, type ListedSession } from "./store";
 
 jest.mock("expo-constants", () => ({ __esModule: true, default: { expoConfig: { extra: {} } } }));
 
-const STUDIO = "m00000001";
-const MINI = "m00000002";
-/** The two Macs, by the names their hubs go by, both reached through the one relay; outside the
- * app (the content state, the App Group, a Deny) each is named by its channel id. */
-const STUDIO_NAME = "studio";
-const MINI_NAME = "mini";
-const RELAY = "relay.example.test";
 const STUDIO_CHANNEL = channelOf(STUDIO_NAME);
 const MINI_CHANNEL = channelOf(MINI_NAME);
-/** The address of the phone sockets to the Mac `name`. */
-const urlOf = (name: string) => phoneUrlOf(name, RELAY);
 const A = "101-1790000000";
 const B = "202-1790000000";
 
@@ -50,124 +30,9 @@ const approval = (id: number, command: string | null = "cargo test", action = "R
   summary: { action, command, files: [], scope: "once" },
 });
 
-/** Two Macs paired (studio, then mini), both links ready, and the controller over them. */
-async function rig({ macs = [STUDIO_NAME, MINI_NAME], supported = true }: { macs?: string[]; supported?: boolean } = {}) {
-  const ids = [STUDIO, MINI];
-  for (const i of macs.keys()) await SecureStore.setItemAsync(tokenKeyOf(ids[i] ?? ""), TOKEN);
-  await saveSettings({
-    deviceName: "iPhone",
-    pairings: macs.map((name, i) => pairingOf(ids[i] ?? "", name, RELAY, { macName: name })),
-  });
-  const sockets = new Sockets();
-  const clock = new FakeClock();
-  const store = createOctetStore();
-  const fleet = new Fleet({
-    factory: () => sockets.factory,
-    store,
-    platform: "ios",
-    clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 },
-  });
-  const api = new FakeLive(clock.now);
-  api.supported = supported;
-  const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
-  fleet.setForeground(true);
-  await fleet.init();
-  live.start();
-  live.setForeground(true);
-  await settle();
-  const socketOf = (host: string): FakeSocket => {
-    const all = sockets.all.filter((s) => s.url === urlOf(host));
-    const socket = all[all.length - 1];
-    if (!socket) throw new Error(`no socket to ${host}`);
-    return socket;
-  };
-  const ready = async (host: string) => {
-    const socket = socketOf(host);
-    socket.open();
-    socket.receive({ type: "welcome", device: "iPhone" });
-    await settle();
-  };
-  for (const host of macs) await ready(host);
-  /** Mac `host` lists `list`; the batch is delivered. */
-  const list = async (host: string, sessions: SessionInfo[]) => {
-    socketOf(host).receive({ type: "sessions", sessions });
-    clock.advance(50);
-    await settle();
-  };
-  const advance = async (ms: number) => {
-    clock.advance(ms);
-    await settle();
-  };
-  /** The Mac acks every command of `type` it has not acked yet. */
-  const ack = async (host: string, type: string) => {
-    for (const c of socketOf(host).commandsOf(type)) socketOf(host).receive({ type: "ack", req: c.req, message: "ok" });
-    await settle();
-  };
-  return { sockets, clock, store, fleet, api, live, socketOf, ready, list, advance, ack };
-}
-
 beforeEach(async () => {
   await AsyncStorage.clear();
   for (const id of [STUDIO, MINI]) await SecureStore.deleteItemAsync(tokenKeyOf(id));
-});
-
-describe("what the activity shows: the hub's rules (activity.rs the_lead_and_since_follow_the_rulings)", () => {
-  const BASE = 1_790_000_000_000;
-  const at = (seconds: number) => BASE + seconds * 1000;
-  /** A row as the hub's `snap(id, phase, approvals)`: the front is the first approval. */
-  const snap = (key: string, phase: string, approvals: number[] = []): ActivityRow => ({
-    key,
-    phase,
-    approvals: approvals.length,
-    front: approvals[0] ?? null,
-  });
-  const idle = (key: string) => snap(key, "idle");
-
-  // The hub's own scenarios, from the fixture its test the_scenarios_fixture_is_the_rulings holds
-  // to its rules: one file, so the two can't drift.
-  type Step = {
-    at: number;
-    rows?: { id: string; phase: string | null; approvals: number[] }[];
-    expect?: { kind?: string; session?: string; since?: number; approvals?: number };
-  };
-  const fixture = JSON.parse(
-    readFileSync(path.resolve(__dirname, "..", "..", "..", "crates", "octet-hub", "tests", "data", "activity-scenarios.json"), "utf8"),
-  ) as { scenarios: { name: string; sessions: string[]; steps: Step[] }[] };
-
-  it("runs the hub's scenarios, from the shared fixture", () => {
-    let checked = 0;
-    for (const scenario of fixture.scenarios) {
-      const model = new ActivityModel();
-      model.observe(scenario.sessions.map(idle), at(0));
-      for (const step of scenario.steps) {
-        // A session without state is idle with nothing open on the phone's list.
-        if (step.rows) model.observe(step.rows.map((r) => (r.phase === null ? idle(r.id) : snap(r.id, r.phase, r.approvals))), at(step.at));
-        if (!step.expect) continue;
-        const now = model.content(at(step.at));
-        const { kind, session, since, approvals } = step.expect;
-        const where = `${scenario.name} at ${step.at}`;
-        if (kind !== undefined) expect([where, now.kind]).toEqual([where, kind]);
-        if (session !== undefined) expect([where, now.key]).toEqual([where, session]);
-        if (since !== undefined) expect([where, now.since]).toEqual([where, at(since)]);
-        if (approvals !== undefined) expect([where, now.approvals]).toEqual([where, approvals]);
-        checked += 1;
-      }
-    }
-    expect(checked).toBe(7);
-  });
-
-  it("sessions that never ran lead nothing: no session, since every session went idle", () => {
-    const model = new ActivityModel();
-    model.observe([idle("s1")], at(0));
-    expect(model.content(at(5))).toEqual({ kind: "done", key: "", since: at(0), approvals: 0 });
-  });
-
-  it("a session gone from the list is forgotten", () => {
-    const model = new ActivityModel();
-    model.observe([snap("s1", "running")], at(0));
-    model.observe([], at(1));
-    expect(model.content(at(2))).toEqual({ kind: "done", key: "", since: at(1), approvals: 0 });
-  });
 });
 
 describe("the controller", () => {
@@ -418,7 +283,7 @@ describe("registration: one Mac drives the Island", () => {
 });
 
 describe("the widget's App Group entries", () => {
-  const entries = (r: Awaited<ReturnType<typeof rig>>) => r.api.of("setEntries").at(-1)?.arg as Record<string, WidgetEntry> | undefined;
+  const entries = (r: LiveRig) => r.api.of("setEntries").at(-1)?.arg as Record<string, WidgetEntry> | undefined;
 
   it("names each waiting approval's session by channel id and raw id, cleaned, and the activity is shown again after each write", async () => {
     const r = await rig();
@@ -472,12 +337,6 @@ describe("the widget's App Group entries", () => {
     await r.fleet.unpair(MINI);
     await settle();
     expect(entries(r)).toEqual({});
-  });
-
-  it("widgetEntries skips a session whose Mac has no channel id", () => {
-    const row = { ...info(A, { approvals: 1, approval: approval(1) }), id: keyOf(STUDIO, A), mac: STUDIO, raw: A } as ListedSession;
-    expect(widgetEntries([row], () => null)).toEqual({});
-    expect(Object.keys(widgetEntries([row], () => STUDIO_CHANNEL))).toEqual([`${STUDIO_CHANNEL}/${A}`]);
   });
 });
 
@@ -537,18 +396,8 @@ describe("Deny from the Island", () => {
   });
 
   it("a Deny handed over before the pairings are read is answered once they are", async () => {
-    await SecureStore.setItemAsync(tokenKeyOf(STUDIO), TOKEN);
-    await saveSettings({ pairings: [pairingOf(STUDIO, STUDIO_NAME, RELAY, { macName: "studio" })] });
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const store = createOctetStore();
-    const fleet = new Fleet({ factory: () => sockets.factory, store, platform: "ios", clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 } });
-    const api = new FakeLive(clock.now);
-    const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
-    live.start();
-    live.setForeground(true); // the app is opened
+    const { sockets, fleet, api, live } = await rig({ macs: [STUDIO_NAME], launch: "front" }); // the app is opened
     api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "6" }); // a tap made while the app was closed
-    fleet.setForeground(true);
     await fleet.init();
     await settle();
     const socket = sockets.last;
@@ -723,13 +572,7 @@ describe("the switch", () => {
 
   it("one that lands before the setting is read, with the switch off, is ended once it is read", async () => {
     await saveSettings({ liveActivity: false });
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const store = createOctetStore();
-    const fleet = new Fleet({ factory: () => sockets.factory, store, platform: "ios", clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 } });
-    const api = new FakeLive(clock.now);
-    const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
-    live.start();
+    const { api, live } = await rig({ macs: [STUDIO_NAME], launch: "cold" });
     api.pushToken("cd34", "hub-started");
     expect(api.of("end")).toHaveLength(0);
     await settle();
@@ -829,7 +672,7 @@ describe("the activity that is already there (one activity, two drivers)", () =>
 });
 
 describe("the app is kept running until a background send settles", () => {
-  const background = async (r: Awaited<ReturnType<typeof rig>>) => {
+  const background = async (r: LiveRig) => {
     r.fleet.setForeground(false);
     r.live.setForeground(false);
     await settle();
@@ -841,7 +684,7 @@ describe("the app is kept running until a background send settles", () => {
   const ID = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
   const id = (n: number) => ID.slice(0, -2) + String(n).padStart(2, "0");
   /** The newest background connection: it says welcome, and answers its one request with `reply`. */
-  const answer = async (r: Awaited<ReturnType<typeof rig>>, type: string, reply: (req: unknown) => object) => {
+  const answer = async (r: LiveRig, type: string, reply: (req: unknown) => object) => {
     const socket = r.sockets.all.at(-1);
     socket?.open();
     socket?.receive({ type: "welcome", device: "iPhone" });
@@ -909,17 +752,7 @@ describe("the app is kept running until a background send settles", () => {
   });
 
   it("a Deny handed over before the pairings are read is settled once it is sent", async () => {
-    await SecureStore.setItemAsync(tokenKeyOf(STUDIO), TOKEN);
-    await saveSettings({ pairings: [pairingOf(STUDIO, STUDIO_NAME, RELAY, { macName: "studio" })] });
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const store = createOctetStore();
-    const fleet = new Fleet({ factory: () => sockets.factory, store, platform: "ios", clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 } });
-    const api = new FakeLive(clock.now);
-    const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
-    live.start();
-    fleet.setForeground(false);
-    live.setForeground(false);
+    const { sockets, fleet, api, live } = await rig({ macs: [STUDIO_NAME], launch: "cold" });
     api.deny({ mac: STUDIO_CHANNEL, session: A, approval: "6", id: id(9) });
     expect(api.settledDenies).toEqual([]);
     await fleet.init();
@@ -997,17 +830,7 @@ describe("the app is kept running until a background send settles", () => {
   });
 
   it("a cold launch in the background for a token is settled only after the hand-over it waited for", async () => {
-    await SecureStore.setItemAsync(tokenKeyOf(STUDIO), TOKEN);
-    await saveSettings({ deviceName: "iPhone", pairings: [pairingOf(STUDIO, STUDIO_NAME, RELAY, { macName: "studio" })] });
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const store = createOctetStore();
-    const fleet = new Fleet({ factory: () => sockets.factory, store, platform: "ios", clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 } });
-    const api = new FakeLive(clock.now);
-    const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
-    fleet.setForeground(false);
-    live.start();
-    live.setForeground(false);
+    const { sockets, fleet, api, live } = await rig({ macs: [STUDIO_NAME], launch: "cold" });
     api.pushToken("cd34", "hub-started"); // before the settings or the pairings are read
     expect(api.handOversSettled).toBe(0);
     await fleet.init();
@@ -1022,11 +845,32 @@ describe("the app is kept running until a background send settles", () => {
     expect(api.handOversSettled).toBe(1);
     live.stop();
   });
+
+  it("launched in the background with the switch off, the hand-over's hold is released", async () => {
+    await saveSettings({ liveActivity: false });
+    // The controller reads the setting after the Fleet has read the pairings: no later change of
+    // the Fleet's is left to release the hold.
+    let readSetting = (): void => undefined;
+    const setting = jest
+      .spyOn(persist, "loadSettings")
+      .mockImplementationOnce(() => new Promise((resolve) => (readSetting = () => resolve(persist.loadSettings()))));
+    const { fleet, api, live } = await rig({ macs: [STUDIO_NAME], launch: "cold" });
+    setting.mockRestore(); // the controller's one read is the slow one
+    api.pushToken("cd34", "hub-started"); // the token iOS launched the app for
+    await fleet.init();
+    await settle();
+    expect(api.handOversSettled).toBe(0); // not before the setting is read
+    readSetting();
+    await settle();
+    expect(api.handOversSettled).toBe(1);
+    expect(api.of("end")).toHaveLength(1); // and the activity, unwanted, is ended
+    live.stop();
+  });
 });
 
 describe("the hand-over in the background", () => {
   /** The app goes to the background, as the shell does it: every link closes. */
-  const background = async (r: Awaited<ReturnType<typeof rig>>) => {
+  const background = async (r: LiveRig) => {
     r.fleet.setForeground(false);
     r.live.setForeground(false);
     await settle();
@@ -1086,24 +930,8 @@ describe("the hand-over in the background", () => {
   });
 
   it("a cold launch in the background for the token: handed over to the owner once the settings and pairings are read, once", async () => {
-    for (const id of [STUDIO, MINI]) await SecureStore.setItemAsync(tokenKeyOf(id), TOKEN);
-    await saveSettings({
-      deviceName: "iPhone",
-      pairings: [
-        pairingOf(STUDIO, STUDIO_NAME, RELAY, { macName: "studio" }),
-        pairingOf(MINI, MINI_NAME, RELAY, { macName: "mini" }),
-      ],
-    });
-    const sockets = new Sockets();
-    const clock = new FakeClock();
-    const store = createOctetStore();
-    const fleet = new Fleet({ factory: () => sockets.factory, store, platform: "ios", clientOptions: { now: clock.now, schedule: clock.schedule, random: () => 1 } });
-    const api = new FakeLive(clock.now);
-    const live = new LiveActivity({ api, fleet, store, now: clock.now, schedule: clock.schedule });
     // iOS launches the app in the background: the shell starts, nothing is in the foreground.
-    fleet.setForeground(false);
-    live.start();
-    live.setForeground(false);
+    const { sockets, fleet, api, live } = await rig({ launch: "cold" });
     api.pushToken("cd34", "hub-started"); // before the settings or the pairings are read
     api.pushToken("cd34", "hub-started");
     expect(sockets.all).toEqual([]);
@@ -1219,12 +1047,7 @@ describe("Live Activities turned off or on in the phone's settings", () => {
   });
 });
 
-describe("what the App Group and Deny take", () => {
-  it("leaves out a row whose raw id is not a session id", () => {
-    const row = (raw: string) => ({ ...info(raw, { approvals: 1, approval: approval(1) }), id: keyOf(STUDIO, raw), mac: STUDIO, raw }) as ListedSession;
-    expect(Object.keys(widgetEntries([row(A), row("../x"), row("4821")], () => STUDIO_CHANNEL))).toEqual([`${STUDIO_CHANNEL}/${A}`]);
-  });
-
+describe("what Deny takes", () => {
   it("a Deny names its Mac by the channel id exactly: in another case it names none", async () => {
     const r = await rig();
     await r.list(MINI_NAME, [info(A, { approvals: 1, approval: approval(3) })]);

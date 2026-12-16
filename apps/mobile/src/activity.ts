@@ -10,21 +10,17 @@ import { createContext, useContext } from "react";
 import * as octetLive from "../modules/octet-live";
 import type { ActivityState, DenyEvent, Subscription, TokenEvent, WidgetEntry } from "../modules/octet-live";
 import { IslandDenies, type DenyFleet } from "./activityDeny";
-import { ActivityModel, IDLE_END_MS, activityRegistration, rowsOf, widgetEntries, type ActivityTokens } from "./activityModel";
-import { Refusal, type HubClient, type RequestBody } from "./client/HubClient";
+import { decideDrive, stateKey } from "./activityDrive";
+import { ActivityModel, activityRegistration, pickOwner, rowsOf, widgetEntries, type ActivityTokens } from "./activityModel";
+import { ActivityRegistrar } from "./activityRegistrar";
+import type { RequestBody } from "./client/HubClient";
 import { MAC_ID, macOfKey, splitKey } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
-import { sendTo } from "./send";
 import type { OctetState, OctetStore } from "./store";
 import { timeoutSchedule, type Schedule } from "./util/schedule";
 
 /** The least time between two changes the app makes to the activity. */
 export const DRIVE_GAP_MS = 1_000;
-/** How long a register or clear the hub refused for now (`RETRIED`) waits before it is tried once more. */
-export const REGISTER_RETRY_MS = 5_000;
-/** The refusals that may pass: the hub was busy, rate-limited, or could not save. Any other is a
- * definite no, tried again only on the next change or connection. */
-const RETRIED: ReadonlySet<string> = new Set(["rate_limited", "busy", "unavailable", "timeout"]);
 /** What a Mac is told when it is not the one that drives the Island (or the switch is off). */
 const CLEAR: RequestBody = { type: "clear_activity" };
 
@@ -73,8 +69,6 @@ export interface LiveActivityOptions {
   now?: () => number;
   schedule?: Schedule;
 }
-
-const stateKey = (s: ActivityState): string => `${s.kind}\n${s.session}\n${s.mac}\n${s.since}\n${s.approvals}`;
 
 /**
  * Drives the Live Activity from the store while the app is in the foreground, at most once per
@@ -128,27 +122,16 @@ export class LiveActivity {
   private lastAt = -Infinity;
   private trailing: (() => void) | null = null;
   private idleTimer: (() => void) | null = null;
-  private running = false;
+  /** A step is under way: a drive meanwhile is taken once it ends. */
+  private stepping = false;
   private again = false;
   private force = false;
 
   private tokens: ActivityTokens = { token: null, start: null };
   /** The Mac that drives the Island while the phone is away; null with none paired. */
   private owner: string | null = null;
-  /** What each link's Mac took (a registration, or `clear_activity`), and what is on its way to it.
-   * By client: a Mac paired again is a new device to its hub. Reset when the switch goes off, so
-   * every Mac is told again; and each launch tells each Mac that isn't the owner once. */
-  private told = new WeakMap<HubClient, string>();
-  private telling = new WeakMap<HubClient, string>();
-  /** What each link's Mac was last handed over in the background, answered or not: a hand-over is
-   * tried once per Mac for a body, so nothing in the background tries it again and again. */
-  private handedOver = new WeakMap<HubClient, string>();
-  /** What each link's Mac refused for now and was given a second try at: one per body. */
-  private retried = new WeakMap<HubClient, string>();
-  /** The second try waiting, by Mac. */
-  private readonly retries = new Map<string, () => void>();
-  /** Background hand-overs on their way: until none is, the native side keeps the app running. */
-  private handing = 0;
+  /** What each Mac took of the tokens, and the hand-overs in the background. */
+  private readonly registrar: ActivityRegistrar;
 
   /** The App Group's entries as last written; null when they are to be written again. */
   private entries: string | null = null;
@@ -166,6 +149,14 @@ export class LiveActivity {
     this.schedule = schedule ?? timeoutSchedule;
     this.supportedNow = api.isSupported();
     this.denies = new IslandDenies({ fleet, store, now: this.now, inFront: () => this.foreground, settled: (id) => this.api.denySettled(id) });
+    this.registrar = new ActivityRegistrar({
+      fleet,
+      schedule: this.schedule,
+      want: (mac) => this.want(mac),
+      handOverTo: () => (this.wanted() === true && !this.stopped && this.tokens.token !== null ? this.owner : null),
+      inFront: () => this.foreground,
+      settled: () => this.handOverSettled(),
+    });
   }
 
   /** For Settings: told when `supported` changes. */
@@ -209,7 +200,7 @@ export class LiveActivity {
       for (const s of subscriptions) s.remove();
     });
     if (this.on !== null) {
-      this.syncAll();
+      this.registrar.syncAll();
       this.writeEntries();
       this.drive(true);
       return;
@@ -219,17 +210,19 @@ export class LiveActivity {
       this.on = s.liveActivity;
       if (s.liveActivityMac !== null && this.owner === null) this.owner = s.liveActivityMac;
       this.chooseOwner();
-      this.syncAll();
+      this.registrar.syncAll();
       if (!this.on) {
         // One that landed before the setting was read, with the switch off: ended.
         if (this.activities.size > 0) this.endUnwanted();
+        // Launched in the background for a token: with nothing to hand over, the hold ends.
+        if (!this.foreground) this.handOverSettled();
         return;
       }
       this.writeEntries();
       this.drive(true);
       // Launched in the background for a token (iOS woke a closed app): it came before the setting.
       if (!this.foreground) {
-        this.handOver();
+        this.registrar.handOver();
         this.handOverSettled();
       }
     });
@@ -241,8 +234,7 @@ export class LiveActivity {
     for (const off of this.offs) off();
     this.offs = [];
     this.cancelTimers();
-    for (const cancel of this.retries.values()) cancel();
-    this.retries.clear();
+    this.registrar.stop();
   }
 
   /** The app came to the foreground, or left it: the activity is driven only in the foreground
@@ -263,7 +255,7 @@ export class LiveActivity {
     const supported = this.api.isSupported();
     if (supported !== this.supportedNow && !this.stopped) this.supportChanged(supported);
     this.chooseOwner();
-    this.syncAll();
+    this.registrar.syncAll();
     this.drive(true);
   }
 
@@ -276,19 +268,14 @@ export class LiveActivity {
       if (supported) this.attach();
       return;
     }
-    this.told = new WeakMap();
-    this.telling = new WeakMap();
-    this.handedOver = new WeakMap();
-    this.entries = null;
     if (!supported) {
-      this.cancelTimers();
-      this.live = false;
-      this.sent = null;
-      this.syncAll();
+      void this.turnOff(false);
       if (this.on === true) void this.api.setEntries({}).catch(() => undefined);
       return;
     }
-    this.syncAll();
+    this.registrar.reset();
+    this.entries = null;
+    this.registrar.syncAll();
     this.writeEntries();
   }
 
@@ -300,24 +287,30 @@ export class LiveActivity {
     this.on = on;
     if (!this.attached || this.stopped) return true;
     if (!on) {
-      this.cancelTimers();
-      this.live = false;
-      this.sent = null;
-      this.entries = null;
-      // Every Mac is told before the end, once: the end makes ActivityKit report the token gone,
-      // and the sync that sets off finds each clear on its way already.
-      this.told = new WeakMap();
-      this.telling = new WeakMap();
-      this.handedOver = new WeakMap();
-      this.syncAll();
-      await this.api.end().catch(() => undefined);
+      await this.turnOff(true);
       await this.api.setEntries({}).catch(() => undefined);
       return true;
     }
-    this.syncAll();
+    this.registrar.syncAll();
     this.writeEntries();
     this.drive(true);
     return true;
+  }
+
+  /** Off (the switch, or Live Activities gone from the phone): nothing is driven any more, and
+   * every Mac is told again what it is to hold now, the owner too (to forget the tokens); with
+   * `endActivity` the activity then ends. The App Group is for the caller to empty. Resolves once
+   * the end has. */
+  private turnOff(endActivity: boolean): Promise<void> {
+    this.cancelTimers();
+    this.live = false;
+    this.sent = null;
+    this.entries = null;
+    // Every Mac is told before the end, once: the end makes ActivityKit report the token gone,
+    // and the sync that sets off finds each clear on its way already.
+    this.registrar.reset();
+    this.registrar.syncAll();
+    return endActivity ? this.api.end().catch(() => undefined) : Promise.resolve();
   }
 
   // What the activity shows
@@ -343,17 +336,17 @@ export class LiveActivity {
   private chooseOwner(): void {
     // Not before the saved owner and the pairings are both read: either alone would pick wrongly.
     if (!this.attached || this.stopped || this.on === null || this.fleet.snapshot().status === "loading") return;
-    const paired = this.macs.map((m) => m.id);
-    let next = this.owner !== null && paired.includes(this.owner) ? this.owner : (paired[0] ?? null);
-    if (this.foreground) {
-      const lead = this.model.content(this.now()).key;
-      const mac = lead === "" ? null : macOfKey(lead);
-      if (mac !== null && paired.includes(mac)) next = mac;
-    }
+    const lead = this.foreground ? this.model.content(this.now()).key : "";
+    const next = pickOwner({
+      current: this.owner,
+      paired: this.macs.map((m) => m.id),
+      leadMac: lead === "" ? null : macOfKey(lead),
+      inFront: this.foreground,
+    });
     if (next === this.owner) return;
     this.owner = next;
     if (next === null || MAC_ID.test(next)) void saveSettings({ liveActivityMac: next });
-    this.syncAll();
+    this.registrar.syncAll();
   }
 
   /** The content state now: the lead's raw id and its Mac's channel id, as the hub sends them. */
@@ -374,7 +367,7 @@ export class LiveActivity {
   private drive(force = false): void {
     if (force) this.force = true;
     if (!this.driving()) return;
-    if (this.running) {
+    if (this.stepping) {
       this.again = true;
       return;
     }
@@ -394,27 +387,25 @@ export class LiveActivity {
     const now = this.now();
     const state = this.stateNow();
     const key = stateKey(state);
-    // Forced (coming back, the entries written again) shows a live activity again, but starts no
-    // new one over one the user dismissed: only a change does.
-    const changed = key !== this.sent || (this.force && (this.live || !this.dismissed));
-    let call: "start" | "update" | "end" | null = null;
-    if (state.kind === "done") {
-      const idle = this.model.idleSince() ?? now;
-      if (this.live && now >= idle + IDLE_END_MS) call = "end";
-      else if (this.live) {
-        if (changed) call = "update";
-        this.idleTimer?.();
-        this.idleTimer = this.schedule(() => {
-          this.idleTimer = null;
-          this.drive();
-        }, idle + IDLE_END_MS - now);
-      }
-    } else if (changed) {
-      call = this.live ? "update" : "start";
+    const { call, endIn } = decideDrive({
+      kind: state.kind,
+      keyChanged: key !== this.sent,
+      forced: this.force,
+      live: this.live,
+      dismissed: this.dismissed,
+      idleSince: this.model.idleSince(),
+      now,
+    });
+    if (endIn !== null) {
+      this.idleTimer?.();
+      this.idleTimer = this.schedule(() => {
+        this.idleTimer = null;
+        this.drive();
+      }, endIn);
     }
     this.force = false;
     if (call === null) return;
-    this.running = true;
+    this.stepping = true;
     this.lastAt = now;
     this.sent = key;
     try {
@@ -437,7 +428,7 @@ export class LiveActivity {
       // what it would show changes.
       if (call === "start") this.live = false;
     } finally {
-      this.running = false;
+      this.stepping = false;
       if (this.again) {
         this.again = false;
         this.drive();
@@ -462,7 +453,7 @@ export class LiveActivity {
     if (state.hubs !== prev.hubs) {
       for (const [mac, hub] of state.hubs) {
         if (hub !== "ready" || prev.hubs.get(mac) === "ready") continue;
-        this.sync(mac);
+        this.registrar.sync(mac);
         this.denies.ready(mac);
       }
     }
@@ -480,7 +471,7 @@ export class LiveActivity {
     }
     // Launched in the background for a token: it came before the pairings were read.
     if (snapshot.status !== "loading" && !this.foreground) {
-      this.handOver();
+      this.registrar.handOver();
       this.handOverSettled();
     }
   }
@@ -511,7 +502,7 @@ export class LiveActivity {
   private startToken(token: string | null): void {
     if (token === null || token === this.tokens.start) return;
     this.tokens = { ...this.tokens, start: token };
-    this.syncAll();
+    this.registrar.syncAll();
   }
 
   /** A live activity's token, or its end. The token registered is the newest live activity's: the
@@ -544,8 +535,8 @@ export class LiveActivity {
     const newest = [...this.activities.values()].at(-1) ?? null;
     if (newest !== this.tokens.token) {
       this.tokens = { ...this.tokens, token: newest };
-      this.syncAll();
-      if (newest !== null && !this.foreground) this.handOver();
+      this.registrar.syncAll();
+      this.registrar.handOver(); // in the background, a token that came: to the owner
     }
     if (token !== null && !this.foreground) this.handOverSettled();
   }
@@ -554,7 +545,7 @@ export class LiveActivity {
    * that there is nothing more to hand over: once no hand-over is on its way, and the setting and
    * the pairings are read (until then one may still come). Its 10 s bound ends it otherwise. */
   private handOverSettled(): void {
-    if (this.handing > 0 || this.foreground || this.stopped) return;
+    if (this.registrar.handingOver || this.foreground || this.stopped) return;
     if (this.on === null || this.fleet.snapshot().status === "loading") return;
     this.api.handOverSettled();
   }
@@ -565,88 +556,14 @@ export class LiveActivity {
     void this.api.end().catch(() => undefined);
   }
 
-  /** In the background every link is closed: the new token goes to the owner, if it lacks it, over
-   * a background connection (`Fleet.sendInBackground`), so its hub can update the activity while
-   * the phone is away. Tried when the token comes, and again once the setting and the pairings are
-   * read (a closed app that iOS launched in the background for it), at most once for the same
-   * body. This needs iOS to give the app time in the background for the token, and the phone
-   * unlocked (a Mac's private key is in the keychain, readable only then: a locked phone's
-   * pairings have no link); without either the owner gets the token on the next foreground. */
-  private handOver(): void {
-    if (this.wanted() !== true || this.stopped || this.tokens.token === null) return;
-    const body = activityRegistration(this.tokens);
-    if (body === null) return;
-    const said = JSON.stringify(body);
-    const mac = this.owner;
-    const client = mac === null ? null : this.fleet.links.client(mac);
-    if (mac === null || client === null) return;
-    if (this.told.get(client) === said || this.telling.get(client) === said || this.handedOver.get(client) === said) return;
-    this.telling.set(client, said);
-    this.handedOver.set(client, said);
-    this.handing += 1;
-    void this.fleet
-      .sendInBackground(mac, body)
-      .then((result) => {
-        const now = this.fleet.links.client(mac);
-        if (!now || this.telling.get(now) !== said) return;
-        this.telling.delete(now);
-        if (result === "acked") this.told.set(now, said);
-        else this.sync(mac); // back in the foreground meanwhile: over the link
-      })
-      .finally(() => {
-        this.handing -= 1;
-        this.handOverSettled();
-      });
-  }
-
-  private syncAll(): void {
-    for (const mac of this.fleet.links.macs()) this.sync(mac);
-  }
-
-  /** Tells Mac `mac` what it is to hold, over a link that is up, unless it has it already or it is
-   * on its way: the tokens, for the owner while the Live Activity is wanted; `clear_activity` for
-   * every other Mac, and for every Mac while it is off. A refusal for now (`RETRIED`: busy, rate
-   * limited, not saved) is tried once more `REGISTER_RETRY_MS` on, if that Mac is still to hold
-   * the same; any refusal, and a dropped link, is tried again on the next change, connection or
-   * foreground. */
-  private sync(mac: string): void {
-    const client = this.fleet.links.client(mac);
-    if (!client || client.state !== "ready" || this.stopped || !this.attached) return;
+  /** What Mac `mac` is to hold: the tokens, for the owner while the Live Activity is wanted;
+   * `clear_activity` for every other Mac, and for every Mac while it is off. Null while nothing is
+   * to be sent: stopped, the setting not read yet, or no token to register. */
+  private want(mac: string): RequestBody | null {
+    if (this.stopped || !this.attached) return null;
     const wanted = this.wanted();
-    if (wanted === null) return; // the setting is not read yet
-    const body = wanted && mac === this.owner ? activityRegistration(this.tokens) : CLEAR;
-    if (body === null) return;
-    const said = JSON.stringify(body);
-    if (this.told.get(client) === said || this.telling.get(client) === said) return;
-    this.telling.set(client, said);
-    sendTo(this.fleet.links, mac, body)
-      .then(
-        () => {
-          if (this.telling.get(client) === said) this.told.set(client, said);
-          if (this.retried.get(client) === said) this.retried.delete(client);
-        },
-        (error: unknown) => {
-          if (!(error instanceof Refusal) || !RETRIED.has(error.code) || this.retried.get(client) === said) return;
-          this.retried.set(client, said);
-          this.retryLater(mac);
-        },
-      )
-      .finally(() => {
-        if (this.telling.get(client) === said) this.telling.delete(client);
-      });
-  }
-
-  /** Syncs Mac `mac` again `REGISTER_RETRY_MS` from now: whatever it is to hold then, which a
-   * newer registration may have given it already. */
-  private retryLater(mac: string): void {
-    this.retries.get(mac)?.();
-    this.retries.set(
-      mac,
-      this.schedule(() => {
-        this.retries.delete(mac);
-        this.sync(mac);
-      }, REGISTER_RETRY_MS),
-    );
+    if (wanted === null) return null; // the setting is not read yet
+    return wanted && mac === this.owner ? activityRegistration(this.tokens) : CLEAR;
   }
 }
 
