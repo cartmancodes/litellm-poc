@@ -18,7 +18,7 @@ import { modelsFor } from "../src/recent";
 import { sessionName } from "../src/sessions";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
 import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
-import { spacing, type, useTheme } from "../src/theme";
+import { layout, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
 
 const BIOMETRIC_REASON = "Start a session with full access";
@@ -312,7 +312,7 @@ function makeStyles(top: number, bottom: number) {
     side: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
     title: { fontWeight: "700" },
     start: { fontWeight: "700" },
-    field: { flex: 1, paddingHorizontal: 20, paddingVertical: spacing.lg },
+    field: { flex: 1, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
     notice: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
     resume: {
       minHeight: 44,

@@ -27,7 +27,7 @@ import {
   unwatch,
   watch,
 } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
 import { Button, Card } from "../src/ui";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
@@ -48,6 +48,40 @@ function byActivity(rows: readonly SessionInfo[]): SessionInfo[] {
     .map((x) => x.row);
 }
 
+function makeStyles(theme: Theme) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.bg },
+    bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
+    title: { flex: 1, alignItems: "center" },
+    heading: { ...type.body, fontWeight: "700", color: theme.fg },
+    sub: { ...type.label, color: theme.muted },
+    spacer: { width: 44 },
+    body: { gap: spacing.xl, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
+    row: { flexDirection: "row", gap: spacing.sm },
+    label: { ...type.body, width: 96, color: theme.muted },
+    value: { ...type.body, flex: 1, color: theme.fg },
+    line: { ...type.body, color: theme.fg },
+    lineUsage: { ...type.body, color: theme.muted },
+    failure: { ...type.body, color: theme.fg },
+    buttons: { gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    action: {
+      height: 52,
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.lg,
+      borderWidth: 1,
+      borderRadius: radius.card,
+      borderColor: theme.edge,
+    },
+    off: { opacity: dim.off },
+    actionName: { ...type.body, color: theme.fg },
+    actionCmd: { ...type.body, color: theme.muted },
+  });
+}
+const useStyles = themed(makeStyles);
+
 /**
  * Usage, opened from ⋯ in a conversation (`/usage?id=<session>`): this session's engine, latest
  * usage line, turns and newest journal; Changes ›; every session's usage line for today; and
@@ -56,7 +90,6 @@ function byActivity(rows: readonly SessionInfo[]): SessionInfo[] {
  * the desk reports no context size. Everything the hub sent is drawn as plain text.
  */
 export default function Usage() {
-  const theme = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id?: string | string[]; workspace?: string | string[] }>();
@@ -135,40 +168,7 @@ export default function Usage() {
     const list = info && usage !== null && !rows.some((r) => r.id === info.id) ? [...rows, info] : rows;
     return byActivity(list).map((row) => ({ row, usage: row.id === id ? (usage ?? row.usage ?? "") : (row.usage ?? "") }));
   }, [rows, info, usage, id]);
-  const s = useMemo(
-    () =>
-      StyleSheet.create({
-        screen: { flex: 1, backgroundColor: theme.bg },
-        bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-        title: { flex: 1, alignItems: "center" },
-        heading: { ...type.body, fontWeight: "700", color: theme.fg },
-        sub: { ...type.label, color: theme.muted },
-        spacer: { width: 44 },
-        body: { gap: spacing.xl, paddingHorizontal: 20, paddingVertical: spacing.lg },
-        row: { flexDirection: "row", gap: spacing.sm },
-        label: { ...type.body, width: 96, color: theme.muted },
-        value: { ...type.body, flex: 1, color: theme.fg },
-        line: { ...type.body, color: theme.fg },
-        lineUsage: { ...type.body, color: theme.muted },
-        failure: { ...type.body, color: theme.fg },
-        buttons: { gap: spacing.sm, paddingHorizontal: 20, paddingTop: spacing.md },
-        action: {
-          height: 52,
-          minHeight: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: spacing.lg,
-          borderWidth: 1,
-          borderRadius: radius.card,
-          borderColor: theme.edge,
-        },
-        off: { opacity: 0.4 },
-        actionName: { ...type.body, color: theme.fg },
-        actionCmd: { ...type.body, color: theme.muted },
-      }),
-    [theme],
-  );
+  const s = useStyles();
 
   // No id, or one that is not a key: no session on any Mac.
   const known = macId !== null;
@@ -234,7 +234,7 @@ export default function Usage() {
             <Card title="Today" testID="today">
               {today.length === 0 ? <Text style={s.lineUsage}>{NO_USAGE}</Text> : null}
               {today.map(({ row, usage: line }) => (
-                <UsageLine key={row.id} name={sessionName(row.workspace)} usage={line} nameStyle={s.line} usageStyle={s.lineUsage} />
+                <UsageLine key={row.id} name={sessionName(row.workspace)} usage={line} />
               ))}
             </Card>
           </ScrollView>
@@ -244,8 +244,8 @@ export default function Usage() {
             </View>
           ) : null}
           <View style={[s.buttons, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
-            <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} nameStyle={s.actionName} cmdStyle={s.actionCmd} boxStyle={s.action} offStyle={s.off} />
-            <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} nameStyle={s.actionName} cmdStyle={s.actionCmd} boxStyle={s.action} offStyle={s.off} />
+            <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} />
+            <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} />
           </View>
           {asking ? <FreshConfirm offline={hub !== "ready"} onStart={startFresh} onCancel={cancelFresh} /> : null}
         </>
@@ -256,48 +256,20 @@ export default function Usage() {
   );
 }
 
-type TextLook = ReturnType<typeof StyleSheet.create>[string];
-
 /** One of Today's lines: "<name> <usage>". */
-const UsageLine = memo(function UsageLine({
-  name,
-  usage,
-  nameStyle,
-  usageStyle,
-}: {
-  name: string;
-  usage: string;
-  nameStyle: TextLook;
-  usageStyle: TextLook;
-}) {
+const UsageLine = memo(function UsageLine({ name, usage }: { name: string; usage: string }) {
+  const s = useStyles();
   return (
-    <Text testID="today-line" style={nameStyle}>
+    <Text testID="today-line" style={s.line}>
       {name}
-      <Text style={usageStyle}>{` ${usage}`}</Text>
+      <Text style={s.lineUsage}>{` ${usage}`}</Text>
     </Text>
   );
 });
 
 /** A full-width action: its name, and the desk command it runs, muted. */
-const ActionRow = memo(function ActionRow({
-  name,
-  command,
-  off,
-  onPress,
-  nameStyle,
-  cmdStyle,
-  boxStyle,
-  offStyle,
-}: {
-  name: string;
-  command: string;
-  off: boolean;
-  onPress: () => void;
-  nameStyle: TextLook;
-  cmdStyle: TextLook;
-  boxStyle: TextLook;
-  offStyle: TextLook;
-}) {
+const ActionRow = memo(function ActionRow({ name, command, off, onPress }: { name: string; command: string; off: boolean; onPress: () => void }) {
+  const s = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -305,10 +277,10 @@ const ActionRow = memo(function ActionRow({
       accessibilityState={{ disabled: off }}
       disabled={off}
       onPress={onPress}
-      style={off ? [boxStyle, offStyle] : boxStyle}
+      style={off ? [s.action, s.off] : s.action}
     >
-      <Text style={nameStyle}>{name}</Text>
-      <Text style={cmdStyle}>{command}</Text>
+      <Text style={s.actionName}>{name}</Text>
+      <Text style={s.actionCmd}>{command}</Text>
     </Pressable>
   );
 });

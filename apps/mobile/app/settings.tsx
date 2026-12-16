@@ -17,7 +17,7 @@ import { NO_PROJECT_ID, projectId } from "../src/notifications";
 import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from "../src/persist";
 import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { layout, radius, spacing, type, useTheme } from "../src/theme";
 import { Button, Card } from "../src/ui";
 import { useSettings } from "../src/useSettings";
 
@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.sm, paddingBottom: spacing.md },
   title: { flex: 1, textAlign: "center", fontWeight: "700" },
   spacer: { width: 44 },
-  content: { paddingHorizontal: 20, paddingTop: spacing.lg, gap: spacing.xl },
+  content: { paddingHorizontal: layout.side, paddingTop: spacing.lg, gap: spacing.xl },
   row: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   rule: { borderTopWidth: 1 },
   right: { textAlign: "right" },

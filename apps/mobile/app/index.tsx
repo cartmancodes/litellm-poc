@@ -20,7 +20,7 @@ import { Mascot } from "../src/mascot/Mascot";
 import { openSession } from "../src/navigation";
 import type { ApprovalInfo } from "../src/protocol";
 import { octetStore, useConnecting, useListed, useReadyMacs, useSessions } from "../src/store";
-import { spacing, type, useTheme } from "../src/theme";
+import { layout, spacing, type, useTheme } from "../src/theme";
 import { BAR_GAP, BAR_HEIGHT, Button, Segmented } from "../src/ui";
 
 /** The mascot is drawn at one whole multiple of its 59-unit width. */
@@ -372,9 +372,9 @@ const styles = StyleSheet.create({
   title: { flex: 1, alignItems: "center" },
   bold: { fontWeight: "700" },
   tabs: { marginHorizontal: 20, marginBottom: 14 },
-  list: { paddingHorizontal: 20, paddingTop: 2, paddingBottom: spacing.md },
+  list: { paddingHorizontal: layout.side, paddingTop: 2, paddingBottom: spacing.md },
   gap: { height: spacing.md },
   empty: { alignItems: "center", gap: 14, padding: spacing.xl },
-  bottom: { paddingHorizontal: 20, paddingTop: spacing.md, gap: spacing.sm },
+  bottom: { paddingHorizontal: layout.side, paddingTop: spacing.md, gap: spacing.sm },
   main: { minHeight: BAR_HEIGHT },
 });
