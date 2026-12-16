@@ -9,7 +9,8 @@ import { EMPTY_VIEW, reduceView, type PendingApproval } from "../model/session";
 import { saveSettings } from "../persist";
 import type { Send } from "../send";
 import { dark, light } from "../theme";
-import { PermissionCard, SHORTENED, usePermission } from "./PermissionCard";
+import { usePermission } from "../permission";
+import { PermissionCard, SHORTENED } from "./PermissionCard";
 import { approval, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
 

@@ -10,7 +10,7 @@ import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../the
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "../deskCommand";
 import { KeyBar } from "./KeyBar";
-import type { Permission } from "./PermissionCard";
+import type { Permission } from "../permission";
 import { PLAIN_MODES } from "../model/enums";
 import { SLASH_NOTE, TOO_LONG, isSlash, tooLong } from "../prompt";
 import { useAction } from "../hooks/useAction";
