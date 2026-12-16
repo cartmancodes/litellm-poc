@@ -15,10 +15,11 @@ import {
   commitScope,
   committedText,
   diffLines,
+  diffRows,
   lastChecks,
   matchFile,
   rowKey,
-  type DiffLine,
+  type ChangeRow,
 } from "../src/changes";
 import type { ChangesAnswer, ListedFile } from "../src/client/answers";
 import { Refusal } from "../src/client/HubClient";
@@ -62,15 +63,8 @@ const sameStamp = (a: Stamp, b: Stamp | undefined): boolean =>
  * what is drawn. */
 type Diff =
   | { state: "loading" }
-  | { state: "ready"; of: Stamp; lines: DiffLine[]; clipped: boolean; truncated: boolean; binary: boolean }
+  | { state: "ready"; of: Stamp; rows: ChangeRow[]; clipped: boolean; truncated: boolean; binary: boolean }
   | { state: "failed"; text: string };
-
-/** One row of the list: a file, a line of an open file's diff, or a note under an open file.
- * Keys are `rowKey`s of the raw path: two raw paths can clean to the same text. */
-type Item =
-  | { kind: "file"; key: string; file: ListedFile; open: boolean }
-  | { kind: "line"; key: string; line: DiffLine }
-  | { kind: "note"; key: string; text: string; words: boolean };
 
 /** A diff waiting for its turn: the raw path, how often the Mac was too busy for it, and the
  * listing (`loadId`) it was asked under. */
@@ -92,8 +86,8 @@ interface Listing {
 const NO_FILES: ListedFile[] = [];
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: ReadonlyMap<string, Diff> = new Map();
-const keyOf = (item: Item): string => item.key;
-const typeOf = (item: Item): string => item.kind;
+const keyOf = (item: ChangeRow): string => item.key;
+const typeOf = (item: ChangeRow): string => item.kind;
 
 const isChanges = (x: unknown): x is ChangesAnswer => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "changes";
 const isDiff = (x: unknown): x is DiffFrame => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "diff";
@@ -226,7 +220,7 @@ export default function Changes() {
               return;
             }
             const { lines, truncated } = diffLines(frame.text);
-            setDiff(raw, { state: "ready", of: stamp, lines, clipped: frame.clipped, truncated, binary: frame.binary });
+            setDiff(raw, { state: "ready", of: stamp, rows: diffRows(raw, lines), clipped: frame.clipped, truncated, binary: frame.binary });
           }),
         (error: unknown) =>
           settle(() => {
@@ -386,7 +380,7 @@ export default function Changes() {
   // With the listing failed, nothing is fresh: a diff not in waits for the next listing.
   const stuck = listing.failed !== null;
   const items = useMemo(() => {
-    const out: Item[] = [];
+    const out: ChangeRow[] = [];
     for (const f of files) {
       const raw = f.raw;
       const open = expanded.has(raw);
@@ -399,7 +393,7 @@ export default function Changes() {
       else if (diff.state === "failed") note("failed", diff.text, true);
       else if (diff.binary) note("binary", BINARY_NOTE);
       else {
-        diff.lines.forEach((line, n) => out.push({ kind: "line", key: rowKey(raw, n), line }));
+        out.push(...diff.rows);
         if (diff.clipped || diff.truncated) note("clipped", CLIPPED_NOTE);
       }
     }
@@ -411,7 +405,7 @@ export default function Changes() {
   // Commit is off offline, while an approval waits (the hub refuses a commit then), and in a
   // folder that is not a repository.
   const commitOff = offline || waiting || listing.state === "norepo";
-  const renderItem = useCallback<ListRenderItem<Item>>(
+  const renderItem = useCallback<ListRenderItem<ChangeRow>>(
     ({ item }) =>
       item.kind === "file" ? (
         <FileRow file={item.file} open={item.open} off={offline} onToggle={toggle} />

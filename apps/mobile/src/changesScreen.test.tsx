@@ -9,6 +9,7 @@ import { StyleSheet } from "react-native";
 import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
+import * as changesWords from "./changes";
 import { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS } from "./changes";
 import type { BatchItem } from "./client/HubClient";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
@@ -599,6 +600,16 @@ describe("the list's keys", () => {
     await answerDiff(rig, "@@ -1 +1 @@\n+x\n");
     expect(screen.getAllByTestId("diff-line")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: /^a/ })).toHaveLength(3);
+  });
+
+  it("opening another file keys no line of an open diff again", async () => {
+    const rig = await open();
+    await answer(rig, [file("a"), file("b")]);
+    await tap("a");
+    await answerDiff(rig, "@@ -1 +1 @@\n+x\n+y\n");
+    const keys = jest.spyOn(changesWords, "rowKey");
+    await tap("b");
+    expect(keys.mock.calls.filter((call) => typeof call[1] === "number")).toHaveLength(0);
   });
 });
 
