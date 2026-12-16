@@ -34,11 +34,13 @@ jest.mock("@shopify/flash-list/dist/recyclerview/utils/measureLayout", () => ({
   measureItemLayout: jest.fn(() => ({ x: 0, y: 0, width: 400, height: 100 })),
 }));
 
-// Biometrics: the phone has Face ID, it is set up, and it passes, unless a test says otherwise (set
-// before each test, below). Haptics do nothing.
+// Biometrics: the phone has Face ID (strong biometrics), it is set up, and it passes, unless a test
+// says otherwise (set before each test, below). Haptics do nothing.
 jest.mock("expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: jest.fn(),
   isEnrolledAsync: jest.fn(),
+  getEnrolledLevelAsync: jest.fn(),
   authenticateAsync: jest.fn(),
 }));
 
@@ -110,9 +112,10 @@ beforeEach(() => {
   n.unregisterForNotificationsAsync!.mockResolvedValue(undefined);
   n.dismissAllNotificationsAsync!.mockResolvedValue(undefined);
   const auth = jest.requireMock("expo-local-authentication") as Record<string, jest.Mock>;
-  for (const mock of Object.values(auth)) mock.mockReset();
+  for (const mock of Object.values(auth)) if (jest.isMockFunction(mock)) mock.mockReset();
   auth.hasHardwareAsync!.mockResolvedValue(true);
   auth.isEnrolledAsync!.mockResolvedValue(true);
+  auth.getEnrolledLevelAsync!.mockResolvedValue(3);
   auth.authenticateAsync!.mockResolvedValue({ success: true });
   const splash = jest.requireMock("expo-splash-screen") as Record<string, jest.Mock>;
   for (const mock of Object.values(splash)) mock.mockReset();

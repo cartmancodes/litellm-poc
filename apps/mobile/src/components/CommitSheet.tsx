@@ -4,7 +4,7 @@
 import { memo, useCallback, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
-import { confirmBiometric } from "../auth";
+import { UNLOCK_TITLE, confirmBiometric } from "../auth";
 import { COMMIT_CHARS, COMMIT_REASON, PR_COMMAND, PR_INTRO } from "../changes";
 import { radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { Button, Sheet } from "../ui";
@@ -14,7 +14,7 @@ import { useLatest } from "../hooks/useLatest";
 import { failure, type Send } from "../send";
 
 /** Said in the sheet when the phone can't ask for Face ID: nothing is committed without it. */
-export const NO_FACE_ID_COMMIT = "Face ID isn't set up on this phone, so it can't commit from here.";
+export const NO_FACE_ID_COMMIT = `${UNLOCK_TITLE} isn't set up on this phone, so it can't commit from here.`;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({

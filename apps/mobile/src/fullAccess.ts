@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
-import { confirmBiometric } from "./auth";
+import { UNLOCK, confirmBiometric } from "./auth";
 import { useAlive } from "./hooks/useAlive";
 import type { Failure } from "./send";
 
 /** What the user types, exactly, to turn full access on. */
 export const FULL_ACCESS_WORDS = "full access";
-export const NO_FACE_ID = "Full access needs Face ID set up on this phone.";
+export const NO_FACE_ID = `Full access needs ${UNLOCK} set up on this phone.`;
 export const FULL_ACCESS_WARNING = "The agent can run any command without asking.";
 
 export interface FullAccessArm {

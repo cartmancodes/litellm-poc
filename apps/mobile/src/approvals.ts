@@ -2,7 +2,7 @@
 // y n esc keys, an Inbox card, Allow all): the guards every Allow goes through. Allow is once only.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { confirmBiometric, type BiometricResult } from "./auth";
+import { UNLOCK_TITLE, confirmBiometric, type BiometricResult } from "./auth";
 import { useAlive } from "./hooks/useAlive";
 import { useLatest } from "./hooks/useLatest";
 import { useSingleFlight } from "./hooks/useSingleFlight";
@@ -17,7 +17,7 @@ import { octetStore } from "./store";
 /** Allow and Deny stay dead this long after a request comes into view: a tap meant for the one
  * before (or a thumb already on its way) must not answer the next. */
 export const ARM_MS = 400;
-export const NO_FACE_ID = "Face ID isn't set up on this phone. Turn it off in Settings to allow from here.";
+export const NO_FACE_ID = `${UNLOCK_TITLE} isn't set up on this phone. Turn it off in Settings to allow from here.`;
 /** The system prompt's sentence is short; the action can be long. */
 const REASON_CHARS = 80;
 /** Allow all shows from this many approvals it can answer. */

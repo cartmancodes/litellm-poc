@@ -96,6 +96,7 @@ describe("Settings", () => {
     // The title of the Face ID card, and (separately) the switch that is named for it.
     expect(screen.getAllByText("Face ID to allow").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("switch", { name: "Face ID to allow" })).toBeTruthy();
+    expect(screen.getByText("Allowing an agent's request asks for Face ID. Full access always asks.")).toBeTruthy();
   });
 
   it("lists the Mac with ● online while connected, and ○ asleep when not, with Rename and Unpair", async () => {
