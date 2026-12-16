@@ -47,13 +47,11 @@ const DESK_COMMAND = {
   "/help": "help",
 } as const satisfies Readonly<Partial<Record<SlashCommand["cmd"], CommandName>>>;
 
-/** The modes ⇧tab and /mode cycle through. Full access is never among them: it has its own
- * guarded flow in the ▾ menu. */
-
 /**
  * The mode after `current`: ask → accept-edits → auto → ask, keeping to the modes the session
  * offers (`offered`, from its catalog; null before the catalog, when all three are tried). From
- * full access it goes to the first. Null when there is no other mode to go to.
+ * full access it goes to the first. Null when there is no other mode to go to. Full access is
+ * never in the cycle: it has its own guarded flow in the ▾ menu.
  */
 export function nextMode(current: Mode, offered: readonly Mode[] | null): Mode | null {
   const cycle = PLAIN_MODES.filter((m) => offered === null || offered.includes(m));
@@ -250,8 +248,17 @@ export const PromptLine = memo(function PromptLine({
   const blank = text.trim() === "";
   const canSend = !offline && !busy && !blank && !deskNote;
 
+  // The words in the field as of the last commit or keystroke, for the callbacks that must not
+  // change with every key: what they read is what the field holds, not what it held when they
+  // were made. A keystroke sets it at once, so a press in the same tick sends what was typed.
+  const shown = useRef(text);
+  useLayoutEffect(() => {
+    shown.current = text;
+  });
+
   const onChange = useCallback(
     (next: string) => {
+      shown.current = next;
       setText(next);
       failPrompt(null);
       failDesk(null);
@@ -312,10 +319,6 @@ export const PromptLine = memo(function PromptLine({
   const slashOff = offline || busy || front !== null || asking;
   // The desk's commands clear the words when the Mac acks, if they are still what was run: a
   // refusal keeps them, with its words, and words typed meanwhile are the user's.
-  const shown = useRef(text);
-  useLayoutEffect(() => {
-    shown.current = text;
-  });
   const runSlash = useCallback(
     (cmd: SlashCommand["cmd"]) => {
       if (down.current || slashOff) return;
@@ -347,8 +350,8 @@ export const PromptLine = memo(function PromptLine({
   }, [runDesk]);
 
   const submit = useCallback(() => {
-    if (down.current || busy || blank) return;
-    const sent = text;
+    const sent = shown.current;
+    if (down.current || busy || sent.trim() === "") return;
     const hit = slashMatches(sent)[0];
     if (hit) {
       runSlash(hit.cmd);
@@ -375,7 +378,7 @@ export const PromptLine = memo(function PromptLine({
     }
     lightTap();
     sendText(steers ? "steer" : "prompt", sent);
-  }, [busy, blank, text, runSlash, failPrompt, session, front, canAnswer, armed, permission.look, denyThenPrompt, sendText, steers]);
+  }, [busy, runSlash, failPrompt, session, front, canAnswer, armed, permission.look, denyThenPrompt, sendText, steers]);
 
   const cancel = useCallback(() => {
     if (down.current || busy || !running) return;

@@ -231,6 +231,17 @@ describe("the prompt line", () => {
     expect(r.sent).toEqual([{ type: "prompt", session: "s", text: "fix the hub" }]);
   });
 
+  it("sends what is in the field at the press, including a character typed in the same tick", async () => {
+    const r = rig();
+    await render(controls(r.send));
+    await fireEvent.changeText(input(), "fix the hu");
+    await act(async () => {
+      input().props.onChangeText("fix the hub");
+      input().props.onSubmitEditing();
+    });
+    expect(r.sent).toEqual([{ type: "prompt", session: "s", text: "fix the hub" }]);
+  });
+
   it("offers Try again for an unsent prompt, keeping the text", async () => {
     const r = rig();
     await render(controls(r.send));

@@ -5,6 +5,7 @@ import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "reac
 
 import Session from "../app/session/[id]";
 import { DRAWER_MS, DRAWER_WIDTH, EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/Drawer";
+import * as drawerState from "./drawer";
 import { clearEdgeBottom, closeDrawer, drawerStore, openDrawer, setEdgeBottom } from "./drawer";
 import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
 import type { SessionInfo } from "./protocol";
@@ -638,5 +639,12 @@ describe("the drawer", () => {
     await openFromMenu();
     await hear(rig, [info("a"), info("b")]);
     expect(inDrawer().getByRole("button", { name: /^b/ })).toBeTruthy();
+  });
+
+  it("a closed drawer draws nothing when the sessions change", async () => {
+    const rig = await launch("/settings", ROUTES, [info("a")]); // a route that reads no drawer state
+    const reads = jest.spyOn(drawerState, "useDrawerOpen"); // read once per draw of Drawer and of DrawerHost
+    await hear(rig, [info("a"), info("b")]);
+    expect(reads).not.toHaveBeenCalled();
   });
 });

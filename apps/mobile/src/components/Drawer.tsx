@@ -183,8 +183,35 @@ const typeOf = (item: DrawerItem): string => item.kind;
  * app/_layout.tsx. It opens from the ☰ buttons or a swipe from the edge (`DrawerHost`), and closes
  * on a tap on the scrim, a drag left, or Android back. Its open state is `src/drawer.ts`, which the
  * screens under it read: nothing there answers an approval while it is up.
+ *
+ * It follows nothing but that state: the panel, with everything the sessions, the Macs and the
+ * route change, is drawn only while it is up, and while it slides out.
  */
 export function Drawer() {
+  const open = useDrawerOpen();
+  // Stays mounted while it slides out.
+  const [mounted, setMounted] = useState(open);
+  if (open && !mounted) setMounted(true);
+  const [reduce, setReduce] = useState(false);
+  // Known from launch, not from the first open: the first slide is already the right one.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled()).then((on) => {
+      if (live && on === true) setReduce(true);
+    });
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduce);
+    return () => {
+      live = false;
+      subscription?.remove();
+    };
+  }, []);
+  const gone = useCallback(() => setMounted(false), []);
+  return mounted ? <DrawerPanel open={open} reduce={reduce} onGone={gone} /> : null;
+}
+
+/** The drawer while it is up: it slides in, and out again before `onGone`. */
+function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) {
+  const { open, reduce, onGone } = p;
   const theme = useTheme();
   const s = theme === light ? LIGHT : DARK;
   const insets = useSafeAreaInsets();
@@ -198,34 +225,17 @@ export function Drawer() {
   const several = names.size > 1;
   const only = several ? "" : (names.keys().next().value ?? "");
   const hub = useHub(only);
-  const open = useDrawerOpen();
   const online = !several && hub === "ready";
   const mac = names.get(only) ?? "Mac";
 
-  // Stays mounted while it slides out.
-  const [mounted, setMounted] = useState(open);
-  if (open && !mounted) setMounted(true);
   const [progress] = useState(() => new Animated.Value(0));
-  const [reduce, setReduce] = useState(false);
   useEffect(() => {
-    let live = true;
-    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled()).then((on) => {
-      if (live && on === true) setReduce(true);
-    });
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduce);
-    return () => {
-      live = false;
-      subscription?.remove();
-    };
-  }, []);
-  useEffect(() => {
-    if (!mounted) return;
     const slide = Animated.timing(progress, { toValue: open ? 1 : 0, duration: reduce ? 0 : DRAWER_MS, useNativeDriver: true });
     slide.start(({ finished }) => {
-      if (finished && !open) setMounted(false);
+      if (finished && !open) onGone();
     });
     return () => slide.stop();
-  }, [open, mounted, reduce, progress]);
+  }, [open, reduce, progress, onGone]);
 
   // Android back closes it before it goes anywhere else.
   useEffect(() => {
@@ -264,15 +274,12 @@ export function Drawer() {
   // The clock the "ago" texts count from, the Inbox's (so the drawer reuses its lists): read
   // afresh each time it opens, before it is drawn, then every 30 s while it is up (nothing is drawn
   // while it is shut).
-  const clock = useAgoClock(mounted);
+  const clock = useAgoClock(true);
   useLayoutEffect(() => {
     if (open) tickAgo();
   }, [open]);
-  const list = useMemo(
-    () => (mounted ? drawerList(sessions, clock, several ? names : undefined, mac) : null),
-    [mounted, sessions, clock, several, names, mac],
-  );
-  const items = list?.items ?? NONE;
+  const list = useMemo(() => drawerList(sessions, clock, several ? names : undefined, mac), [sessions, clock, several, names, mac]);
+  const { items } = list;
 
   const goInbox = useCallback(() => {
     closeDrawer();
@@ -326,7 +333,6 @@ export function Drawer() {
     [s, online, mac, several],
   );
 
-  if (!mounted || !list) return null;
   const selectedInbox = pathname === "/";
   const selectedSettings = pathname === "/settings";
   return (
@@ -385,7 +391,6 @@ export function Drawer() {
   );
 }
 
-const NONE: DrawerItem[] = [];
 const SCRIM_BOX = { backgroundColor: INK } as const;
 
 /** A touch start that is in no gutter. */

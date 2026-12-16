@@ -2,7 +2,7 @@
 // batch, and nothing of another session. The harness is the hooks and memoised components the
 // Session and Sessions screens use, without the router, so the count is the app's own. How long a
 // long reply takes to draw is held by `perf.render.timing.tsx`, run alone by `npm run perf`.
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Profiler, useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
@@ -243,5 +243,17 @@ describe("render budgets", () => {
     });
     expect(mockDraws.prompt).toBeGreaterThan(0);
     expect(mockDraws.keys).toBeGreaterThan(0);
+  });
+
+  it("typing a second character draws the key bar 0 times", async () => {
+    applyM(store, [
+      { v: 1, type: "sessions", sessions: [info("c")] },
+      { v: 1, type: "subscribed", session: "c", from: "start", journals: ["j1"] },
+    ] as BatchItem[]);
+    await render(<Conversation session="c" />);
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Message"), "a"));
+    mockDraws.keys = 0;
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Message"), "ab"));
+    expect(mockDraws.keys).toBe(0);
   });
 });
