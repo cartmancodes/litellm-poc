@@ -11,7 +11,7 @@ import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo } from "./testing/f
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
 import { DEV_BUILD_WARNING } from "./components/DevBuildBanner";
-import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf } from "./hub";
+import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf } from "./fleet";
 import { TOO_MANY_MACS } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";
@@ -71,9 +71,9 @@ async function open(permission: Permission = GRANTED) {
   await hub.init();
   await render(
     <SafeAreaProvider initialMetrics={METRICS}>
-      <HubContext.Provider value={hub}>
+      <FleetContext.Provider value={hub}>
         <Pair />
-      </HubContext.Provider>
+      </FleetContext.Provider>
     </SafeAreaProvider>,
   );
   return { sockets, hub };

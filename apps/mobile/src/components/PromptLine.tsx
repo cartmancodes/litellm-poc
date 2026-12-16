@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View, type NativeSyntheticEvent
 import { requestMenu } from "../convoMenu";
 import { lightTap } from "../haptics";
 import type { CommandName, Engine, Mode, Phase } from "../protocol";
-import { shortId } from "../session";
+import { shortId } from "../conversationWords";
 import { octetStore, useDraft } from "../store";
 import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";

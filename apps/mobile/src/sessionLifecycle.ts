@@ -5,7 +5,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo
 import { useCallback, useRef, useState } from "react";
 
 import { useLatest } from "./hooks/useLatest";
-import { useClient, useLinks } from "./hub";
+import { useClient, useLinks } from "./fleet";
 import { macOfKey } from "./macs";
 import { octetStore, releaseSession, unwatch, useSessionHead, watch } from "./store";
 

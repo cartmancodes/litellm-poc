@@ -14,7 +14,7 @@ import Pair from "../app/pair";
 import { Sockets, channelOf, pairLinkTo, pairingOf } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
-import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "./hub";
+import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf, unpairedNotice } from "./fleet";
 import { drawerScreen } from "./drawer";
 import { saveSettings } from "./persist";
 import { createOctetStore, octetStore } from "./store";
@@ -99,9 +99,9 @@ describe("the app shell", () => {
     const sockets = new Sockets();
     const hub = new Fleet({ factory: () => sockets.factory, store: createOctetStore(), platform: "ios" });
     const Layout = () => (
-      <HubContext.Provider value={hub}>
+      <FleetContext.Provider value={hub}>
         <RootLayout />
-      </HubContext.Provider>
+      </FleetContext.Provider>
     );
     const view = renderRouter(
       { _layout: Layout, index: () => <Text>Sessions list</Text>, pair: Pair, "session/[id]": () => null, recent: () => null, new: () => null, settings: () => null, usage: () => <Text>Usage x</Text>, changes: () => null },
@@ -116,9 +116,9 @@ describe("the app shell", () => {
     const sockets = new Sockets();
     const hub = new Fleet({ factory: () => sockets.factory, store: createOctetStore(), platform: "ios" });
     const Layout = () => (
-      <HubContext.Provider value={hub}>
+      <FleetContext.Provider value={hub}>
         <RootLayout />
-      </HubContext.Provider>
+      </FleetContext.Provider>
     );
     const view = renderRouter(
       { _layout: Layout, index: () => <Text>Sessions list</Text>, pair: Pair, "session/[id]": () => <Text>Session x</Text>, recent: () => null, new: () => null, settings: () => null, usage: () => <Text>Usage x</Text>, changes: () => null },
@@ -283,9 +283,9 @@ describe("notifications", () => {
       keychain: { get: () => new Promise(() => {}), set: async () => {}, delete: async () => {} },
     });
     const Layout = () => (
-      <HubContext.Provider value={hub}>
+      <FleetContext.Provider value={hub}>
         <RootLayout />
-      </HubContext.Provider>
+      </FleetContext.Provider>
     );
     await renderRouter({ _layout: Layout, index: () => null, pair: Pair });
     expect(SplashScreen.hideAsync).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@
 import { ENGINES, member } from "./model/enums";
 import { FIELD_CHARS, field } from "./model/text";
 import type { CatalogInfo, Engine, ModelInfo, RecentFrame, RecentInfo, SessionInfo } from "./protocol";
-import { folderName } from "./sessions";
+import { folderName } from "./sessionWords";
 
 const isItem = (r: unknown): r is RecentInfo =>
   typeof r === "object" &&

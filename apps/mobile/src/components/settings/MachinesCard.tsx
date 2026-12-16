@@ -4,10 +4,10 @@ import { Text, TextInput, View } from "react-native";
 
 import { useAlive } from "../../hooks/useAlive";
 import { useOneAtATime } from "../../hooks/useSingleFlight";
-import { useHubController, type MacInfo } from "../../hub";
+import { useFleet, type MacInfo } from "../../fleet";
 import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../../macs";
 import { NOT_SAVED } from "../../persist";
-import { useHub, useTried } from "../../store";
+import { useLinkState, useTried } from "../../store";
 import { type, useTheme } from "../../theme";
 import { Button, Card, StatusLine } from "../../ui";
 import { confirmUnpair } from "../../unpair";
@@ -28,7 +28,7 @@ interface MachinesCardProps {
 export const MachinesCard = memo(function MachinesCard({ macs, phone }: MachinesCardProps) {
   const theme = useTheme();
   const router = useRouter();
-  const hub = useHubController();
+  const hub = useFleet();
 
   const rename = useCallback((mac: string, name: string) => hub.rename(mac, name), [hub]);
   // Only that Mac goes: its sessions, views, drafts and toasts leave the phone, and the screens
@@ -83,7 +83,7 @@ const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: 
   const alive = useAlive();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const hub = useHub(mac.id);
+  const hub = useLinkState(mac.id);
   const tried = useTried(mac.id);
   const online = hub === "ready";
   const name = draft === null ? null : cleanMacName(draft);

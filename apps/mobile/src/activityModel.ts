@@ -7,7 +7,7 @@ import type { RequestBody } from "./client/HubClient";
 import { isSessionId } from "./macs";
 import { foldCommand } from "./model/command";
 import { field } from "./model/text";
-import { sessionName } from "./sessions";
+import { sessionName } from "./sessionWords";
 import type { ListedSession } from "./store";
 import { utf8Length } from "./util/utf8";
 

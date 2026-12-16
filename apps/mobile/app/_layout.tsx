@@ -10,7 +10,7 @@ import { ApprovalToasts } from "../src/components/ApprovalToasts";
 import { Drawer } from "../src/components/Drawer";
 import { DrawerHost } from "../src/components/DrawerHost";
 import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
-import { useFleetStatus, useHubController, useOffer } from "../src/hub";
+import { useFleet, useFleetStatus, useOffer } from "../src/fleet";
 import { useIncoming } from "../src/incoming";
 import { clearDelivered, configureNotifications } from "../src/notifications";
 import { loadTextSize } from "../src/textSize";
@@ -27,14 +27,15 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 const OWN_EDGE = { gestureEnabled: false, fullScreenGestureEnabled: false } as const;
 
 /**
- * The shell. The app's Fleet (`hub` in src/hub.ts, the context's default) connects to every
- * paired Mac. With no pairing the user can reach only Pair (`Stack.Protected` redirects), and the
- * last Mac revoking the phone sends them back there. Pair stays reachable while paired, to pair
- * another machine (`/pair?add=1`). Put every other screen inside the paired group below.
+ * The shell. The app's Fleet (`fleet` in src/fleet/hooks.ts) connects to every paired Mac. It is
+ * `FleetContext`'s default, and the shell provides no other: only tests do. With no pairing the
+ * user can reach only Pair (`Stack.Protected` redirects), and the last Mac revoking the phone sends
+ * them back there. Pair stays reachable while paired, to pair another machine (`/pair?add=1`). Put
+ * every other screen inside the paired group below.
  */
 export default function RootLayout() {
   const theme = useTheme();
-  const hub = useHubController();
+  const hub = useFleet();
   // Two primitives, not the snapshot: a link's state changing does not render the shell.
   const status = useFleetStatus();
   const offer = useOffer();

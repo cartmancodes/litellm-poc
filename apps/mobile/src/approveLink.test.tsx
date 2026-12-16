@@ -13,7 +13,7 @@ import { channelOf, pairLinkTo } from "./testing/fakes";
 import { k } from "./testing/keys";
 import { info, journal, waiting } from "./testing/builders";
 import { RELAY, hear, launch as launchApp, pairedStorage } from "./testing/screenRig";
-import { APPROVE_WAIT_MS } from "./hub";
+import { APPROVE_WAIT_MS } from "./fleet";
 import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "./navigation";
 import type { SessionInfo } from "./protocol";
 import { octetStore } from "./store";

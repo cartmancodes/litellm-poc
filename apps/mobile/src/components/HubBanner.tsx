@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { HubState } from "../client/HubClient";
 import { useAnnounce } from "../hooks/useAnnounce";
-import { useFleetStatus, useHubController, useNotice } from "../hub";
+import { useFleet, useFleetStatus, useNotice } from "../fleet";
 import { radius, spacing, type, useTheme } from "../theme";
 import { Strip } from "../ui";
 import { UNREACHABLE } from "../words";
@@ -54,7 +54,7 @@ export const HubBanner = memo(function HubBanner({ state, announce = true, sever
  * Dismiss. Pair shows it once no Mac is left. */
 const FleetNotice = memo(function FleetNotice({ announce }: { announce: boolean }) {
   const theme = useTheme();
-  const fleet = useHubController();
+  const fleet = useFleet();
   const status = useFleetStatus();
   const notice = useNotice();
   const text = status === "paired" ? notice : null;

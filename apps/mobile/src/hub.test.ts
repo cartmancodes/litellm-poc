@@ -7,7 +7,7 @@ import { Alert } from "react-native";
 import { FakeClock, Sockets, channelOf, hubKeyOf, pairLinkTo, phoneUrlOf } from "./testing/fakes";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
-import { Fleet, TOKEN_KEY, UNPAIR_FAILED_NOTICE, tokenKeyOf, unpairedNotice } from "./hub";
+import { Fleet, TOKEN_KEY, UNPAIR_FAILED_NOTICE, tokenKeyOf, unpairedNotice } from "./fleet";
 import type { Pairing } from "./macs";
 import { forgetSettings, loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";

@@ -4,8 +4,8 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-nati
 import { onMenuRequest } from "../convoMenu";
 import { openDrawer } from "../drawer";
 import type { Phase } from "../protocol";
-import { headEngine, headLine } from "../session";
-import { clipLabel, sessionName } from "../sessions";
+import { headEngine, headLine } from "../conversationWords";
+import { clipLabel, sessionName } from "../sessionWords";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
 import { spacing, themed, type, type Theme } from "../theme";

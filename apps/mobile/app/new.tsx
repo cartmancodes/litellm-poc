@@ -9,16 +9,16 @@ import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
 import { failure, useSend } from "../src/send";
 import { lightTap } from "../src/haptics";
-import { useMacs } from "../src/hub";
+import { useMacs } from "../src/fleet";
 import { macStatus } from "../src/macs";
 import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
 import { modelsFor } from "../src/recent";
-import { sessionName } from "../src/sessions";
+import { sessionName } from "../src/sessionWords";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
-import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
+import { octetStore, useCatalogs, useLinkState, useReadyMacs, useTried } from "../src/store";
 import { layout, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { StatusLine } from "../src/ui";
@@ -65,7 +65,7 @@ export default function NewSession() {
   const targetId = target?.id;
   if (targetId !== undefined && targetId !== chosen && ready.has(targetId)) setChosen(targetId);
   const targetName = target?.macName ?? "Mac";
-  const hub = useHub(targetId ?? "");
+  const hub = useLinkState(targetId ?? "");
   // With several Macs the chip says when its Mac is not ready (with one, the banner does).
   const tried = useTried(targetId ?? "");
   const macWord = macs.length > 1 ? macStatus(hub, tried) : null;

@@ -1,6 +1,6 @@
 import type { SessionState } from "./model/session";
 import type { Entry } from "./model/transcript";
-import { goalTurns, nowLine, queueWords, rowRole } from "./session";
+import { goalTurns, nowLine, queueWords, rowRole } from "./conversationWords";
 import { info } from "./testing/builders";
 
 const state = (extra: Partial<SessionState> = {}): SessionState => ({ phase: "running", queue: [], queued: 0, mode: "ask", ...extra });

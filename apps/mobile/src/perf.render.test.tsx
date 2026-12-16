@@ -18,7 +18,7 @@ import { bindHooks, createOctetStore } from "./store";
 import { stubSend } from "./testing/fakes";
 import { applyM, k } from "./testing/keys";
 import { info } from "./testing/builders";
-import * as rowWords from "./session";
+import * as rowWords from "./conversationWords";
 
 const BATCHES = 10;
 const EVENTS = 100;

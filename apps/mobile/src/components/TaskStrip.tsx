@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { SessionState } from "../model/session";
-import { goalTurns, queueWords, queuedCount } from "../session";
+import { goalTurns, queueWords, queuedCount } from "../conversationWords";
 import { spacing, themed, type, type Theme } from "../theme";
 
 interface TaskStripProps {

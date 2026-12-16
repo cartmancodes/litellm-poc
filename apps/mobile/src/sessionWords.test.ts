@@ -1,4 +1,4 @@
-import { clipLabel, folderName, poseOf, sessionName, sessionPose } from "./sessions";
+import { clipLabel, folderName, poseOf, sessionName, sessionPose } from "./sessionWords";
 import { info } from "./testing/builders";
 
 

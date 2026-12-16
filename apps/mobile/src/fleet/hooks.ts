@@ -1,4 +1,6 @@
-// The app's Fleet, given to screens by `HubContext` (app/_layout.tsx), and the hooks that read it.
+// The app's Fleet (`fleet`), the context that gives screens a Fleet (`FleetContext`), and the hooks
+// that read it. The context's default is the app's Fleet, which the app never replaces: only tests
+// provide another.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { HubClient } from "../client/HubClient";
@@ -13,18 +15,18 @@ export const LIVE_PULL_MS = 1_000;
 export const REFRESH_MAX_MS = 8_000;
 
 /** The app's Macs. */
-export const hub = new Fleet();
+export const fleet = new Fleet();
 
-export const HubContext = createContext<Fleet>(hub);
+export const FleetContext = createContext<Fleet>(fleet);
 
-export const useHubController = (): Fleet => useContext(HubContext);
+export const useFleet = (): Fleet => useContext(FleetContext);
 
 /** One part of the snapshot. `pick` must return a part as it is (each keeps its identity while
  * it is the same) or a primitive: the hook renders again only when that changes. */
 function useFleetPart<T>(pick: (snapshot: FleetSnapshot) => T): T {
-  const fleet = useHubController();
-  const get = () => pick(fleet.snapshot());
-  return useSyncExternalStore(fleet.subscribe, get, get);
+  const current = useFleet();
+  const get = () => pick(current.snapshot());
+  return useSyncExternalStore(current.subscribe, get, get);
 }
 
 export const useFleetStatus = (): HubStatus => useFleetPart((s) => s.status);
@@ -59,14 +61,14 @@ export function useMacNames(): ReadonlyMap<string, string> {
 
 /** The connection by Mac, for code that holds a session key: the Fleet's `links`, one object
  * that resolves each Mac at the call, so nothing that holds it renders again as Macs come or go. */
-export const useLinks = (): Links => useHubController().links;
+export const useLinks = (): Links => useFleet().links;
 
 /** The connection to Mac `mac`; null for none, and for a Mac with no link. Renders again only when
  * that Mac's connection changes (it is paired again, or goes). */
 export function useClient(mac: string | null): HubClient | null {
-  const fleet = useHubController();
-  const get = () => (mac === null ? null : fleet.links.client(mac));
-  return useSyncExternalStore(fleet.subscribe, get, get);
+  const current = useFleet();
+  const get = () => (mac === null ? null : current.links.client(mac));
+  return useSyncExternalStore(current.subscribe, get, get);
 }
 
 const NO_PULL: ReadonlyMap<string, PullKind> = new Map();
@@ -80,7 +82,7 @@ const NO_PULL: ReadonlyMap<string, PullKind> = new Map();
  * function while the Fleet is.
  */
 export function useFleetRefresh(): { refreshing: boolean; refresh: () => void } {
-  const fleet = useHubController();
+  const current = useFleet();
   const ready = useReadyMacs();
   // The Macs a pull waits for, and what each was asked. Empty when no pull is out.
   const [pull, setPull] = useState(NO_PULL);
@@ -89,11 +91,11 @@ export function useFleetRefresh(): { refreshing: boolean; refresh: () => void } 
   // answers).
   const [round, setRound] = useState(NO_PULL);
   const refresh = useCallback(() => {
-    const asked = fleet.pull();
+    const asked = current.pull();
     if (asked.size === 0) return;
     setPull(asked);
     setRound(asked);
-  }, [fleet]);
+  }, [current]);
   const pulling = pull.size > 0;
   useEffect(() => {
     if (!pulling) return;
@@ -106,12 +108,12 @@ export function useFleetRefresh(): { refreshing: boolean; refresh: () => void } 
       setTimeout(() => settle((_, kind) => kind !== "live"), LIVE_PULL_MS),
       setTimeout(() => settle((_, kind) => kind !== "connect"), REFRESH_MAX_MS),
     ];
-    const offs = [...round].flatMap(([id, kind]) => (kind === "live" ? [fleet.onListed(id, () => settle((other) => other !== id))] : []));
+    const offs = [...round].flatMap(([id, kind]) => (kind === "live" ? [current.onListed(id, () => settle((other) => other !== id))] : []));
     return () => {
       for (const timer of timers) clearTimeout(timer);
       for (const off of offs) off();
     };
-  }, [round, pulling, fleet]);
+  }, [round, pulling, current]);
   // A Mac that was tried answered: it is done, so a later drop does not bring the spinner back.
   if ([...pull].some(([id, kind]) => kind === "connect" && ready.has(id))) {
     setPull((p) => {

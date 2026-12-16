@@ -30,8 +30,8 @@ import { useGoBack } from "../src/hooks/useGoBack";
 import { FIELD_CHARS, field } from "../src/model/text";
 import { useSend } from "../src/send";
 import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
-import { sessionName } from "../src/sessions";
-import { entriesNow, octetStore, useApprovals, useEntries, useHub } from "../src/store";
+import { sessionName } from "../src/sessionWords";
+import { entriesNow, octetStore, useApprovals, useEntries, useLinkState } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
@@ -97,7 +97,7 @@ export default function Changes() {
   // No id, or one that is not a key, names no session on any Mac: nothing is asked of a Mac,
   // and the screen has no link of its own to show (it never borrows another Mac's).
   const known = macId !== null;
-  const hub = useHub(macId ?? "");
+  const hub = useLinkState(macId ?? "");
   const focused = useIsFocused();
   const send = useSend(id);
   const alive = useAlive();

@@ -14,7 +14,7 @@ import Sessions from "../../app/index";
 import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
 import { LiveApiContext, type LiveApi } from "../activity";
 import type { KeyPair } from "../client/noise";
-import { HubContext, Fleet, TOKEN_KEY, tokenKeyOf } from "../hub";
+import { FleetContext, Fleet, TOKEN_KEY, tokenKeyOf } from "../fleet";
 import { saveSettings } from "../persist";
 import type { SessionInfo } from "../protocol";
 import { octetStore } from "../store";
@@ -69,14 +69,14 @@ export async function mount(url: string, routes: Record<string, ComponentType>, 
   const Layout = () =>
     live ? (
       <LiveApiContext.Provider value={live}>
-        <HubContext.Provider value={hub}>
+        <FleetContext.Provider value={hub}>
           <RootLayout />
-        </HubContext.Provider>
+        </FleetContext.Provider>
       </LiveApiContext.Provider>
     ) : (
-      <HubContext.Provider value={hub}>
+      <FleetContext.Provider value={hub}>
         <RootLayout />
-      </HubContext.Provider>
+      </FleetContext.Provider>
     );
   const view = renderRouter(
     {

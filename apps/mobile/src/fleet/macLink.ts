@@ -8,7 +8,7 @@ import { connectStore, type OctetStore } from "../store";
 import type { Schedule } from "../util/schedule";
 import { settleOnce } from "../util/settle";
 
-/** One paired Mac, as screens show it. Its link's state is the store's (`useHub`, `useTried`):
+/** One paired Mac, as screens show it. Its link's state is the store's (`useLinkState`, `useTried`):
  * kept in one place, so no screen can read two that disagree. */
 export interface MacInfo {
   /** The phone's id for the pairing: every key of the Mac's sessions starts `<id>/`. */

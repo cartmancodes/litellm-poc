@@ -4,7 +4,7 @@ import { memo, useEffect, useRef } from "react";
 import { useLatest } from "../hooks/useLatest";
 import { openSession } from "../navigation";
 import type { SessionInfo } from "../protocol";
-import { sessionName } from "../sessions";
+import { sessionName } from "../sessionWords";
 import { useListedMacs, useSessions, type ListedSession } from "../store";
 import { showToast } from "../toast";
 

@@ -3,13 +3,13 @@
 // where the pairings come from, how pairing and unpairing keep them, and what the app's lifecycle
 // does to every link. No JSX here; `app/_layout.tsx` provides the Fleet to screens.
 //
-// The parts are in src/fleet/: the keychain (`keychain.ts`), one link (`macLink.ts`), push
-// registration (`push.ts`), background sends (`handOver.ts`), the approve link's session
+// The parts are the files beside this one: the keychain (`keychain.ts`), one link (`macLink.ts`),
+// push registration (`push.ts`), background sends (`handOver.ts`), the approve link's session
 // (`resolve.ts`), the pairing in flight (`pairingAttempt.ts`), the Fleet (`fleet.ts`) and the hooks
-// (`hooks.ts`). This module names them all, as it always has.
-export { TOKEN_KEY, tokenKey, tokenKeyOf, type Keychain, type KeyStore } from "./fleet/keychain";
-export { MacLink, type MacInfo } from "./fleet/macLink";
-export type { PushResult } from "./fleet/push";
+// (`hooks.ts`). Importers take them from here, as `src/fleet`.
+export { TOKEN_KEY, tokenKey, tokenKeyOf, type Keychain, type KeyStore } from "./keychain";
+export { MacLink, type MacInfo } from "./macLink";
+export type { PushResult } from "./push";
 export {
   APPROVE_WAIT_MS,
   Fleet,
@@ -22,14 +22,14 @@ export {
   type FleetSnapshot,
   type HubStatus,
   type PairResult,
-} from "./fleet/fleet";
+} from "./fleet";
 export {
-  HubContext,
-  hub,
+  FleetContext,
+  fleet,
   useClient,
   useFleetRefresh,
   useFleetStatus,
-  useHubController,
+  useFleet,
   useIsPaired,
   useLinks,
   useMac,
@@ -38,4 +38,4 @@ export {
   useNotice,
   useNotices,
   useOffer,
-} from "./fleet/hooks";
+} from "./hooks";

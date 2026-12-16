@@ -32,7 +32,7 @@ import { type BatchItem, HubClient, type SocketFactory } from "../src/client/Hub
 import { activityRegistration } from "../src/activityModel";
 import { sendVia } from "../src/send";
 import { fromHex, parsePairLink, type PairLink } from "../src/client/link";
-import { Fleet, type Keychain } from "../src/hub";
+import { Fleet, type Keychain } from "../src/fleet";
 import { newKeyPair, type KeyPair } from "../src/client/noise";
 import { secureSocketFactory, type LinkKeys } from "../src/client/secureSocket";
 import { keyOf, tapKey, type Links } from "../src/macs";

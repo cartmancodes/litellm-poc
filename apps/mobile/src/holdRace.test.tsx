@@ -14,8 +14,8 @@ import { k, sessionPath } from "./testing/keys";
 import { info } from "./testing/builders";
 
 const mockStale = { client: { state: "ready" } };
-jest.mock("./hub", () => {
-  const actual = jest.requireActual<typeof import("./hub")>("./hub");
+jest.mock("./fleet", () => {
+  const actual = jest.requireActual<typeof import("./fleet")>("./fleet");
   return { ...actual, useClient: (mac: string | null) => (mac === null ? null : mockStale.client) };
 });
 

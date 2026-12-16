@@ -50,7 +50,7 @@ export interface LiveApi {
 /** The app's native module: a no-op wherever there is none. */
 export const nativeLive: LiveApi = octetLive;
 
-/** What the controller needs of the Fleet (src/hub.ts). */
+/** What the controller needs of the Fleet (src/fleet). */
 export interface ActivityFleet extends DenyFleet {
   /** `status` is "loading" until the saved pairings are read; `macs` are the pairings, in order. */
   snapshot(): { status: string; macs: readonly { id: string; channel: string }[] };

@@ -5,7 +5,7 @@
 import { useCallback } from "react";
 
 import { Refusal, type AnswerOf, type RequestBody, type Send } from "./client/HubClient";
-import { useLinks } from "./hub";
+import { useLinks } from "./fleet";
 import { splitKey, type Links } from "./macs";
 import { UNREACHABLE, WRONG } from "./words";
 

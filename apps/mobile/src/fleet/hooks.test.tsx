@@ -9,7 +9,7 @@ import { settle } from "../testing/async";
 import { TOKEN, info } from "../testing/builders";
 import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "../testing/fakes";
 import { Fleet } from "./fleet";
-import { HubContext, LIVE_PULL_MS, REFRESH_MAX_MS, useFleetRefresh } from "./hooks";
+import { FleetContext, LIVE_PULL_MS, REFRESH_MAX_MS, useFleetRefresh } from "./hooks";
 import { tokenKeyOf } from "./keychain";
 
 const RELAY = "relay.example.test";
@@ -72,7 +72,7 @@ async function rig({ paired = true }: { paired?: boolean } = {}) {
       clock.advance(50);
       await settle();
     });
-  const wrapper = ({ children }: { children: ReactNode }) => <HubContext.Provider value={fleet}>{children}</HubContext.Provider>;
+  const wrapper = ({ children }: { children: ReactNode }) => <FleetContext.Provider value={fleet}>{children}</FleetContext.Provider>;
   const hook = await renderHook(() => useFleetRefresh(), { wrapper });
   const pull = () => act(async () => hook.result.current.refresh());
   const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));

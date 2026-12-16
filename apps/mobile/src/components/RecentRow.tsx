@@ -2,7 +2,7 @@ import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { startedAgo, type RecentItem } from "../recent";
-import { clipLabel, engineName, sessionName } from "../sessions";
+import { clipLabel, engineName, sessionName } from "../sessionWords";
 import { dim, radius, spacing, type, useTheme } from "../theme";
 
 interface RecentRowProps {

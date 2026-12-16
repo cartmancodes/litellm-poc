@@ -8,11 +8,11 @@ import { HubBanner } from "../src/components/HubBanner";
 import { RecentRow } from "../src/components/RecentRow";
 import { useAlive } from "../src/hooks/useAlive";
 import { failure, sendTo, type Failure } from "../src/send";
-import { useLinks, useMacNames } from "../src/hub";
+import { useLinks, useMacNames } from "../src/fleet";
 import type { RecentInfo } from "../src/protocol";
 import { mergeRecent, recentItems, recentKey, type RecentItem } from "../src/recent";
 import { useOpenStarted, useStartSession } from "../src/start";
-import { useConnecting, useHub, useReadyMacs } from "../src/store";
+import { useConnecting, useLinkState, useReadyMacs } from "../src/store";
 import { spacing, type, useTheme } from "../src/theme";
 import { StatusLine } from "../src/ui";
 
@@ -48,7 +48,7 @@ export default function Recent() {
   const only = several ? undefined : names.keys().next().value;
   const ready = useReadyMacs();
   const connecting = useConnecting();
-  const onlyHub = useHub(only ?? "");
+  const onlyHub = useLinkState(only ?? "");
   const focused = useIsFocused();
   const [loaded, setLoaded] = useState<Loaded>({ byMac: new Map(), pulling: false });
   // The newest request to each Mac: only its answer is kept. And the Macs still to answer.

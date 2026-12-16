@@ -14,7 +14,7 @@ const DENIES_SEEN = 64;
 export const DENIES_HELD = 16;
 export const DENY_MAX_AGE_MS = 10 * 60_000;
 
-/** What Deny needs of the Fleet (src/hub.ts). */
+/** What Deny needs of the Fleet (src/fleet). */
 export interface DenyFleet {
   /** `status` is "loading" until the saved pairings are read. */
   snapshot(): { status: string };

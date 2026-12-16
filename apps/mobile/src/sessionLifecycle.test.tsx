@@ -24,7 +24,7 @@ jest.mock("expo-router", () => {
 
 const mockLinks = { client: jest.fn() };
 const mockClient = { name: "client" };
-jest.mock("./hub", () => ({
+jest.mock("./fleet", () => ({
   useLinks: () => mockLinks,
   useClient: (mac: string | null) => (mac === null ? null : mockClient),
 }));

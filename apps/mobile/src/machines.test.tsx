@@ -12,7 +12,7 @@ import Session from "../app/session/[id]";
 import Settings from "../app/settings";
 import Usage from "../app/usage";
 import { channelOf } from "./testing/fakes";
-import { tokenKeyOf } from "./hub";
+import { tokenKeyOf } from "./fleet";
 import { keyOf } from "./macs";
 import { loadSettings } from "./persist";
 import { MACS, hearOn, launchMacs, mount, pairedMacs, socketTo, type Rig } from "./testing/screenRig";

@@ -10,7 +10,7 @@ import { settle } from "./testing/async";
 import { turnOffNotifications } from "./testing/push";
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
-import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from "./hub";
+import { Fleet, NOT_FROM_THAT_MAC, TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from "./fleet";
 import { MAC_ID, TOO_MANY_MACS, keyOf, macStatus } from "./macs";
 import { SETTINGS_KEY, forgetSettings, loadSettings, saveSettings } from "./persist";
 import { createOctetStore } from "./store";

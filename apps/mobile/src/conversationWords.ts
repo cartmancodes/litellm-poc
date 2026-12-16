@@ -7,7 +7,7 @@ import type { PoseName } from "./mascot/poses";
 import type { SessionState } from "./model/session";
 import type { Entry } from "./model/transcript";
 import type { CatalogInfo, Engine, GoalInfo, Mode, Phase, SessionInfo } from "./protocol";
-import { phaseWords } from "./sessions";
+import { phaseWords } from "./sessionWords";
 
 /** A theme colour role, by name. */
 export type Tone = "accent" | "fg" | "muted" | "amber";

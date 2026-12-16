@@ -8,7 +8,7 @@ import { Alert, AppState, type AlertButton } from "react-native";
 
 import Settings from "../app/settings";
 import { drawerStore, closeDrawer } from "./drawer";
-import { tokenKeyOf } from "./hub";
+import { tokenKeyOf } from "./fleet";
 import { forgetSettings, loadSettings, saveSettings } from "./persist";
 import { FakeLive } from "./testing/liveRig";
 import { launch, pairedStorage } from "./testing/screenRig";
@@ -26,10 +26,10 @@ jest.mock("expo-constants", () => ({
   },
 }));
 
-// The real measurement takes seconds; its own test runs it (src/dev/cryptoBench.test.ts).
+// The real measurement takes seconds; its own test runs it (src/diagnostics/cryptoBench.test.ts).
 const measured = () => ({ handshakeMs: 12.34, megabytesPerSecond: 45.67 });
 let mockBench: () => { handshakeMs: number; megabytesPerSecond: number } = measured;
-jest.mock("./dev/cryptoBench", () => ({ runCryptoBench: () => mockBench() }));
+jest.mock("./diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench() }));
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const notifications = Notifications as jest.Mocked<typeof Notifications>;

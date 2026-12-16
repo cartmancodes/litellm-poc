@@ -8,7 +8,7 @@ import { clearParsed } from "../markdown/blocks";
 import { EMPTY_VIEW, type PendingApproval, type SessionState, type SessionView, type TurnEnd } from "../model/session";
 import type { Entry } from "../model/transcript";
 import type { CatalogInfo } from "../protocol";
-import type { SessionHead } from "../session";
+import type { SessionHead } from "../conversationWords";
 import { hideToastOf } from "../toast";
 import { NO_SENT, createOctetStore, type OctetStore } from "./core";
 import type { ListedSession } from "./rows";
@@ -110,7 +110,7 @@ export function bindHooks(store: OctetStore) {
         }),
       ),
     /** The link to `mac`. */
-    useHub: (mac: string): HubState => useStore(store, (s) => s.hubs.get(mac) ?? "offline"),
+    useLinkState: (mac: string): HubState => useStore(store, (s) => s.hubs.get(mac) ?? "offline"),
     /** Whether Mac `mac`'s link has ended an attempt of its run (see `OctetState.tried`). */
     useTried: (mac: string): boolean => useStore(store, (s) => s.tried.has(mac)),
     /** Some Mac's link is connecting (or saying hello). */
@@ -162,7 +162,7 @@ export const {
   useApprovals,
   useCatalog,
   useCatalogs,
-  useHub,
+  useLinkState,
   useTried,
   useConnecting,
   useReadyMacs,

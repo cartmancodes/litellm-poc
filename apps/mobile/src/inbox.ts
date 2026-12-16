@@ -3,9 +3,9 @@
 import { foldCommand } from "./model/command";
 import { isHubClipped, isMoreFiles } from "./model/text";
 import type { ApprovalInfo, SessionInfo } from "./protocol";
-import { clipLabel, phaseWords, sessionName, sessionPose } from "./sessions";
+import { clipLabel, phaseWords, sessionName, sessionPose } from "./sessionWords";
 
-export type Tone = "amber" | "accent" | "muted";
+export type CardTone = "amber" | "accent" | "muted";
 
 /** One card. */
 export interface InboxItem {
@@ -21,7 +21,7 @@ export interface InboxItem {
   ago: string;
   /** "● Bash · cargo test", "● THINKING · claude", "studio-mac · claude". */
   status: string;
-  statusTone: Tone;
+  statusTone: CardTone;
   /** The muted excerpt under the status. */
   line: string;
   /** An approval's files, as its gist has them (at most three, then "+N more"): each drawn on its
@@ -269,7 +269,7 @@ export interface DrawerRow {
   name: string;
   /** "approve", "question", a phase word ("thinking"), "done", or how long ago; empty when none is known. */
   status: string;
-  tone: Tone;
+  tone: CardTone;
 }
 
 /** A Mac's header in the drawer, over its sessions: with several Macs only. */

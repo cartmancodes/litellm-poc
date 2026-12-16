@@ -3,10 +3,10 @@
 import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 
-import { useMac } from "../hub";
+import { useMac } from "../fleet";
 import { drawerRowLabel, type DrawerRow } from "../inbox";
 import { macStatus } from "../macs";
-import { useHub, useTried } from "../store";
+import { useLinkState, useTried } from "../store";
 import { radius, spacing, themed, type, type Theme } from "../theme";
 
 function makeSheet(theme: Theme) {
@@ -93,7 +93,7 @@ type MacRowProps = Omit<RowProps, "online" | "grouped">;
  * draws only that Mac's rows again. */
 export const MacRow = memo(
   function MacRow({ row, selected, onOpen }: MacRowProps) {
-    const online = useHub(row.mac ?? "") === "ready";
+    const online = useLinkState(row.mac ?? "") === "ready";
     return <SessionRow row={row} selected={selected} online={online} grouped onOpen={onOpen} />;
   },
   (a: MacRowProps, b: MacRowProps) => sameData(a.row, b.row) && a.selected === b.selected && a.onOpen === b.onOpen,
@@ -104,7 +104,7 @@ export const MacRow = memo(
 export const MacHeader = memo(function MacHeader({ mac }: { mac: string }) {
   const s = useRowStyles();
   const info = useMac(mac);
-  const hub = useHub(mac);
+  const hub = useLinkState(mac);
   const tried = useTried(mac);
   if (!info) return null;
   const word = macStatus(hub, tried);

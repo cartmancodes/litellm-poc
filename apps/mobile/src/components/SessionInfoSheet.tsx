@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import type { CatalogInfo, Phase } from "../protocol";
 import { rawOf } from "../macs";
-import { engineModel, headMode, type SessionHead } from "../session";
+import { engineModel, headMode, type SessionHead } from "../conversationWords";
 import { spacing, themed, type, type Theme } from "../theme";
 import { Button, Label, Sheet } from "../ui";
 import { useAction } from "../hooks/useAction";

@@ -6,7 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { fromHex } from "./client/link";
 import { newKeyPair } from "./client/noise";
-import { Fleet, tokenKeyOf, type Keychain } from "./hub";
+import { Fleet, tokenKeyOf, type Keychain } from "./fleet";
 import { usePairing } from "./pairing";
 import { createOctetStore } from "./store";
 import { settle } from "./testing/async";

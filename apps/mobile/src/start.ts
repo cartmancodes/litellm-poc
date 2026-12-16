@@ -8,11 +8,11 @@ import { useAction, type Action } from "./hooks/useAction";
 import { useAlive } from "./hooks/useAlive";
 import { useLatest } from "./hooks/useLatest";
 import { sendTo, useSendTo, type Send } from "./send";
-import { useLinks } from "./hub";
+import { useLinks } from "./fleet";
 import { openSession } from "./navigation";
 import type { RecentInfo } from "./protocol";
 import { recentItems, tmuxOfAck, workspaceChoices } from "./recent";
-import { useHub, useSessions } from "./store";
+import { useLinkState, useSessions } from "./store";
 import { showToast } from "./toast";
 
 export type StartBody = Extract<RequestBody, { type: "start" }>;
@@ -69,7 +69,7 @@ export interface StartSession {
  */
 export function useStartSession(onListed: (sessionId: string) => void, mac?: string): StartSession {
   const links = useLinks();
-  const hub = useHub(mac ?? "");
+  const hub = useLinkState(mac ?? "");
   const sessions = useSessions();
   // The Mac of the start being sent: read by the send below as `run` calls it.
   const target = useRef(mac);
@@ -175,7 +175,7 @@ export interface Workspaces {
 export function useWorkspaceChoices(mac: string | undefined): Workspaces {
   const send = useSendTo(mac);
   const alive = useAlive();
-  const hub = useHub(mac ?? "");
+  const hub = useLinkState(mac ?? "");
   const sessions = useSessions();
   // What each Mac answered, kept by Mac: a late answer of a Mac chosen before is that Mac's alone.
   const [answers, setAnswers] = useState<ReadonlyMap<string | undefined, { items: RecentInfo[] }>>(NO_ANSWERS);

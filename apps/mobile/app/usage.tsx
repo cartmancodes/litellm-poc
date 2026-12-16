@@ -10,12 +10,12 @@ import { rawOf } from "../src/macs";
 import { field } from "../src/model/text";
 import type { SessionInfo } from "../src/protocol";
 import { useSend } from "../src/send";
-import { engineModel, shortId } from "../src/session";
+import { engineModel, shortId } from "../src/conversationWords";
 import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
-import { sessionName } from "../src/sessions";
+import { sessionName } from "../src/sessionWords";
 import {
   useCatalog,
-  useHub,
+  useLinkState,
   useJournals,
   useSessionHead,
   useSessionInfo,
@@ -111,7 +111,7 @@ export default function Usage() {
   const journals = useJournals(id);
   const rows = useUsageRows();
   // A route id that is not a key names no session: no link of its own, and never another Mac's.
-  const hub = useHub(macId ?? "");
+  const hub = useLinkState(macId ?? "");
 
   const send = useSend(id);
   const desk = useDeskCommand(id, send);

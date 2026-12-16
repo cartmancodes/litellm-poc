@@ -6,10 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { closeDrawer, useDrawerOpen } from "../drawer";
 import { tickAgo, useAgoClock } from "../agoClock";
-import { useMacNames } from "../hub";
+import { useMacNames } from "../fleet";
 import { drawerList, drawerSub, type DrawerItem } from "../inbox";
 import { isSessionPath, openSession } from "../navigation";
-import { useHub, useSessions } from "../store";
+import { useLinkState, useSessions } from "../store";
 import { dark, scrim, spacing, themed, type, type Theme } from "../theme";
 import { MacHeader, MacRow, NOT_SELECTED, SELECTED, SessionRow, rowStyle, useRowStyles } from "./DrawerRows";
 
@@ -108,7 +108,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
   const names = useMacNames();
   const several = names.size > 1;
   const only = several ? "" : (names.keys().next().value ?? "");
-  const hub = useHub(only);
+  const hub = useLinkState(only);
   const online = !several && hub === "ready";
   const mac = names.get(only) ?? "Mac";
 

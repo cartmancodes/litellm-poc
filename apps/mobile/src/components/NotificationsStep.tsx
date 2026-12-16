@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { useHubController } from "../hub";
+import { useFleet } from "../fleet";
 import { useAlive } from "../hooks/useAlive";
 import { useSingleFlight } from "../hooks/useSingleFlight";
 import { Mascot } from "../mascot/Mascot";
@@ -14,7 +14,7 @@ import { Button } from "../ui";
 export function NotificationsStep() {
   const theme = useTheme();
   const router = useRouter();
-  const hub = useHubController();
+  const hub = useFleet();
   const alive = useAlive();
   const [error, setError] = useState<string | null>(null);
 

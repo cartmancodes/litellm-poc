@@ -8,9 +8,9 @@ import { showCode } from "../src/client/noise";
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { NotificationsStep } from "../src/components/NotificationsStep";
 import { useGoBack } from "../src/hooks/useGoBack";
-import { useFleetStatus, useHubController, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/hub";
+import { useFleet, useFleetStatus, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/fleet";
 import { usePairing } from "../src/pairing";
-import { useHub } from "../src/store";
+import { useLinkState } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
 import { Button } from "../src/ui";
 import { confirmUnpair } from "../src/unpair";
@@ -34,7 +34,7 @@ const CORNER_LINE = 3;
 export default function Pair() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const hub = useHubController();
+  const hub = useFleet();
   const notice = useNotice();
   const offer = useOffer();
   const macs = useMacs();
@@ -222,7 +222,7 @@ interface PairedRowProps {
 const PairedRow = memo(function PairedRow({ mac, hub, unpairable }: PairedRowProps) {
   const theme = useTheme();
   const unpair = useCallback(() => confirmUnpair(mac.macName, () => void hub.unpair(mac.id)), [hub, mac.id, mac.macName]);
-  const online = useHub(mac.id) === "ready";
+  const online = useLinkState(mac.id) === "ready";
   return (
     <View style={[styles.mac, styles.macRow]}>
       <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>

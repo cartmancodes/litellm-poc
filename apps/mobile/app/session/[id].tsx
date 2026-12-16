@@ -13,18 +13,18 @@ import { TranscriptRow } from "../../src/components/TranscriptRow";
 import { clearEdgeBottom, setEdgeBottom, useDrawerOpen } from "../../src/drawer";
 import { useFollow } from "../../src/hooks/useFollow";
 import { useGoBack } from "../../src/hooks/useGoBack";
-import { useMac } from "../../src/hub";
+import { useMac } from "../../src/fleet";
 import type { Entry } from "../../src/model/transcript";
 import { useSend } from "../../src/send";
-import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/session";
+import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/conversationWords";
 import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../../src/sessionLifecycle";
-import { poseOf } from "../../src/sessions";
+import { poseOf } from "../../src/sessionWords";
 import {
   octetStore,
   useApprovals,
   useCatalog,
   useEntries,
-  useHub,
+  useLinkState,
   useListed,
   useSessionInfo,
   useSessionState,
@@ -65,7 +65,7 @@ export default function Session() {
   // A route id that is not a key names no session on any Mac: the screen shows it gone, and has
   // no link of its own to show (it never borrows another Mac's).
   const listed = useListed(macId ?? "");
-  const hub = useHub(macId ?? "");
+  const hub = useLinkState(macId ?? "");
   const taskOpen = useTaskOpen();
   const approvals = useApprovals(id);
   const catalog = useCatalog(id);

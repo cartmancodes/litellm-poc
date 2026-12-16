@@ -11,7 +11,7 @@ import { HubBanner } from "../src/components/HubBanner";
 import { InboxCard } from "../src/components/InboxCard";
 import type { HubState } from "../src/client/HubClient";
 import { openDrawer, useDrawerOpen } from "../src/drawer";
-import { useFleetRefresh, useMacNames, useMacs } from "../src/hub";
+import { useFleetRefresh, useMacNames, useMacs } from "../src/fleet";
 import { inboxOf, type InboxItem } from "../src/inbox";
 import { fleetLine } from "../src/macs";
 import { Mascot } from "../src/mascot/Mascot";

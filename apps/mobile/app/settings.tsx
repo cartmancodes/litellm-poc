@@ -10,10 +10,10 @@ import { LiveActivityCard } from "../src/components/settings/LiveActivityCard";
 import { MachinesCard } from "../src/components/settings/MachinesCard";
 import { NotifyCard } from "../src/components/settings/NotifyCard";
 import { styles as cards } from "../src/components/settings/styles";
-import { runCryptoBench } from "../src/dev/cryptoBench";
+import { runCryptoBench } from "../src/diagnostics/cryptoBench";
 import { openDrawer } from "../src/drawer";
 import { useAlive } from "../src/hooks/useAlive";
-import { useHubController, useMacs, useNotices } from "../src/hub";
+import { useFleet, useMacs, useNotices } from "../src/fleet";
 import { loadSettings, type Settings as Saved } from "../src/persist";
 import { layout, spacing, type, useTheme } from "../src/theme";
 import { Button, Card, ScreenHeader } from "../src/ui";
@@ -28,7 +28,7 @@ const FOOTER = "reaches your Macs through a relay, end-to-end encrypted.";
 export default function Settings() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const hub = useHubController();
+  const hub = useFleet();
   const alive = useAlive();
   // What is saved: null until read, then redrawn by every write (this screen's and any other's). A
   // read that failed holds nothing, so until one succeeds the screen draws the defaults `loadSettings`

@@ -11,7 +11,7 @@ import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
 import { closeDrawer, openDrawer } from "./drawer";
 import { saveSettings } from "./persist";
 import type { SessionInfo, StateInfo, ToolData } from "./protocol";
-import * as words from "./session";
+import * as words from "./conversationWords";
 import * as cardWords from "./inbox";
 import { octetStore } from "./store";
 import { applyM, k, sessionPath } from "./testing/keys";

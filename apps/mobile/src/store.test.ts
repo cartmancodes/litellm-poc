@@ -1200,11 +1200,11 @@ describe("selectors", () => {
     expect(renders).toBeGreaterThan(base);
   });
 
-  it("useApprovals and useHub select their parts", async () => {
+  it("useApprovals and useLinkState select their parts", async () => {
     const hooks = bindHooks(store);
     applyM([stateFrame("a", { approvals: [{ id: 1, summary: { action: "x", files: [], scope: "s" } }] })]);
     const approvals = await renderHook(() => hooks.useApprovals(k("a")));
-    const hub = await renderHook(() => hooks.useHub(M));
+    const hub = await renderHook(() => hooks.useLinkState(M));
     expect(approvals.result.current.map((x) => x.id)).toEqual([1]);
     expect(hub.result.current).toBe("offline");
     await act(() => {

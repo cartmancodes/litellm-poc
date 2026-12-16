@@ -2,7 +2,7 @@ import { memo, useCallback, useState } from "react";
 
 import { useAlive } from "../../hooks/useAlive";
 import { useOneAtATime } from "../../hooks/useSingleFlight";
-import { useHubController } from "../../hub";
+import { useFleet } from "../../fleet";
 import { NO_PROJECT_ID, projectId } from "../../notifications";
 import type { PushKinds } from "../../protocol";
 import { Card, StatusLine } from "../../ui";
@@ -22,7 +22,7 @@ interface NotifyCardProps {
  * its ack; meanwhile every switch waits and the line under them says what is being done, and a
  * refusal leaves its words there. */
 export const NotifyCard = memo(function NotifyCard({ notifications, kinds, notice }: NotifyCardProps) {
-  const hub = useHubController();
+  const hub = useFleet();
   const alive = useAlive();
   const [pushError, setPushError] = useState<string | null>(null);
   /** The switch is being worked on: "on" or "off"; null when idle. */

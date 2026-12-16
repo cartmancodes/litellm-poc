@@ -11,7 +11,7 @@ import { clearEdgeBottom, closeDrawer, drawerStore, openDrawer, setEdgeBottom } 
 import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
 import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
-import { TOKEN_KEY } from "./hub";
+import { TOKEN_KEY } from "./fleet";
 import { dark, light } from "./theme";
 import { k, sessionPath } from "./testing/keys";
 import { gist, info, waiting } from "./testing/builders";

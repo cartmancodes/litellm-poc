@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 
 import type { ActivityState, ActivityTokenEvent, DenyEvent, StartTokenEvent, Subscription, WidgetEntry } from "../../modules/octet-live";
 import { LiveActivity, type LiveApi } from "../activity";
-import { Fleet, tokenKeyOf } from "../hub";
+import { Fleet, tokenKeyOf } from "../fleet";
 import type { SessionInfo } from "../protocol";
 import { forgetSettings, saveSettings } from "../persist";
 import { createOctetStore } from "../store";

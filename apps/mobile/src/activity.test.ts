@@ -14,7 +14,7 @@ import { channelOf } from "./testing/fakes";
 import { MINI, MINI_NAME, RELAY, STUDIO, STUDIO_NAME, rig, urlOf, type LiveRig } from "./testing/liveRig";
 import { settle } from "./testing/async";
 import { info } from "./testing/builders";
-import { HAND_OVER_MS, tokenKeyOf } from "./hub";
+import { HAND_OVER_MS, tokenKeyOf } from "./fleet";
 import * as persist from "./persist";
 import { loadSettings, saveSettings } from "./persist";
 

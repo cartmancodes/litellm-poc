@@ -8,10 +8,10 @@
 // The parts are in src/store/: the rows (`rows.ts`), the store (`core.ts`), what a commit of
 // batches does to it (`batches.ts`), the feed from each client (`feed.ts`), the streamed views
 // (`views.ts`) and the hooks (`hooks.ts`). This module names them all, as it always has.
-export type { ListedSession } from "./store/rows";
-export { MAX_SENT, createOctetStore, hasEnded, type OctetState, type OctetStore } from "./store/core";
-export { ENDED_KEPT_MS, connectStore, type ConnectOptions } from "./store/feed";
-export { MAX_VIEWS, releaseSession, unwatch, watch } from "./store/views";
+export type { ListedSession } from "./rows";
+export { MAX_SENT, createOctetStore, hasEnded, type OctetState, type OctetStore } from "./core";
+export { ENDED_KEPT_MS, connectStore, type ConnectOptions } from "./feed";
+export { MAX_VIEWS, releaseSession, unwatch, watch } from "./views";
 export {
   bindHooks,
   entriesNow,
@@ -22,7 +22,7 @@ export {
   useConnecting,
   useDraft,
   useEntries,
-  useHub,
+  useLinkState,
   useJournals,
   useListed,
   useListedMacs,
@@ -41,4 +41,4 @@ export {
   useTurns,
   useUsageRows,
   type SessionStatus,
-} from "./store/hooks";
+} from "./hooks";
