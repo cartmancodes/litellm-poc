@@ -5,6 +5,7 @@ import { act, fireEvent } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { screen } from "expo-router/testing-library";
+import { Platform } from "react-native";
 
 import { closeDrawer } from "../drawer";
 import * as inboxWords from "../inbox";
@@ -77,6 +78,23 @@ describe("the Inbox", () => {
       await flush(400);
       await fireEvent.press(inCard("a").getByRole("button", { name: "Allow once for a" }));
       await flush(0);
+      expect(answers(rig)).toEqual([]);
+    });
+
+    it("sends nothing, and says why in the phone's own words, when it has no biometrics set up", async () => {
+      await saveSettings({ faceId: true });
+      const rig = await launch("/", ROUTES, [waiting("a", gist(1))]);
+      await flush(400);
+      auth.isEnrolledAsync.mockResolvedValueOnce(false);
+      await fireEvent.press(inCard("a").getByRole("button", { name: "Allow once for a" }));
+      await flush(0);
+      // `npm test` runs this as iOS and as Android, whose words say biometric unlock.
+      const why =
+        Platform.OS === "ios"
+          ? "Face ID isn't set up on this phone. Turn it off in Settings to allow from here."
+          : "Biometric unlock isn't set up on this phone. Turn it off in Settings to allow from here.";
+      expect(screen.getByText(why)).toBeTruthy();
+      expect(auth.authenticateAsync).not.toHaveBeenCalled();
       expect(answers(rig)).toEqual([]);
     });
 

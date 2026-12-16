@@ -164,15 +164,16 @@ describe("StatusLine", () => {
     expect([dark.fg, light.fg]).toContain(style(words).color);
   });
 
-  onIOS("on iOS, which has no live regions, announces its words when it appears and when they change", async () => {
+  it("on iOS, which has no live regions, announces its words when it appears and when they change; on Android, whose live region speaks them, announces nothing", async () => {
+    const ios = Platform.OS === "ios";
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     announce.mockClear();
     const view = await render(<StatusLine text="Could not save" />);
-    expect(announce.mock.calls).toEqual([["Could not save"]]);
+    expect(announce.mock.calls).toEqual(ios ? [["Could not save"]] : []);
     await view.rerender(<StatusLine text="Could not save" tone="amber" />);
-    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledTimes(ios ? 1 : 0);
     await view.rerender(<StatusLine text="Could not load" tone="amber" />);
-    expect(announce.mock.calls).toEqual([["Could not save"], ["Could not load"]]);
+    expect(announce.mock.calls).toEqual(ios ? [["Could not save"], ["Could not load"]] : []);
   });
 
   it("is muted or amber by its tone, and smaller as a caption", async () => {
