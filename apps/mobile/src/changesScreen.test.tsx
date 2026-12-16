@@ -10,7 +10,6 @@ import Changes from "../app/changes";
 import Session from "../app/session/[id]";
 import Usage from "../app/usage";
 import * as changesWords from "./changes";
-import { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS } from "./changes";
 import type { BatchItem } from "./client/HubClient";
 import { MENU_DISMISS_MS } from "./components/ModelModeMenu";
 import type { FileChange, SessionInfo, ToolData } from "./protocol";
@@ -21,6 +20,8 @@ import { info, journal } from "./testing/builders";
 import { lastReq, requests } from "./testing/replies";
 import { flush } from "./testing/ui";
 import { dark, light, type Theme } from "./theme";
+
+const { ASK_AGAIN, BINARY_NOTE, CLIPPED_NOTE, LOADING_DIFF, NO_TESTS } = changesWords;
 
 const SESSION = "a1b2c3d4";
 const A = (extra: Partial<SessionInfo> = {}) => info(SESSION, { workspace: "/Users/me/Projects/octet", ...extra });
@@ -608,8 +609,10 @@ describe("the list's keys", () => {
     await tap("a");
     await answerDiff(rig, "@@ -1 +1 @@\n+x\n+y\n");
     const keys = jest.spyOn(changesWords, "rowKey");
+    const rows = jest.spyOn(changesWords, "diffRows");
     await tap("b");
     expect(keys.mock.calls.filter((call) => typeof call[1] === "number")).toHaveLength(0);
+    expect(rows).not.toHaveBeenCalled();
   });
 });
 

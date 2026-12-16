@@ -112,6 +112,15 @@ export const BINARY_NOTE = "binary file";
 export const ASK_AGAIN = "Ask for the changes again";
 /** Under a file whose diff has been asked for and has not come. */
 export const LOADING_DIFF = "Loading the diff…";
+/** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
+ * (`not_a_repository`, crates/octet-hub/src/git.rs): the screen's empty state, not a failure. */
+export const NOT_A_REPOSITORY = "This folder isn't a git repository";
+export const NOT_A_REPOSITORY_CODE = "unavailable";
+/** Diffs out at once, at most: the hub runs two git calls at a time and refuses a third as busy. */
+export const DIFFS_AT_ONCE = 2;
+/** A diff the Mac was too busy for is asked for again at most this many times, after this pause. */
+export const BUSY_RETRIES = 3;
+export const BUSY_RETRY_MS = 500;
 /** The most lines of a diff drawn: what the hub sends at most. */
 export const MAX_DIFF_LINES = 2_000;
 

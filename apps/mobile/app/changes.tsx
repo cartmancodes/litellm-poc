@@ -1,6 +1,6 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,28 +9,25 @@ import {
   BINARY_NOTE,
   CLIPPED_NOTE,
   LOADING_DIFF,
+  NOT_A_REPOSITORY,
   NO_TESTS,
   branchLines,
   changeSummary,
   commitScope,
   committedText,
-  diffLines,
-  diffRows,
   lastChecks,
-  matchFile,
   rowKey,
   type ChangeRow,
 } from "../src/changes";
-import type { ChangesAnswer, ListedFile } from "../src/client/answers";
-import { Refusal } from "../src/client/HubClient";
+import { useChangesLoader } from "../src/changesLoader";
+import type { ListedFile } from "../src/client/answers";
 import { CommitSheet, PrSheet } from "../src/components/CommitSheet";
 import { DiffLineRow, DiffNote, FileRow } from "../src/components/FileRow";
 import { HubBanner } from "../src/components/HubBanner";
 import { useAlive } from "../src/hooks/useAlive";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { FIELD_CHARS, field } from "../src/model/text";
-import type { FileChange } from "../src/protocol";
-import { failure, useSend, type Failure } from "../src/send";
+import { useSend } from "../src/send";
 import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
 import { sessionName } from "../src/sessions";
 import { useApprovals, useEntries, useHub } from "../src/store";
@@ -39,52 +36,10 @@ import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
 import { useInboxWhenUnpaired } from "../src/unpair";
 
-/** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
- * (`not_a_repository`, crates/octet-hub/src/git.rs): the screen's empty state, not a failure. */
-const NOT_A_REPOSITORY = "This folder isn't a git repository";
-const NOT_A_REPOSITORY_CODE = "unavailable";
 const LOADING = "Loading changes…";
 const NO_CHANGES = "Nothing changed since the last commit";
-/** Diffs out at once, at most: the hub runs two git calls at a time and refuses a third as busy. */
-const DIFFS_AT_ONCE = 2;
-/** A diff the Mac was too busy for is asked for again at most this many times, after this pause. */
-const BUSY_RETRIES = 3;
-const BUSY_RETRY_MS = 500;
-
-/** What a diff was of: the listed file's lines and status when it was asked for. */
-type Stamp = Pick<FileChange, "add" | "del" | "status">;
-const sameStamp = (a: Stamp, b: Stamp | undefined): boolean =>
-  b !== undefined && a.add === b.add && a.del === b.del && a.status === b.status;
-
-/** A file's diff, by its raw path. A pull forgets them all; any other reload forgets those of
- * closed files and of files whose lines or status changed, and asks again for every open file's,
- * showing the one kept meanwhile (the same counts can hide a new edit). `truncated`: lines past
- * what is drawn. */
-type Diff =
-  | { state: "loading" }
-  | { state: "ready"; of: Stamp; rows: ChangeRow[]; clipped: boolean; truncated: boolean; binary: boolean }
-  | { state: "failed"; text: string };
-
-/** A diff waiting for its turn: the raw path, how often the Mac was too busy for it, and the
- * listing (`loadId`) it was asked under. */
-interface Ask {
-  raw: string;
-  tries: number;
-  under: number;
-}
-
-interface Listing {
-  /** `loading` until the first answer; `norepo` when the workspace is not in a repository. */
-  state: "loading" | "ready" | "norepo";
-  frame: ChangesAnswer | null;
-  /** Whether a load that follows an earlier one is out (the pull spinner). */
-  pulling: boolean;
-  failed: Failure | null;
-}
 
 const NO_FILES: ListedFile[] = [];
-const NONE: ReadonlySet<string> = new Set();
-const NO_DIFFS: ReadonlyMap<string, Diff> = new Map();
 const keyOf = (item: ChangeRow): string => item.key;
 const typeOf = (item: ChangeRow): string => item.kind;
 
@@ -122,12 +77,9 @@ const useStyles = themed(makeStyles);
  * file open) or from Usage's or Session info's "Changes ›": what the session's workspace changed
  * against HEAD, each file's diff on a tap, the last test run (Checks) and the branch.
  *
- * The hub lets a phone ask for a diff only of a path its last `changes` answer on this connection
- * listed, exactly as listed, so the screen asks for the listing whenever the connection is (again)
- * ready, asks for diffs only once it is in, and asks by the raw path the client kept. Diffs are
- * asked for at most two at a time, in order, as the hub runs only two git calls at once; one the
- * hub was too busy for anyway is asked for again, at most three times. Everything the hub sent is
- * drawn cleaned, as plain text; the raw path never is.
+ * What is asked for and when (the listing whenever the connection is again ready, each diff by
+ * the raw path once the listing is in, two at a time) is `ChangesLoader`'s (src/changesLoader.ts).
+ * Everything the hub sent is drawn cleaned, as plain text; the raw path never is.
  *
  * Under the list, Commit opens the commit sheet (Face ID every time, then `commit` of everything
  * in the workspace; off while the Mac can't be reached or an approval waits), and "Open PR on the
@@ -156,195 +108,12 @@ export default function Changes() {
   const lastWorkspace = useLastWorkspace(id);
   const name = sessionName(lastWorkspace);
 
-  const [listing, setListing] = useState<Listing>({ state: "loading", frame: null, pulling: false, failed: null });
-  // The open files and the diffs, with refs for the answers that come later to read.
-  const [expanded, setExpandedState] = useState<ReadonlySet<string>>(NONE);
-  const [diffs, setDiffsState] = useState<ReadonlyMap<string, Diff>>(NO_DIFFS);
-  const expandedRef = useRef(expanded);
-  const diffsRef = useRef(diffs);
-  const setExpanded = useCallback((next: ReadonlySet<string>) => {
-    expandedRef.current = next;
-    setExpandedState(next);
-  }, []);
-  const setDiff = useCallback((path: string, diff: Diff | null) => {
-    const next = new Map(diffsRef.current);
-    if (diff === null) next.delete(path);
-    else next.set(path, diff);
-    diffsRef.current = next;
-    setDiffsState(next);
-  }, []);
-  const keepDiffs = useCallback((keep: (diff: Diff, raw: string) => boolean) => {
-    const next = new Map([...diffsRef.current].filter(([raw, d]) => keep(d, raw)));
-    diffsRef.current = next;
-    setDiffsState(next);
-  }, []);
-  /** The newest `changes` request; an answer or refusal to an older one is dropped (the hub's
-   * "Superseded; ask again" among them). */
-  const loadId = useRef(0);
-  /** The newest listing came on this connection: diffs may be asked for. */
-  const fresh = useRef(false);
-  /** The route's file was looked for in a listing. */
-  const routed = useRef(false);
-  /** The newest listing's files, by raw path. */
-  const listed = useRef<ReadonlyMap<string, ListedFile>>(new Map());
-  /** The newest listing's branch, for the commit toast; null when HEAD is detached. */
-  const branchNow = useRef<string | null>(null);
-
-  /** Diffs waiting for room, oldest first; how many are out; and the pauses before a busy one
-   * is asked for again. Any load clears the queue and the pauses: it asks again for what it needs. */
-  const queue = useRef<Ask[]>([]);
-  const inFlight = useRef(0);
-  const pauses = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const pump = useRef<() => void>(() => undefined);
-  const forgetQueue = useCallback(() => {
-    queue.current = [];
-    for (const pause of pauses.current) clearTimeout(pause);
-    pauses.current.clear();
-  }, []);
-  useEffect(() => forgetQueue, [forgetQueue]);
-
-  /** Sends one diff request, by the raw path. An answer to a request from before the newest load
-   * is dropped. Busy is asked again after a pause, up to `BUSY_RETRIES` times, then shown. */
-  const sendDiff = useCallback(
-    (ask: Ask) => {
-      const { raw, under } = ask;
-      const of = listed.current.get(raw);
-      if (of === undefined) return;
-      const stamp: Stamp = { add: of.add, del: of.del, status: of.status };
-      inFlight.current += 1;
-      const settle = (then: () => void) => {
-        inFlight.current -= 1;
-        if (alive() && loadId.current === under) then();
-        pump.current();
-      };
-      send({ type: "diff", session: id, path: raw }).then(
-        (frame) =>
-          settle(() => {
-            const { lines, truncated } = diffLines(frame.text);
-            setDiff(raw, { state: "ready", of: stamp, rows: diffRows(raw, lines), clipped: frame.clipped, truncated, binary: frame.binary });
-          }),
-        (error: unknown) =>
-          settle(() => {
-            if (error instanceof Refusal && error.code === "busy" && ask.tries < BUSY_RETRIES) {
-              const pause = setTimeout(() => {
-                pauses.current.delete(pause);
-                if (!alive() || loadId.current !== under) return;
-                queue.current.unshift({ ...ask, tries: ask.tries + 1 });
-                pump.current();
-              }, BUSY_RETRY_MS);
-              pauses.current.add(pause);
-              return;
-            }
-            setDiff(raw, { state: "failed", text: failure(error).text });
-          }),
-      );
-    },
-    [send, id, alive, setDiff],
-  );
-  // Sends what waits while there is room, and only while the newest listing came on this
-  // connection (the hub would refuse any other, and offline nothing can go); one asked under an
-  // older listing is dropped.
-  useLayoutEffect(() => {
-    pump.current = () => {
-      if (!fresh.current) return;
-      while (inFlight.current < DIFFS_AT_ONCE) {
-        const next = queue.current.shift();
-        if (next === undefined) return;
-        if (next.under === loadId.current) sendDiff(next);
-      }
-    };
-  }, [sendDiff]);
-
-  /** Asks for the diff of the listed file whose raw path is `raw`, by that path, once there is
-   * room. A diff kept of it stays drawn until the new one is in. */
-  const askDiff = useCallback(
-    (raw: string) => {
-      const under = loadId.current;
-      if (!listed.current.has(raw) || queue.current.some((a) => a.raw === raw && a.under === under)) return;
-      if (diffsRef.current.get(raw)?.state !== "ready") setDiff(raw, { state: "loading" });
-      queue.current.push({ raw, tries: 0, under });
-      pump.current();
-    },
-    [setDiff],
-  );
-
-  // Asks the Mac for the listing. Reading is safe to repeat, so a failure offers Try again. A
-  // pull forgets every diff; any other reload keeps only the open files' that are in, to show
-  // until they are asked for again. Every open file's is asked for again once the listing is in.
-  const load = useCallback(
-    (pull: boolean) => {
-      const mine = ++loadId.current;
-      fresh.current = false;
-      forgetQueue();
-      keepDiffs((d, raw) => !pull && d.state === "ready" && expandedRef.current.has(raw));
-      setListing((l) => ({ ...l, pulling: pull && l.state === "ready", failed: null }));
-      send({ type: "changes", session: id }).then(
-        (frame) => {
-          if (!alive() || loadId.current !== mine) return;
-          const byRaw = new Map(frame.files.map((f) => [f.raw, f]));
-          listed.current = byRaw;
-          branchNow.current = frame.branch ?? null;
-          // A kept diff of a file whose lines or status changed is of an older file.
-          keepDiffs((d, raw) => d.state === "ready" && sameStamp(d.of, byRaw.get(raw)));
-          const open = new Set([...expandedRef.current].filter((raw) => byRaw.has(raw)));
-          if (!routed.current) {
-            routed.current = true;
-            const named = file === "" ? null : matchFile(frame.files.map((f) => f.path), file);
-            const hits = named === null ? [] : frame.files.filter((f) => f.path === named);
-            if (hits.length === 1 && hits[0]) open.add(hits[0].raw);
-          }
-          fresh.current = true;
-          setExpanded(open);
-          setListing({ state: "ready", frame, pulling: false, failed: null });
-          for (const raw of open) askDiff(raw);
-        },
-        (error: unknown) => {
-          if (!alive() || loadId.current !== mine) return;
-          if (error instanceof Refusal && error.code === NOT_A_REPOSITORY_CODE && error.message === NOT_A_REPOSITORY) {
-            setListing({ state: "norepo", frame: null, pulling: false, failed: null });
-            return;
-          }
-          setListing((l) => ({ ...l, pulling: false, failed: failure(error) }));
-        },
-      );
-    },
-    [send, id, alive, file, askDiff, keepDiffs, setExpanded, forgetQueue],
-  );
-  // On open, and again whenever the connection comes back: the hub forgot the listing with the
-  // old connection, and the workspace may have changed meanwhile.
-  useEffect(() => {
-    if (hub !== "ready") {
-      // Offline: nothing waits to go, a busy one's retry included; the next listing asks again
-      // for every open file's diff.
-      fresh.current = false;
-      forgetQueue();
-      return;
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one extra render on a reconnect, to clear a stale failure now
-    if (known) load(false);
-  }, [hub, known, load, forgetQueue]);
-  const pull = useCallback(() => load(true), [load]);
-  const retry = useCallback(() => load(false), [load]);
-
-  // A tap opens a file (by its raw path) and asks for its diff, once per opening: a diff that
-  // came is kept, one that failed is asked for again. Before the listing is in, the diff waits
-  // for it.
-  const toggle = useCallback(
-    (raw: string) => {
-      const next = new Set(expandedRef.current);
-      const diff = diffsRef.current.get(raw);
-      if (next.delete(raw)) {
-        if (diff?.state === "failed") setDiff(raw, null);
-        setExpanded(next);
-        return;
-      }
-      next.add(raw);
-      setExpanded(next);
-      if (fresh.current && (diff === undefined || diff.state === "failed")) askDiff(raw);
-      else if (diff?.state === "failed") setDiff(raw, null);
-    },
-    [askDiff, setDiff, setExpanded],
-  );
+  // The listing and the diffs, asked for only while the session's Mac is ready.
+  const { view, loader } = useChangesLoader(id, file, send, known && hub === "ready");
+  const { listing, expanded, diffs } = view;
+  const pull = useCallback(() => loader.load(true), [loader]);
+  const retry = useCallback(() => loader.load(false), [loader]);
+  const toggle = useCallback((raw: string) => loader.toggle(raw), [loader]);
 
   // The commit and PR sheets. A commit's ack toasts even if the screen has gone (the Mac did
   // commit); with the screen still here, the sheet closes and the listing is asked for again. A
@@ -356,16 +125,16 @@ export default function Changes() {
   const closeSheet = useCallback(() => setSheet(null), []);
   const committed = useCallback(
     (ack: unknown) => {
-      showToast(committedText(ack, branchNow.current));
+      showToast(committedText(ack, loader.snapshot().branch));
       if (!alive()) return;
       setSheet(null);
-      load(false);
+      loader.load(false);
     },
-    [alive, load],
+    [alive, loader],
   );
   const relist = useCallback(() => {
-    if (alive()) load(false);
-  }, [alive, load]);
+    if (alive()) loader.load(false);
+  }, [alive, loader]);
 
   const back = useGoBack();
 
