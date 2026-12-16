@@ -16,7 +16,7 @@ import { dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
 import { JUST_APPEARED, PLACEHOLDER, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD, placeholderFor } from "./PromptLine";
-import { APPROVAL_DEMO, isSlash } from "./send";
+import { APPROVAL_DEMO, isSlash } from "../prompt";
 
 const sendKey = (name = "Send (⏎)") => key(name);
 const submit = () => fireEvent(input(), "submitEditing");

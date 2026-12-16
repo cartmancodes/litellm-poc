@@ -7,7 +7,7 @@ import { AccessibilityInfo, StyleSheet } from "react-native";
 import { Refusal } from "../client/HubClient";
 import { EMPTY_VIEW, reduceView, type PendingApproval } from "../model/session";
 import { saveSettings } from "../persist";
-import type { Send } from "./send";
+import type { Send } from "../send";
 import { dark, light } from "../theme";
 import { PermissionCard, SHORTENED, usePermission } from "./PermissionCard";
 import { approval, rig } from "../testing/controlsRig";

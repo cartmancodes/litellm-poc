@@ -12,7 +12,8 @@ import { cycleTextSize } from "../textSize";
 import { spacing, themed, type, type Theme } from "../theme";
 import { Button, Label, Sheet } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
-import { useAction, type Send } from "./send";
+import { useAction } from "../hooks/useAction";
+import type { Send } from "../send";
 
 /** The header's height under the safe area. */
 export const HEADER_HEIGHT = 44;

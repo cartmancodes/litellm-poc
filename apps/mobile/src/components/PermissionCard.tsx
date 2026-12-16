@@ -5,7 +5,7 @@ import { useApprovalAnswer, type ApprovalAnswer } from "../approvals";
 import { foldCommand } from "../model/command";
 import type { PendingApproval } from "../model/session";
 import { dim, radius, spacing, themed, type, type Theme } from "../theme";
-import type { Send } from "./send";
+import type { Send } from "../send";
 
 export { ARM_MS, NO_FACE_ID } from "../approvals";
 /** Files listed before "+N more". */

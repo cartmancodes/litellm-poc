@@ -14,7 +14,7 @@ import { toastStore, hideToast } from "../toast";
 import { approval, controls, input, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
 import { FRESH_QUESTION } from "./CommandSheet";
-import { FRESH_NOTE } from "./deskCommand";
+import { FRESH_NOTE } from "../deskCommand";
 
 const row = (cmd: string) => screen.getByRole("button", { name: new RegExp(`^${cmd}, `) });
 const submit = () => fireEvent(input(), "submitEditing");

@@ -1,12 +1,39 @@
-// Which Mac a command goes to: a session's key names its Mac, and only the hub's raw id goes on
-// the wire. Plain TypeScript (no React, no storage), so the contract test drives it against real
-// hubs; `src/components/send.ts` holds the hooks over it.
-import { Refusal, type Ack, type RequestBody } from "./client/HubClient";
-import { splitKey, type Links } from "./macs";
-import { UNREACHABLE } from "./words";
+// Sending a command to a Mac: which Mac it goes to (a session's key names its Mac, and only the
+// hub's raw id goes on the wire), the hooks that give a screen its `Send`, and the words for a
+// command that did not work. `sendVia` and `sendTo` are plain functions, so the contract test
+// drives them against real hubs and the Island's Deny sends through them.
+import { useCallback } from "react";
 
-export { UNREACHABLE };
+import { Refusal, type Ack, type RequestBody } from "./client/HubClient";
+import { useLinks } from "./hub";
+import { splitKey, type Links } from "./macs";
+import { UNREACHABLE, WRONG } from "./words";
+
 export const CHOOSE_MAC = "Choose a Mac";
+
+/** Sends a command to the Mac; resolves on its ack, rejects with a `Refusal`. */
+export type Send = (body: RequestBody) => Promise<unknown>;
+
+export const LOST = "Not sure this reached the Mac. Check the session before sending again.";
+
+/** What to tell the user about a failed command, and whether to offer "Try again". */
+export interface Failure {
+  text: string;
+  retry: boolean;
+}
+
+/**
+ * `unsent` never left the phone, so sending again is safe: "Try again" (for prompts and steers).
+ * `lost` may have reached the Mac: never resent for the user. Any other refusal is the hub's own
+ * words, shown as they are.
+ */
+export function failure(error: unknown): Failure {
+  if (error instanceof Refusal) {
+    if (error.code === "lost") return { text: LOST, retry: false };
+    return { text: error.message, retry: error.code === "unsent" };
+  }
+  return { text: WRONG, retry: false };
+}
 
 /**
  * Sends `body` to the Mac it is for, through `links`, with the hub's raw id in place of the key
@@ -54,4 +81,19 @@ export function sendTo(links: Links, mac: string | undefined, body: RequestBody)
   const client = links.client(mac);
   if (client === null) return Promise.reject(new Refusal("unsent", UNREACHABLE));
   return client.request(body);
+}
+
+/** A `Send` to the Mac of `key` (or of each body's session; with neither, the only Mac): see
+ * `sendVia`. With no Mac connected (not paired yet) every command is unsent. Stable while the
+ * links are. */
+export function useSend(key?: string): Send {
+  const links = useLinks();
+  return useCallback<Send>((body) => sendVia(links, key, body), [links, key]);
+}
+
+/** A `Send` to Mac `mac` (see `sendTo`); with none, `useSend()`. Stable while the links and the
+ * Mac are. */
+export function useSendTo(mac: string | undefined): Send {
+  const links = useLinks();
+  return useCallback<Send>((body) => sendTo(links, mac, body), [links, mac]);
 }

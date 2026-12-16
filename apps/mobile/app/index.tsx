@@ -9,7 +9,8 @@ import { NO_FACE_ID, allowAll, approvalKey, createAnswerLedger, useArm } from ".
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { HubBanner } from "../src/components/HubBanner";
 import { InboxCard } from "../src/components/InboxCard";
-import { failure, useAlive, useSend } from "../src/components/send";
+import { useAlive } from "../src/hooks/useAlive";
+import { failure, useSend } from "../src/send";
 import { openDrawer, useDrawerOpen } from "../src/drawer";
 import { successTap } from "../src/haptics";
 import type { HubState } from "../src/client/HubClient";

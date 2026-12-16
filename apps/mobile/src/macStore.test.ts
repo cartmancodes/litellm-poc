@@ -4,7 +4,7 @@ import { FakeClock, Sockets, identityOf, type FakeSocket } from "./testing/fakes
 import { info } from "./testing/builders";
 import { applyFor } from "./testing/keys";
 import { HubClient, Refusal } from "./client/HubClient";
-import { sendVia } from "./components/send";
+import { sendVia } from "./send";
 import type { Links } from "./macs";
 import * as model from "./model/session";
 import { MAX_VIEWS, connectStore, createOctetStore, releaseSession, unwatch, watch, type OctetStore } from "./store";

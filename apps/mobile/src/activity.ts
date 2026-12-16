@@ -14,7 +14,7 @@ import { ActivityModel, IDLE_END_MS, activityRegistration, rowsOf, widgetEntries
 import { Refusal, type HubClient, type RequestBody } from "./client/HubClient";
 import { MAC_ID, macOfKey, splitKey } from "./macs";
 import { loadSettings, saveSettings } from "./persist";
-import { sendTo } from "./sendVia";
+import { sendTo } from "./send";
 import type { OctetState, OctetStore } from "./store";
 import { timeoutSchedule, type Schedule } from "./util/schedule";
 

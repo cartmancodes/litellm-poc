@@ -11,7 +11,7 @@ import { StyleSheet } from "react-native";
 import Changes from "../app/changes";
 import { REQUEST_TIMEOUT_MS, type BatchItem } from "./client/HubClient";
 import { CommitSheet } from "./components/CommitSheet";
-import { LOST } from "./components/send";
+import { LOST } from "./send";
 import { saveSettings } from "./persist";
 import type { FileChange, RefusalCode, SessionInfo } from "./protocol";
 import { launch, pairedStorage, type Rig } from "./testing/screenRig";

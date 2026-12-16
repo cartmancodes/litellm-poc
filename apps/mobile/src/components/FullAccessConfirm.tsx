@@ -2,7 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
-import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS } from "./fullAccess";
+import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS } from "../fullAccess";
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({

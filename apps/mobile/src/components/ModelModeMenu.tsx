@@ -9,8 +9,9 @@ import { clipLabel, engineName } from "../sessions";
 import { dim, radius, scrim, spacing, themed, type, type Theme } from "../theme";
 import { Segmented, type SegmentedOption } from "../ui";
 import { FullAccessConfirm } from "./FullAccessConfirm";
-import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "./fullAccess";
-import { useAction, type Send } from "./send";
+import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "../fullAccess";
+import { useAction } from "../hooks/useAction";
+import type { Send } from "../send";
 
 const BIOMETRIC_REASON = "Turn on full access for this session";
 /** In place of the models and modes until the Mac sends the session's catalog. */

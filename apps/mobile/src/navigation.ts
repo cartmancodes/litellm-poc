@@ -1,8 +1,7 @@
 // Opening a conversation from anywhere (a drawer row, a toast's View, a notification tap, the
-// Island's Allow) the one way: never a second copy of a conversation already in the stack, and
-// going back from a screen the one way too.
-import { useRouter } from "expo-router";
-import { useCallback } from "react";
+// Island's Allow) the one way: never a second copy of a conversation already in the stack. Plain
+// TypeScript: the Island's Deny and the native intent import it. (`useGoBack` is in src/hooks.)
+import type { useRouter } from "expo-router";
 
 import { isChannelId, isSessionId } from "./macs";
 
@@ -57,16 +56,6 @@ export function openSession(router: Router, root: unknown, pathname: string, id:
   const target = { pathname: "/session/[id]", params: { id } } as const;
   if (pathname.startsWith("/session/")) router.replace(target);
   else router.push(target);
-}
-
-/** Goes back from the screen showing: to the one behind it when there is one, else to the Inbox
- * (a screen opened from a link or a notification has none). The same function while the router is. */
-export function useGoBack(): () => void {
-  const router = useRouter();
-  return useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
 }
 
 /** What the Island's Allow names: `octet://approve/<channel id>/<raw session>/<approval>`.

@@ -8,12 +8,14 @@ import { shortId } from "../session";
 import { octetStore, useDraft, useReplying, useSent } from "../store";
 import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
-import { useDeskCommand } from "./deskCommand";
+import { useDeskCommand } from "../deskCommand";
 import { KeyBar } from "./KeyBar";
 import type { Permission } from "./PermissionCard";
 import { PLAIN_MODES } from "../model/enums";
 import { SLASH_NOTE, TOO_LONG, isSlash, tooLong } from "../prompt";
-import { useAction, useAlive, type Send } from "./send";
+import { useAction } from "../hooks/useAction";
+import { useAlive } from "../hooks/useAlive";
+import type { Send } from "../send";
 import { SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
 
 /** The prompt's placeholder, by state (the spec's words). */

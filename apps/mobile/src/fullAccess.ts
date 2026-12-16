@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
-import { confirmBiometric } from "../auth";
-import { useAlive, type Failure } from "./send";
+import { confirmBiometric } from "./auth";
+import { useAlive } from "./hooks/useAlive";
+import type { Failure } from "./send";
 
 /** What the user types, exactly, to turn full access on. */
 export const FULL_ACCESS_WORDS = "full access";

@@ -4,15 +4,15 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput,
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
-import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/components/fullAccess";
+import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, useSend } from "../src/components/send";
+import { failure, useSend } from "../src/send";
 import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/hub";
 import { macStatus } from "../src/macs";
 import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
-import { useGoBack } from "../src/navigation";
+import { useGoBack } from "../src/hooks/useGoBack";
 import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
 import { modelsFor } from "../src/recent";

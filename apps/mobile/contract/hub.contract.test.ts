@@ -30,7 +30,7 @@ import WebSocket from "ws";
 
 import { type BatchItem, HubClient, type SocketFactory } from "../src/client/HubClient";
 import { activityRegistration } from "../src/activityModel";
-import { sendVia } from "../src/sendVia";
+import { sendVia } from "../src/send";
 import { fromHex, parsePairLink, type PairLink } from "../src/client/link";
 import { Fleet, type Keychain } from "../src/hub";
 import { newKeyPair, type KeyPair } from "../src/client/noise";

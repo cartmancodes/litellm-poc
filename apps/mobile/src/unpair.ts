@@ -4,8 +4,8 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 
-import { useFleetStatus, useIsPaired } from "../hub";
-import { macOfKey } from "../macs";
+import { useFleetStatus, useIsPaired } from "./hub";
+import { macOfKey } from "./macs";
 
 /** The question before Mac `name` is unpaired. */
 export const unpairTitle = (name: string): string => `Unpair ${name}?`;

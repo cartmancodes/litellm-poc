@@ -5,7 +5,7 @@ import type { DenyEvent } from "../modules/octet-live";
 import { Refusal, type RequestBody } from "./client/HubClient";
 import { macOfKey, splitKey, type Links } from "./macs";
 import { parseApprovalId } from "./navigation";
-import { sendVia } from "./sendVia";
+import { sendVia } from "./send";
 import { hasEnded, type OctetStore } from "./store";
 
 /** Denies remembered, so the same one is answered once. */

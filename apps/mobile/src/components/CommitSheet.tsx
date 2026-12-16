@@ -10,7 +10,8 @@ import { entriesNow, octetStore } from "../store";
 import { radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { Button, Sheet } from "../ui";
 import { Refusal } from "../client/HubClient";
-import { failure, useAlive, useSend } from "./send";
+import { useAlive } from "../hooks/useAlive";
+import { failure, useSend } from "../send";
 
 /** Said in the sheet when the phone can't ask for Face ID: nothing is committed without it. */
 export const NO_FACE_ID_COMMIT = "Face ID isn't set up on this phone, so it can't commit from here.";

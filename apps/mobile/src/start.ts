@@ -4,7 +4,9 @@ import { useIsFocused, useNavigationContainerRef, usePathname, useRouter } from 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { RequestBody } from "./client/HubClient";
-import { sendTo, useAction, useAlive, useSendTo, type Action, type Send } from "./components/send";
+import { useAction, type Action } from "./hooks/useAction";
+import { useAlive } from "./hooks/useAlive";
+import { sendTo, useSendTo, type Send } from "./send";
 import { useLinks } from "./hub";
 import { openSession } from "./navigation";
 import type { RecentInfo } from "./protocol";

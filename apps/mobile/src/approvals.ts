@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { confirmBiometric, type BiometricResult } from "./auth";
-import { failure, useAlive, type Send } from "./components/send";
+import { useAlive } from "./hooks/useAlive";
+import { failure, type Send } from "./send";
 import { successTap } from "./haptics";
 import { loadSettings } from "./persist";
 import type { ApprovalInfo } from "./protocol";

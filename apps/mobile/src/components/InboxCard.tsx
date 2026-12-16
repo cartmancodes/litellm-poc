@@ -5,7 +5,7 @@ import { useApprovalAnswer, type AnswerLedger } from "../approvals";
 import { cardLabel, sameItem, type InboxItem } from "../inbox";
 import { Button } from "../ui";
 import { radius, spacing, themed, type, type Theme } from "../theme";
-import type { Send } from "./send";
+import type { Send } from "../send";
 
 interface InboxCardProps {
   item: InboxItem;

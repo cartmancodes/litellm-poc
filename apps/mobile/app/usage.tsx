@@ -4,13 +4,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FreshConfirm } from "../src/components/CommandSheet";
-import { useDeskCommand } from "../src/components/deskCommand";
-import { useSend } from "../src/components/send";
-import { useInboxWhenUnpaired } from "../src/components/unpair";
+import { useDeskCommand } from "../src/deskCommand";
+import { useSend } from "../src/send";
+import { useInboxWhenUnpaired } from "../src/unpair";
 import { useClient, useLinks } from "../src/hub";
 import { macOfKey, rawOf } from "../src/macs";
 import { field } from "../src/model/text";
-import { useGoBack } from "../src/navigation";
+import { useGoBack } from "../src/hooks/useGoBack";
 import { engineModel, shortId } from "../src/session";
 import { sessionName } from "../src/sessions";
 import type { SessionInfo } from "../src/protocol";

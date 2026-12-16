@@ -6,18 +6,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ConvoControls } from "../../src/components/ConvoControls";
 import { ConvoHeader } from "../../src/components/ConvoHeader";
-import { useFollow } from "../../src/components/follow";
+import { useFollow } from "../../src/hooks/useFollow";
 import { HubBanner } from "../../src/components/HubBanner";
-import { useSend } from "../../src/components/send";
+import { useSend } from "../../src/send";
 import { TaskStrip } from "../../src/components/TaskStrip";
 import { TranscriptHeader } from "../../src/components/TranscriptHeader";
 import { TranscriptRow } from "../../src/components/TranscriptRow";
-import { useInboxWhenUnpaired } from "../../src/components/unpair";
+import { useInboxWhenUnpaired } from "../../src/unpair";
 import { clearEdgeBottom, setEdgeBottom, useDrawerOpen } from "../../src/drawer";
 import { useClient, useLinks, useMac } from "../../src/hub";
 import { macOfKey } from "../../src/macs";
 import type { Entry } from "../../src/model/transcript";
-import { useGoBack } from "../../src/navigation";
+import { useGoBack } from "../../src/hooks/useGoBack";
 import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/session";
 import { poseOf } from "../../src/sessions";
 import {

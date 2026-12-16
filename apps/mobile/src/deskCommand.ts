@@ -2,11 +2,12 @@
 // one action at a time. Used by the prompt line's slash menu and the Usage screen.
 import { useCallback, useState } from "react";
 
-import type { CommandName } from "../protocol";
-import { field } from "../model/text";
-import { octetStore } from "../store";
-import { showToast } from "../toast";
-import { useAction, type Action, type Send } from "./send";
+import type { CommandName } from "./protocol";
+import { field } from "./model/text";
+import { octetStore } from "./store";
+import { showToast } from "./toast";
+import { useAction, type Action } from "./hooks/useAction";
+import type { Send } from "./send";
 
 /** The most characters of an ack's text kept. */
 export const ACK_CHARS = 8_000;
