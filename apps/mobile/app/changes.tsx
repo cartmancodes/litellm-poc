@@ -37,7 +37,7 @@ import { sessionName } from "../src/sessions";
 import { octetStore, unwatch, useApprovals, useEntries, useHub, useSessionHead, watch } from "../src/store";
 import { showToast } from "../src/toast";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
-import { Button, Card, StatusLine } from "../src/ui";
+import { Card, ScreenHeader, StatusLine } from "../src/ui";
 import { WRONG } from "../src/words";
 
 /** The hub's refusal of a workspace that is not in a repository, `unavailable` with these words
@@ -96,11 +96,6 @@ const isDiff = (x: unknown): x is DiffFrame => typeof x === "object" && x !== nu
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.bg },
-    bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-    title: { flex: 1, alignItems: "center" },
-    heading: { ...type.body, fontWeight: "700", color: theme.fg },
-    sub: { ...type.label, color: theme.muted },
-    spacer: { width: 44 },
     body: { flex: 1 },
     greyed: { opacity: 0.6 },
     list: { paddingTop: spacing.sm, paddingBottom: spacing.lg },
@@ -479,15 +474,7 @@ export default function Changes() {
     // No session on any Mac: only the way back, and no link to speak of.
     return (
       <View style={[s.screen, { paddingTop: insets.top }]}>
-        <View style={s.bar}>
-          <Button label="‹" accessibilityLabel="Back" variant="bare" onPress={back} />
-          <View style={s.title}>
-            <Text accessibilityRole="header" style={s.heading}>
-              Changes
-            </Text>
-          </View>
-          <View style={s.spacer} />
-        </View>
+        <ScreenHeader title="Changes" left="back" onLeft={back} />
         <Text style={s.empty}>No session</Text>
       </View>
     );
@@ -495,18 +482,7 @@ export default function Changes() {
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
-      <View style={s.bar}>
-        <Button label="‹" accessibilityLabel="Back" variant="bare" onPress={back} />
-        <View style={s.title}>
-          <Text accessibilityRole="header" style={s.heading}>
-            Changes
-          </Text>
-          <Text numberOfLines={1} style={s.sub}>
-            {listing.frame ? `${name} · ${changeSummary(files, more)}` : name}
-          </Text>
-        </View>
-        <View style={s.spacer} />
-      </View>
+      <ScreenHeader title="Changes" sub={listing.frame ? `${name} · ${changeSummary(files, more)}` : name} left="back" onLeft={back} />
       <HubBanner state={hub} announce={focused} />
       <View testID="changes-body" style={offline ? [s.body, s.greyed] : s.body}>
         {listing.failed ? (

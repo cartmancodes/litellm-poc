@@ -4,7 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { dark, light, radius, scrim, type } from "../theme";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
-import { Button, Card, Chip, Label, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
+import { Button, Card, Chip, Label, ScreenHeader, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 /** The host as the app has it: inside the safe area. */
@@ -235,6 +235,39 @@ describe("Strip", () => {
     expect(style(screen.getByLabelText("inset"))).toMatchObject({ marginHorizontal: 16, marginBottom: 8 });
     expect(screen.getByLabelText("inset").props).toMatchObject({ accessibilityRole: "alert", accessibilityLiveRegion: "polite" });
     expect(screen.getByLabelText("flush").props.accessibilityLiveRegion).toBeUndefined();
+  });
+});
+
+describe("ScreenHeader", () => {
+  it("on a screen with one behind it: Back, the title as a header with its line under it, and room on the right", async () => {
+    const back = jest.fn();
+    await render(<ScreenHeader title="Changes" sub="octet · 3 files" left="back" onLeft={back} />);
+    expect(screen.getByRole("header", { name: "Changes" })).toBeTruthy();
+    const sub = screen.getByText("octet · 3 files");
+    expect(sub.props.numberOfLines).toBe(1);
+    expect([dark.muted, light.muted]).toContain(style(sub).color);
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+    const bar = style(screen.getByRole("header", { name: "Changes" }).parent?.parent as never);
+    expect(bar).toMatchObject({ height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 });
+  });
+
+  it("on a screen of the drawer: Menu, and no line under the title when it has none", async () => {
+    const menu = jest.fn();
+    await render(<ScreenHeader title="Settings" left="menu" onLeft={menu} />);
+    expect(screen.getByRole("header", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Menu" }));
+    expect(menu).toHaveBeenCalledTimes(1);
+    const bar = style(screen.getByRole("header", { name: "Settings" }).parent?.parent as never);
+    expect(bar).toMatchObject({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingBottom: 12 });
+    expect(bar.height).toBeUndefined();
+  });
+
+  it("draws what it is given on the right in place of the room", async () => {
+    await render(<ScreenHeader title="Usage" left="back" onLeft={jest.fn()} right={<Text>more</Text>} />);
+    expect(screen.getByText("more")).toBeTruthy();
   });
 });
 

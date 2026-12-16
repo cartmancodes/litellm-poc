@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.sm, paddingBottom: spacing.md },
   title: { flex: 1, alignItems: "center" },
   bold: { fontWeight: "700" },
-  tabs: { marginHorizontal: 20, marginBottom: 14 },
+  tabs: { marginHorizontal: layout.side, marginBottom: 14 },
   list: { paddingHorizontal: layout.side, paddingTop: 2, paddingBottom: spacing.md },
   gap: { height: spacing.md },
   empty: { alignItems: "center", gap: 14, padding: spacing.xl },

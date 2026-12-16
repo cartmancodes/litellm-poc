@@ -18,7 +18,7 @@ import { NOT_SAVED, loadSettings, saveSettings, type Settings as Saved } from ".
 import { useHub, useTried } from "../src/store";
 import type { PushKinds } from "../src/protocol";
 import { layout, radius, spacing, type, useTheme } from "../src/theme";
-import { Button, Card, StatusLine } from "../src/ui";
+import { Button, Card, ScreenHeader, StatusLine } from "../src/ui";
 import { useSettings } from "../src/useSettings";
 
 const TURN_OFF_REASON = "Turn off Face ID for allowing";
@@ -155,13 +155,7 @@ export default function Settings() {
     working === "on" ? "Turning on…" : working === "off" ? "Turning off…" : (pushError ?? (hasProject ? pushNotice : NO_PROJECT_ID));
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Button label="☰" accessibilityLabel="Menu" variant="bare" onPress={openMenu} />
-        <Text accessibilityRole="header" style={[type.body, styles.title, { color: theme.fg }]}>
-          Settings
-        </Text>
-        <View style={styles.spacer} />
-      </View>
+      <ScreenHeader title="Settings" left="menu" onLeft={openMenu} />
       <DevBuildBanner inset />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
         <Card title="Machines">
@@ -391,9 +385,6 @@ const noSubscribe = (): (() => void) => () => undefined;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.sm, paddingBottom: spacing.md },
-  title: { flex: 1, textAlign: "center", fontWeight: "700" },
-  spacer: { width: 44 },
   content: { paddingHorizontal: layout.side, paddingTop: spacing.lg, gap: spacing.xl },
   row: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   rule: { borderTopWidth: 1 },

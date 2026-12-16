@@ -29,7 +29,7 @@ import {
   watch,
 } from "../src/store";
 import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
-import { Button, Card, StatusLine } from "../src/ui";
+import { Card, ScreenHeader, StatusLine } from "../src/ui";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
 const NO_USAGE = "No usage reported yet";
@@ -52,11 +52,6 @@ function byActivity(rows: readonly SessionInfo[]): SessionInfo[] {
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.bg },
-    bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-    title: { flex: 1, alignItems: "center" },
-    heading: { ...type.body, fontWeight: "700", color: theme.fg },
-    sub: { ...type.label, color: theme.muted },
-    spacer: { width: 44 },
     body: { gap: spacing.xl, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
     row: { flexDirection: "row", gap: spacing.sm },
     label: { ...type.body, width: 96, color: theme.muted },
@@ -177,20 +172,7 @@ export default function Usage() {
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
-      <View style={s.bar}>
-        <Button label="‹" accessibilityLabel="Back" variant="bare" onPress={back} />
-        <View style={s.title}>
-          <Text accessibilityRole="header" style={s.heading}>
-            Usage
-          </Text>
-          {known ? (
-            <Text numberOfLines={1} style={s.sub}>
-              {`${sessionName(workspace)} · ${shortId(id)}`}
-            </Text>
-          ) : null}
-        </View>
-        <View style={s.spacer} />
-      </View>
+      <ScreenHeader title="Usage" sub={known ? `${sessionName(workspace)} · ${shortId(id)}` : undefined} left="back" onLeft={back} />
       {known ? (
         <>
           {/* A deliberate exception to "lists are FlashList": the page is a few cards, and Today holds at

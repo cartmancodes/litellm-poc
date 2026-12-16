@@ -3,6 +3,7 @@ export { Button } from "./Button";
 export { Card } from "./Card";
 export { Chip } from "./Chip";
 export { Label } from "./Label";
+export { ScreenHeader } from "./ScreenHeader";
 export { Segmented, type SegmentedOption } from "./Segmented";
 export { Sheet } from "./Sheet";
 export { StatusLine } from "./StatusLine";
