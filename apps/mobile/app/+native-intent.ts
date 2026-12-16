@@ -1,10 +1,10 @@
 // Links the system opens into the app, before the router reads them.
 //
 // An approve link from the Island's Allow (`octet://approve/...`) is `useIncoming`'s alone
-// (src/incoming.ts, which the shell calls): it opens the Inbox, and the approval's session over it only for a known Mac, a
-// live session and a waiting approval. The router is given nothing for it (null: it stays where it
-// is, or starts on the Inbox), so no navigation of its own lands after the shell's. The link itself
-// never allows anything.
+// (src/incoming.ts, which the shell calls): it opens the Inbox, and the approval's session over it
+// only for a known Mac, a live session and a waiting approval. The router is given nothing for it
+// (null: it stays where it is, or starts on the Inbox), so no navigation of its own lands after the
+// shell's. The link itself never allows anything.
 //
 // A pairing link (`octet://pair/...`, from the phone's camera, a tap, or a paste into the browser)
 // opens Pair with the link filled in, in its add mode (a phone with no Mac shows the first
