@@ -75,9 +75,10 @@ const NO_DIFFS: ReadonlyMap<string, Diff> = new Map();
  * `DIFFS_AT_ONCE` at a time, in the order the files were opened; one the hub was too busy for is
  * asked for again after `BUSY_RETRY_MS`, ahead of the others, at most `BUSY_RETRIES` times.
  *
- * `stop()` ends it: nothing waits, no timer is left, and nothing that comes later changes the view
- * or is told. `online` after a stop starts it again, as a screen's effects run twice under React's
- * strict mode.
+ * `stop()` halts it until the next `online` call, if any: nothing waits, no timer is left, and no
+ * answer that comes later changes the view or is told; `load` and `toggle` do nothing. Any
+ * `online` call after a stop, ready or not, starts it again, as a screen's effects run twice
+ * under React's strict mode (mount, cleanup, mount).
  */
 export class ChangesLoader {
   private readonly session: string;
@@ -182,6 +183,8 @@ export class ChangesLoader {
     });
   }
 
+  /** Halts the loader until the next `online` call (see the class's comment): the queue and every
+   * pause are dropped, and answers still out change nothing. */
   stop(): void {
     this.stopped = true;
     this.fresh = false;

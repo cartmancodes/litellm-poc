@@ -1,7 +1,7 @@
 // The Changes screen's listing and diff queue (changesLoader.ts), driven by hand: a `Send` whose
 // answers the test gives, and a clock that moves only when told to.
-import { act, renderHook } from "@testing-library/react-native";
-import { createElement, StrictMode, type ReactNode } from "react";
+import { act, render, renderHook } from "@testing-library/react-native";
+import { createElement, StrictMode } from "react";
 
 import * as changesWords from "./changes";
 import { ChangesLoader, useChangesLoader } from "./changesLoader";
@@ -480,6 +480,30 @@ describe("stop", () => {
     expect(r.notified).not.toHaveBeenCalled();
   });
 
+  it("by itself: cancels a busy one's pause and drops the diffs still out, whatever they bring", async () => {
+    const r = rig();
+    r.loader.online(true);
+    await r.list(["a", "b", "c", "d"].map((p) => file(p)));
+    for (const raw of ["a", "b", "c", "d"]) r.loader.toggle(raw);
+    r.diffs()[0]?.reject(busy()); // a's place goes to c; d waits
+    await settle();
+    expect(r.diffs().map(pathOf)).toEqual(["a", "b", "c"]);
+    expect(r.clock.pending).toBe(1);
+    const before = r.view();
+    const sent = r.asked.length;
+    r.notified.mockClear();
+    r.loader.stop(); // no load first: the listing the diffs were asked under is still the newest
+    expect(r.clock.pending).toBe(0);
+    r.diffs()[1]?.resolve(diff()); // b
+    r.diffs()[2]?.reject(busy()); // c: would pause and ask again
+    await settle();
+    expect(r.clock.pending).toBe(0);
+    r.clock.advance(10_000);
+    expect(r.asked).toHaveLength(sent);
+    expect(r.view()).toBe(before);
+    expect(r.notified).not.toHaveBeenCalled();
+  });
+
   it("the link reported again after a stop starts it again, as React's strict mode does", async () => {
     const r = rig();
     r.loader.online(true);
@@ -578,18 +602,68 @@ describe("useChangesLoader", () => {
 
   it("is safe under strict mode's double effect run: the listing it draws is the newest", async () => {
     const h = hookRig();
-    const wrapper = ({ children }: { children: ReactNode }) => createElement(StrictMode, null, children);
-    const shown = await renderHook(() => useChangesLoader("s", "", h.send, true), { wrapper });
-    const asked = h.listings().length;
-    expect(asked).toBeGreaterThanOrEqual(1);
+    // `<StrictMode>` as the root element: under RNTL's `wrapper` option (which `renderHook` uses)
+    // this renderer runs the effects only once.
+    const shown: { current: ReturnType<typeof useChangesLoader> | null } = { current: null };
+    function Probe() {
+      shown.current = useChangesLoader("s", "", h.send, true);
+      return null;
+    }
+    await render(createElement(StrictMode, null, createElement(Probe)));
+    const current = () => {
+      if (shown.current === null) throw new Error("not rendered");
+      return shown.current;
+    };
+    // Strict mode ran the effects twice: online, stop, online again, on the one loader.
+    expect(h.stop).toHaveBeenCalledTimes(1);
+    expect(h.stop.mock.contexts[0]).toBe(current().loader);
+    expect(h.listings()).toHaveLength(2);
     await act(async () => {
-      for (const [i, a] of h.listings().entries()) a.resolve(listing([file(`f${i}`)]));
+      h.listings()[0]?.resolve(listing([file("f0")]));
       await settle();
     });
-    expect(shown.result.current.view.listing.frame?.files.map((f) => f.path)).toEqual([`f${asked - 1}`]);
+    expect(current().view.listing.state).toBe("loading"); // the first listing, before the stop
     await act(async () => {
-      shown.result.current.loader.toggle(`f${asked - 1}`);
+      h.listings()[1]?.resolve(listing([file("f1")]));
+      await settle();
+    });
+    expect(current().view.listing.frame?.files.map((f) => f.path)).toEqual(["f1"]);
+    await act(async () => {
+      current().loader.toggle("f1");
     });
     expect(h.asked.filter((a) => a.cmd.type === "diff")).toHaveLength(1);
+  });
+
+  it("a new route file makes a new loader and stops the old one", async () => {
+    const h = hookRig();
+    const shown = await renderHook(({ file: routed }: { file: string }) => useChangesLoader("s", routed, h.send, true), { initialProps: { file: "a" } });
+    const first = shown.result.current.loader;
+    await shown.rerender({ file: "b" });
+    expect(shown.result.current.loader).not.toBe(first);
+    expect(h.stop).toHaveBeenCalledTimes(1);
+    expect(h.stop.mock.contexts[0]).toBe(first);
+    expect(h.listings()).toHaveLength(2);
+    await act(async () => {
+      h.listings()[1]?.resolve(listing([file("a"), file("b")]));
+      await settle();
+    });
+    expect(shown.result.current.view.expanded).toEqual(new Set(["b"]));
+  });
+
+  it("the same session, file and send keep the same loader and its view through a render", async () => {
+    const h = hookRig();
+    const shown = await renderHook(({ session }: { session: string }) => useChangesLoader(session, "", h.send, true), { initialProps: { session: "s" } });
+    const first = shown.result.current.loader;
+    await act(async () => {
+      h.listings()[0]?.resolve(listing([file("a")]));
+      await settle();
+    });
+    const view = shown.result.current.view;
+    expect(view.listing.state).toBe("ready");
+    await shown.rerender({ session: "s" }); // new props, the same values
+    expect(shown.result.current.loader).toBe(first);
+    expect(shown.result.current.view).toBe(view);
+    expect(h.stop).not.toHaveBeenCalled();
+    expect(h.listings()).toHaveLength(1);
   });
 });
