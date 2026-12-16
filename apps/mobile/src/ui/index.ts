@@ -6,4 +6,5 @@ export { Label } from "./Label";
 export { Segmented, type SegmentedOption } from "./Segmented";
 export { Sheet } from "./Sheet";
 export { StatusLine } from "./StatusLine";
+export { Strip } from "./Strip";
 export { BAR_GAP, BAR_HEIGHT, TOAST_TOP, ToastHost } from "./Toast";

@@ -4,7 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { dark, light, radius, scrim, type } from "../theme";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
-import { Button, Card, Chip, Label, Segmented, Sheet, StatusLine, ToastHost as BareToastHost } from "./index";
+import { Button, Card, Chip, Label, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 /** The host as the app has it: inside the safe area. */
@@ -198,6 +198,43 @@ describe("StatusLine", () => {
     expect(style(button).opacity).toBe(1);
     await fireEvent.press(button);
     expect(again).not.toHaveBeenCalled();
+  });
+});
+
+describe("Strip", () => {
+  it("is a muted line on a panel with a hairline edge, said as one thing", async () => {
+    await render(<Strip tone="muted" label="Can't reach your Mac">Can&apos;t reach your Mac</Strip>);
+    const strip = screen.getByLabelText("Can't reach your Mac");
+    expect(strip.props.accessible).toBe(true);
+    expect(style(strip)).toMatchObject({ paddingVertical: 8, paddingHorizontal: 16, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth });
+    expect([dark.panel, light.panel]).toContain(style(strip).backgroundColor);
+    expect([dark.edge, light.edge]).toContain(style(strip).borderColor);
+    expect([dark.muted, light.muted]).toContain(style(screen.getByText("Can't reach your Mac")).color);
+    expect(strip.props.accessibilityRole).toBeUndefined();
+    expect(strip.props.accessibilityLiveRegion).toBeUndefined();
+  });
+
+  it("is an amber, 1 px outline with bold amber words", async () => {
+    await render(<Strip tone="amber" label="Development build">Development build</Strip>);
+    const strip = style(screen.getByLabelText("Development build"));
+    expect(strip.borderWidth).toBe(1);
+    expect([dark.amber, light.amber]).toContain(strip.borderColor);
+    const words = style(screen.getByText("Development build"));
+    expect([dark.amber, light.amber]).toContain(words.color);
+    expect(words.fontWeight).toBe("600");
+  });
+
+  it("keeps clear of the screen's sides only when inset, and is an alert when it is one", async () => {
+    await render(
+      <>
+        <Strip tone="muted" label="flush">flush</Strip>
+        <Strip tone="muted" label="inset" inset alert>inset</Strip>
+      </>,
+    );
+    expect(style(screen.getByLabelText("flush")).marginHorizontal).toBeUndefined();
+    expect(style(screen.getByLabelText("inset"))).toMatchObject({ marginHorizontal: 16, marginBottom: 8 });
+    expect(screen.getByLabelText("inset").props).toMatchObject({ accessibilityRole: "alert", accessibilityLiveRegion: "polite" });
+    expect(screen.getByLabelText("flush").props.accessibilityLiveRegion).toBeUndefined();
   });
 });
 

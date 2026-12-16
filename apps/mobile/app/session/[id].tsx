@@ -38,7 +38,7 @@ import {
 } from "../../src/store";
 import { useTextSize } from "../../src/textSize";
 import { radius, spacing, type, useTheme } from "../../src/theme";
-import { Button } from "../../src/ui";
+import { Button, Strip } from "../../src/ui";
 
 const keyOf = (entry: Entry): string => entry.key;
 const typeOf = (entry: Entry): string => entry.kind;
@@ -300,15 +300,10 @@ export default function Session() {
 
 /** A line over the transcript saying why it is not live. */
 function Notice({ text }: { text: string }) {
-  const theme = useTheme();
   return (
-    <View
-      accessible
-      accessibilityLabel={text}
-      style={[styles.notice, { backgroundColor: theme.panel, borderColor: theme.edge }]}
-    >
-      <Text style={[type.body, { color: theme.muted }]}>{text}</Text>
-    </View>
+    <Strip tone="muted" label={text} inset>
+      {text}
+    </Strip>
   );
 }
 
@@ -321,14 +316,6 @@ const styles = StyleSheet.create({
   list: { paddingVertical: spacing.sm },
   gone: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.lg, padding: spacing.xl },
   center: { textAlign: "center" },
-  notice: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-  },
   pill: {
     position: "absolute",
     bottom: spacing.lg,

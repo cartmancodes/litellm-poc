@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "
 import type { HubState } from "../client/HubClient";
 import { useFleetStatus, useHubController, useNotice } from "../hub";
 import { radius, spacing, type, useTheme } from "../theme";
+import { Strip } from "../ui";
 import { UNREACHABLE } from "../words";
 
 /** What the banner over the list says for a connection that is not ready; `several` when it
@@ -42,21 +43,14 @@ interface HubBannerProps {
  * Mac said. A change of its words is spoken. With `notices`, the Fleet's notice shows under it
  * while some Mac is paired, until dismissed. */
 export const HubBanner = memo(function HubBanner({ state, announce = true, several = false, notices = false }: HubBannerProps) {
-  const theme = useTheme();
   const text = bannerText(state, several);
   useAnnounce(text, announce);
   return (
     <>
       {text !== null ? (
-        <View
-          accessible
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={text}
-          style={[styles.banner, { backgroundColor: theme.panel, borderColor: theme.edge }]}
-        >
-          <Text style={[type.body, { color: theme.muted }]}>{text}</Text>
-        </View>
+        <Strip tone="muted" label={text} inset alert>
+          {text}
+        </Strip>
       ) : null}
       {notices ? <FleetNotice announce={announce} /> : null}
     </>
