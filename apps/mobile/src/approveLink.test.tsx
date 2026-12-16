@@ -1,21 +1,31 @@
 // The Island's Allow: `octet://approve/<channel id>/<raw session>/<approval>` opens that approval in its
 // session, where Allow still asks for Face ID and waits out the arm. A forged, stale or unknown
 // link opens the Inbox and sends nothing.
-import { act, fireEvent } from "@testing-library/react-native";
+import { act, fireEvent, waitFor } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
+import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { screen } from "expo-router/testing-library";
 
 import { redirectSystemPath } from "../app/+native-intent";
 import Session from "../app/session/[id]";
-import { channelOf } from "./testing/fakes";
+import { channelOf, pairLinkTo } from "./testing/fakes";
 import { k } from "./testing/keys";
 import { info, journal, waiting } from "./testing/builders";
-import { launch as launchApp, pairedStorage } from "./testing/screenRig";
+import { RELAY, hear, launch as launchApp, pairedStorage } from "./testing/screenRig";
 import { APPROVE_WAIT_MS } from "./hub";
 import { handOverApproveLink, parseApproveLink, watchApproveLinks } from "./navigation";
 import type { SessionInfo } from "./protocol";
 import { octetStore } from "./store";
+
+// The app's config as built, with the EAS project id a test gives (none unless it does).
+let mockProject: string | undefined;
+jest.mock("expo-constants", () => {
+  const actual = jest.requireActual<{ default: { expoConfig?: { extra?: object } } & Record<string | symbol, unknown> }>("expo-constants").default;
+  const expoConfig = () =>
+    mockProject === undefined ? actual.expoConfig : { ...actual.expoConfig, extra: { ...actual.expoConfig?.extra, eas: { projectId: mockProject } } };
+  return { __esModule: true, default: new Proxy({}, { get: (_target, prop) => (prop === "expoConfig" ? expoConfig() : actual[prop]) }) };
+});
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,
@@ -26,6 +36,8 @@ jest.mock("expo-camera", () => ({
 const CHANNEL = channelOf("mac");
 const S = "4821-1790000000";
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
+/** An EAS project id: a build with one offers notifications after a pairing. */
+const PROJECT = "11111111-2222-3333-4444-555555555555";
 
 const summary = { action: "Run tests", command: "make test", files: [], cwd: "/w", scope: "once" };
 /** Session `id` running, with approval `approval` waiting on its row. */
@@ -309,5 +321,69 @@ describe("approve_link_never_allows_alone", () => {
     await act(async () => rig.clock.advance(APPROVE_WAIT_MS + 1_000));
     await feed(rig, { type: "sessions", sessions: [waitingOn()] });
     expect(rig.view.getPathname()).toBe("/");
+  });
+});
+
+describe("a tap and a link during the notifications step", () => {
+  const A = "4821-1790000000";
+  const B = "4822-1790000000";
+  const n = Notifications as jest.Mocked<typeof Notifications>;
+  afterEach(() => {
+    mockProject = undefined;
+  });
+
+  /** The app, paired to the one Mac and built with a project id, pairs that Mac again from Pair,
+   * and the notifications step is up. Its new link lists `A` running and `B` with approval 3
+   * waiting. */
+  async function onTheStep(): Promise<Rig> {
+    mockProject = PROJECT;
+    const list = [info(A, { phase: "running" }), waitingOn(B, 3)];
+    const rig = await launch(list);
+    await act(async () => router.push("/pair?add=1"));
+    await fireEvent.changeText(screen.getByLabelText("Pairing link"), pairLinkTo("mac", "ab".repeat(32), { relay: RELAY }));
+    await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
+    const pairing = rig.sockets.last;
+    await act(async () => {
+      pairing.open();
+      const [command] = pairing.commandsOf("pair");
+      pairing.receive({ type: "paired", req: command?.req, device: "iPhone", name: "mac" });
+      pairing.drop(1000);
+    });
+    await screen.findByRole("button", { name: "Not now" });
+    // The Mac's new link says welcome and lists.
+    await waitFor(() => expect(rig.sockets.last).not.toBe(pairing));
+    await hear(rig, list);
+    expect(rig.hub.snapshot().offer).toBe(true);
+    return rig;
+  }
+  const tapOn = async (session: string) =>
+    act(async () =>
+      n.addNotificationResponseReceivedListener.mock.calls[0]?.[0]({
+        notification: { request: { identifier: `n-${session}`, content: { data: { session, mac: CHANNEL } } } },
+      } as never),
+    );
+
+  it("a tap and a link that both came during the notifications step are both handled, the tap first", async () => {
+    const rig = await onTheStep();
+    await tapOn(A);
+    await open(link(CHANNEL, B, 3));
+    expect(rig.view.getPathname()).toBe("/pair");
+    await fireEvent.press(screen.getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(rig.view.getPathname()).toBe(`/session/${k(B)}`));
+    await act(async () => router.back());
+    expect(rig.view.getPathname()).toBe(`/session/${k(A)}`);
+    expect(answers(rig)).toEqual([]);
+  });
+
+  it("the tap first even when the link came first", async () => {
+    const rig = await onTheStep();
+    await open(link(CHANNEL, B, 3));
+    await tapOn(A);
+    expect(rig.view.getPathname()).toBe("/pair");
+    await fireEvent.press(screen.getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(rig.view.getPathname()).toBe(`/session/${k(B)}`));
+    await act(async () => router.back());
+    expect(rig.view.getPathname()).toBe(`/session/${k(A)}`);
+    expect(answers(rig)).toEqual([]);
   });
 });

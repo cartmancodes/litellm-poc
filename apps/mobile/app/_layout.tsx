@@ -1,18 +1,17 @@
-import { Stack, useNavigationContainerRef, usePathname, useRouter } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo } from "react";
 import { AppState, View } from "react-native";
 
 import { LiveActivity, LiveActivityContext, LiveApiContext } from "../src/activity";
 import { ApprovalToasts } from "../src/components/ApprovalToasts";
 import { Drawer, DrawerHost } from "../src/components/Drawer";
 import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
-import { useLatest } from "../src/hooks/useLatest";
 import { useFleetStatus, useHubController, useOffer } from "../src/hub";
-import { openSession, parseApproveLink, watchApproveLinks } from "../src/navigation";
-import { clearDelivered, configureNotifications, watchTaps, type Tap } from "../src/notifications";
+import { useIncoming } from "../src/incoming";
+import { clearDelivered, configureNotifications } from "../src/notifications";
 import { loadTextSize } from "../src/textSize";
 import { useTheme } from "../src/theme";
 import { ToastHost } from "../src/ui";
@@ -35,8 +34,6 @@ const OWN_EDGE = { gestureEnabled: false, fullScreenGestureEnabled: false } as c
 export default function RootLayout() {
   const theme = useTheme();
   const hub = useHubController();
-  const router = useRouter();
-  const nav = useNavigationContainerRef();
   // Two primitives, not the snapshot: a link's state changing does not render the shell.
   const status = useFleetStatus();
   const offer = useOffer();
@@ -79,85 +76,14 @@ export default function RootLayout() {
     });
     void hub.init();
     void loadTextSize();
+    // Nothing shows while the app is open; Android gets its channels.
+    void configureNotifications();
     return () => subscription.remove();
   }, [hub, live]);
 
-  // A tap opens the session it names on the Mac it names (`Fleet.tapKey`: the pairing of the
-  // push's channel id), as the drawer does (back to it when it is in the stack); unpaired, the
-  // phone can only pair. A tap for no valid session, a channel no pairing has, none (a push from
-  // before the relay, naming a hostname), or a session that Mac has ended lands on the Inbox, and
-  // nothing is sent. (The Session screen handles a session found gone once its Mac lists.)
-  const open = (tap: Tap) => {
-    if (status === "unpaired") {
-      router.replace("/pair");
-      return;
-    }
-    const key = hub.tapKey(tap);
-    if (key === null) router.replace("/");
-    else openSession(router, nav.getRootState(), pathname, key);
-  };
-  // The Island's Allow (`octet://approve/<channel id>/<raw>/<approval>`, src/navigation.ts): for a known
-  // Mac (`Fleet.approveNow`, through `keyFor`), a session it lists as live and that approval
-  // waiting there, the session opens as from a tap, and its Permission card asks for Face ID and
-  // waits out the arm as everywhere. Anything else, a forged, stale or unknown link, opens the
-  // Inbox. The link sends nothing. Before that Mac has listed (just after a cold start) the Inbox
-  // shows while it waits, and the session opens over it only if the user is still there and no
-  // newer link came.
-  const approve = (url: string) => {
-    if (status === "unpaired") {
-      router.replace("/pair");
-      return;
-    }
-    const link = parseApproveLink(url);
-    const now = link === null ? null : hub.approveNow(link);
-    links.current += 1;
-    if (typeof now === "string") {
-      openSession(router, nav.getRootState(), pathname, now);
-      return;
-    }
-    router.replace("/");
-    if (link === null || now === null) return;
-    const seq = links.current;
-    void hub.approveKey(link).then((key) => {
-      if (key === null || links.current !== seq || route.current.pathname !== "/") return;
-      openSession(router, nav.getRootState(), "/", key);
-    });
-  };
-  const links = useRef(0);
-  // The latest of these, for the listeners below, which are set up once.
-  const route = useLatest({ status, offer, open, approve, pathname });
-  const waiting = useRef<Tap | null>(null);
-  const waitingLink = useRef<string | null>(null);
-  useEffect(() => {
-    if (status === "loading" || offer) return;
-    // A tap or a link that arrived before the saved pairings were read, or during the
-    // notifications step.
-    const tap = waiting.current;
-    const url = waitingLink.current;
-    waiting.current = null;
-    waitingLink.current = null;
-    if (tap !== null) open(tap);
-    if (url !== null) approve(url);
-  });
-
-  useEffect(
-    () =>
-      watchApproveLinks((url) => {
-        if (route.current.status === "loading" || route.current.offer) waitingLink.current = url;
-        else route.current.approve(url);
-      }),
-    [route],
-  );
-
-  // Nothing shows while the app is open; Android gets its channels. Then taps on notifications,
-  // the one that launched the app included.
-  useEffect(() => {
-    void configureNotifications();
-    return watchTaps((tap) => {
-      if (route.current.status === "loading" || route.current.offer) waiting.current = tap;
-      else route.current.open(tap);
-    });
-  }, [route]);
+  // Notification taps and the Island's Allow, held while the pairings load or the notifications
+  // step is up (src/incoming.ts).
+  useIncoming(hub, { status, offer });
 
   // The splash lifts once the saved pairing is known.
   useEffect(() => {

@@ -10,10 +10,7 @@
 // opens Pair with the link filled in, in its add mode (a phone with no Mac shows the first
 // pairing's screen anyway). The link only fills the field: pairing waits for the user's tap, and
 // then for the owner's answer at the Mac. Every other path is the router's, as it was.
-import { handOverApproveLink, isApproveUrl } from "../src/navigation";
-
-/** Whether `url` is meant as a pairing link (well formed or not: Pair says why one is not). */
-const isPairUrl = (url: string): boolean => /^octet:\/\/pair\//i.test(url);
+import { handOverApproveLink, isApproveUrl, isPairUrl } from "../src/navigation";
 
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string | null {
   if (isPairUrl(path)) return `/pair?add=1&link=${encodeURIComponent(path)}`;

@@ -83,6 +83,9 @@ export function parseApprovalId(text: string): number | null {
  * Inbox, and maybe the approval's session over it. */
 export const isApproveUrl = (url: string): boolean => APPROVE.test(url);
 
+/** Whether `url` is meant as a pairing link (well formed or not: Pair says why one is not). */
+export const isPairUrl = (url: string): boolean => /^octet:\/\/pair\//i.test(url);
+
 /** The parts of an approve link, each percent-decoded and checked: the channel by the push rule
  * (`isChannelId`, or empty), the session by `isSessionId`, the approval by `parseApprovalId`. Null
  * for anything else: another scheme or action, a part missing or extra, a query or fragment, or a
