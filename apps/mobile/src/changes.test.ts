@@ -12,6 +12,7 @@ import {
   commitScope,
   committedText,
   diffLines,
+  diffRows,
   editedFile,
   firstPrompt,
   lastChecks,
@@ -192,6 +193,11 @@ describe("a diff's lines", () => {
   it("has its notes", () => {
     expect(CLIPPED_NOTE).toBe("The rest of this diff is on the Mac.");
     expect(BINARY_NOTE).toBe("binary file");
+  });
+
+  it("keys each line of a diff by its file and place", () => {
+    const { lines } = diffLines("@@ -1 +1 @@\n+x\n");
+    expect(diffRows("a", lines).map((r) => r.key)).toEqual(lines.map((_, n) => rowKey("a", n)));
   });
 });
 

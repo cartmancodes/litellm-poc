@@ -1,10 +1,11 @@
 // What the Inbox derives from the hub's sessions list: which tab each session is on, in what
 // order, and the words on its card. Pure; the screen only draws it.
 import { foldCommand } from "./model/command";
+import { isHubClipped, isMoreFiles } from "./model/text";
 import type { ApprovalInfo, SessionInfo } from "./protocol";
-import { clipLabel, phaseWords, sessionName, sessionPose } from "./sessions";
+import { clipLabel, phaseWords, sessionName, sessionPose } from "./sessionWords";
 
-export type Tone = "amber" | "accent" | "muted";
+export type CardTone = "amber" | "accent" | "muted";
 
 /** One card. */
 export interface InboxItem {
@@ -20,7 +21,7 @@ export interface InboxItem {
   ago: string;
   /** "● Bash · cargo test", "● THINKING · claude", "studio-mac · claude". */
   status: string;
-  statusTone: Tone;
+  statusTone: CardTone;
   /** The muted excerpt under the status. */
   line: string;
   /** An approval's files, as its gist has them (at most three, then "+N more"): each drawn on its
@@ -55,10 +56,6 @@ export const NO_GIST_LINE = "Open the session to see what it asks.";
 /** The excerpt of a session whose last turn ended on a question. */
 export const QUESTION_LINE = "Ended on a question";
 
-/** How the hub marks a string it shortened. */
-const CLIP_MARK = "…";
-/** The hub's last entry of a file list it cut (`gist`, crates/octet-hub/src/sessions.rs). */
-const MORE_FILES = /^\+\d+ more$/;
 /** The files of a card that has none: one array, so a card's props stay the same. */
 const NO_FILES: readonly string[] = [];
 /** What a screen reader adds for a shortened request. */
@@ -122,8 +119,8 @@ function needsItem(s: SessionInfo, approval: ApprovalInfo | null, base: Base): I
     editApproval: !command && files.length > 0,
     shortened:
       (!command && files.length === 0) ||
-      (!!command && command.endsWith(CLIP_MARK)) ||
-      files.some((f) => MORE_FILES.test(f) || f.endsWith(CLIP_MARK)),
+      (!!command && isHubClipped(command)) ||
+      files.some((f) => isMoreFiles(f) || isHubClipped(f)),
     question: false,
   };
 }
@@ -272,7 +269,7 @@ export interface DrawerRow {
   name: string;
   /** "approve", "question", a phase word ("thinking"), "done", or how long ago; empty when none is known. */
   status: string;
-  tone: Tone;
+  tone: CardTone;
 }
 
 /** A Mac's header in the drawer, over its sessions: with several Macs only. */

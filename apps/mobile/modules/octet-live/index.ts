@@ -26,15 +26,19 @@ export interface DenyEvent {
   mac: string;
   session: string;
   approval: string;
-  id?: string;
+  id: string;
 }
 
-/** An ActivityKit token as lowercase hex, or null when the running activity's token is gone.
- * `activity` is the id of the activity it is for, when the native side names it (a push-to-start
- * token is for none). */
-export interface TokenEvent {
+/** The push-to-start token as lowercase hex, whenever ActivityKit issues one. It is for no activity. */
+export interface StartTokenEvent {
+  token: string;
+}
+
+/** A running activity's push token as lowercase hex, or null when its token is gone (it ended or
+ * was dismissed). `activity` is the id of the activity it is for, which the native side always names. */
+export interface ActivityTokenEvent {
   token: string | null;
-  activity?: string;
+  activity: string;
 }
 
 /** What the widget shows for one session's waiting approval. */
@@ -96,13 +100,20 @@ const TOKEN = /^[0-9a-f]{1,1024}$/;
 /** An activity's id is a UUID; anything longer is not one. */
 const ACTIVITY_ID_CHARS = 128;
 
-/** A token event from native, or null if it isn't one. */
-export function asTokenEvent(raw: unknown): TokenEvent | null {
+/** A push-to-start token event from native, or null if it isn't one. */
+export function asStartTokenEvent(raw: unknown): StartTokenEvent | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { token } = raw as { token?: unknown };
+  return typeof token === "string" && TOKEN.test(token) ? { token } : null;
+}
+
+/** An activity's token event from native, or null if it isn't one (or names no activity). */
+export function asActivityTokenEvent(raw: unknown): ActivityTokenEvent | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { token, activity } = raw as { token?: unknown; activity?: unknown };
-  const named = typeof activity === "string" && activity !== "" && activity.length <= ACTIVITY_ID_CHARS ? { activity } : {};
-  if (token === null) return { token: null, ...named };
-  return typeof token === "string" && TOKEN.test(token) ? { token, ...named } : null;
+  if (typeof activity !== "string" || activity === "" || activity.length > ACTIVITY_ID_CHARS) return null;
+  if (token === null) return { token: null, activity };
+  return typeof token === "string" && TOKEN.test(token) ? { token, activity } : null;
 }
 
 /** A Deny's request id as DenyIntent makes it: `UUID().uuidString`. */
@@ -115,14 +126,14 @@ export function denyIdOf(raw: unknown): string | null {
   return typeof id === "string" && DENY_ID.test(id) ? id : null;
 }
 
-/** A deny event from native, or null if it isn't one. */
+/** A deny event from native, or null if it isn't one (the widget's Deny always carries its request id). */
 export function asDenyEvent(raw: unknown): DenyEvent | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { mac, session, approval } = raw as Record<string, unknown>;
   if (typeof mac !== "string" || typeof session !== "string" || typeof approval !== "string") return null;
   if (session === "" || approval === "") return null;
   const id = denyIdOf(raw);
-  return id === null ? { mac, session, approval } : { mac, session, approval, id };
+  return id === null ? null : { mac, session, approval, id };
 }
 
 /** The app's send for Deny request `id` settled (acked, refused, lost or not sent): the native side
@@ -138,21 +149,21 @@ export function handOverSettled(): void {
 }
 
 /** Each running activity's push token, and null when it ends. */
-export function addPushTokenListener(listener: (event: TokenEvent) => void): Subscription {
+export function addPushTokenListener(listener: (event: ActivityTokenEvent) => void): Subscription {
   return (
     native?.addListener("pushToken", (raw) => {
-      const event = asTokenEvent(raw);
+      const event = asActivityTokenEvent(raw);
       if (event) listener(event);
     }) ?? nothing
   );
 }
 
 /** The push-to-start token, whenever ActivityKit issues one. */
-export function addPushToStartTokenListener(listener: (event: TokenEvent) => void): Subscription {
+export function addPushToStartTokenListener(listener: (event: StartTokenEvent) => void): Subscription {
   return (
     native?.addListener("pushToStartToken", (raw) => {
-      const event = asTokenEvent(raw);
-      if (event?.token) listener(event);
+      const event = asStartTokenEvent(raw);
+      if (event) listener(event);
     }) ?? nothing
   );
 }

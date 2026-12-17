@@ -4,8 +4,9 @@ import type { BatchItem, HubClient, HubState } from "../client/HubClient";
 import { createCoalescer, type Coalescer, type Sink } from "../coalesce";
 import { keyOf, rawOf, type Links } from "../macs";
 import type { SessionInfo } from "../protocol";
+import { isObj } from "../util/guards";
+import { timeoutSchedule, type Schedule } from "../util/schedule";
 import { ofMac, type OctetStore } from "./core";
-import { isObj } from "./rows";
 import { requested, shown, stream, timersOf } from "./views";
 
 /** How long a session that left the hub's list is kept for its screen. */
@@ -14,20 +15,15 @@ export const ENDED_KEPT_MS = 10 * 60_000;
 export interface ConnectOptions {
   /** The phone's id for the Mac the client reaches: every session it names is keyed by it. */
   mac: string;
-  /** Where each Mac's client is (the Fleet's, src/hub.ts): the view budget asks it for the client
+  /** Where each Mac's client is (the Fleet's, src/fleet): the view budget asks it for the client
    * of each key it lets go. Read at each use, so it must follow the Macs as they change. */
   links: Links;
   /** Runs `fn` after `ms`; returns the function that cancels it. */
-  schedule?: (fn: () => void, ms: number) => () => void;
+  schedule?: Schedule;
   now?: () => number;
   /** The coalescer every Mac's batches go through; the store's own when none is given. */
   coalescer?: Coalescer;
 }
-
-const defaultSchedule = (fn: () => void, ms: number): (() => void) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
 
 /** Each store's shared coalescer, for feeds not given one. */
 const coalescers = new WeakMap<OctetStore, Coalescer>();
@@ -67,7 +63,7 @@ function keyFrames(mac: string, frames: readonly BatchItem[]): BatchItem[] {
  * once). Returns the function that stops all of it. */
 export function connectStore(store: OctetStore, client: HubClient, options: ConnectOptions): () => void {
   const { mac, links } = options;
-  const schedule = options.schedule ?? defaultSchedule;
+  const schedule = options.schedule ?? timeoutSchedule;
   const coalescer = options.coalescer ?? coalescerOf(store, options);
   const mine = ofMac(mac);
   const timers = timersOf(client);

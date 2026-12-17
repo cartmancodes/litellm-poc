@@ -1,7 +1,5 @@
+import { MAX_JOURNALS } from "../model/session";
 import type { Cursor, ReplayFrom } from "../protocol";
-
-/** Journals remembered per session; a session rarely has more than a handful. */
-export const MAX_JOURNALS = 64;
 
 interface Track {
   /** The last `seq` taken from each journal. `seq` only rises within a journal, so this is all
@@ -45,8 +43,12 @@ export class Cursors {
       }
     }
     const current = track.cursor ? track.order.indexOf(track.cursor.journal) : -1;
-    // A late record of an older journal is taken once but does not move the cursor back.
-    if (rank >= current) track.cursor = { journal, seq };
+    // A late record of an older journal is taken once but does not move the cursor back. The
+    // cursor never leaves this class (`cursor` copies it), so the same journal moves it in place.
+    if (rank >= current) {
+      if (track.cursor?.journal === journal) track.cursor.seq = seq;
+      else track.cursor = { journal, seq };
+    }
     return true;
   }
 
@@ -68,11 +70,6 @@ export class Cursors {
   cursor(session: string): Cursor | null {
     const cursor = this.tracks.get(session)?.cursor;
     return cursor ? { journal: cursor.journal, seq: cursor.seq } : null;
-  }
-
-  /** How many journals are remembered for the session. */
-  size(session: string): number {
-    return this.tracks.get(session)?.marks.size ?? 0;
   }
 
   forget(session: string): void {

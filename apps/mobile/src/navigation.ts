@@ -1,6 +1,6 @@
 // Opening a conversation from anywhere (a drawer row, a toast's View, a notification tap, the
 // Island's Allow) the one way: never a second copy of a conversation already in the stack. Plain
-// TypeScript.
+// TypeScript: the Island's Deny and the native intent import it. (`useGoBack` is in src/hooks.)
 import type { useRouter } from "expo-router";
 
 import { isChannelId, isSessionId } from "./macs";
@@ -82,6 +82,9 @@ export function parseApprovalId(text: string): number | null {
 /** Whether `url` is meant as an approve link (well formed or not): such a link only ever opens the
  * Inbox, and maybe the approval's session over it. */
 export const isApproveUrl = (url: string): boolean => APPROVE.test(url);
+
+/** Whether `url` is meant as a pairing link (well formed or not: Pair says why one is not). */
+export const isPairUrl = (url: string): boolean => /^octet:\/\/pair\//i.test(url);
 
 /** The parts of an approve link, each percent-decoded and checked: the channel by the push rule
  * (`isChannelId`, or empty), the session by `isSessionId`, the approval by `parseApprovalId`. Null

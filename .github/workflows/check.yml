@@ -49,6 +49,17 @@ jobs:
       # Proves both bundles compile (no native build): `make mobile-check` has installed the modules.
       - run: npm run export:check
         working-directory: apps/mobile
+  # The Live Activity widget's Swift, type-checked on macOS (apps/mobile); no Xcode fails it.
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: sh apps/mobile/scripts/swift-check.sh
+        env:
+          SWIFT_CHECK_REQUIRED: "1"
   # The app's hub client against the real `octet hub` binary (apps/mobile/contract). The hub posts
   # push with `curl`, which ubuntu-latest has; the test points it at a local fake, never at Expo.
   contract:

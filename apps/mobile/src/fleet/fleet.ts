@@ -10,22 +10,25 @@ import { NOT_A_LINK, fromHex, isRelayUrl, pairLinkProblem, parsePairLink } from 
 import { newKeyPair, type KeyPair } from "../client/noise";
 import { secureSocketFactory, type LinkKeys } from "../client/secureSocket";
 import { webSocketFactory } from "../client/socket";
-import { DEFAULT_PUSH_KINDS, NOT_SAVED, loadSettings, readSettings, updateSettings, type Settings } from "../persist";
+import { DEFAULT_PUSH_KINDS, readSettings, updateSettings, type Settings } from "../persist";
 import { createCoalescer, type Coalescer } from "../coalesce";
-import { MAX_MACS, TOO_MANY_MACS, UNNAMED_MAC, cleanMacName, keyFor, macOfKey, newMacId, tapKey, type Links, type Pairing, type Tap } from "../macs";
+import { MAX_MACS, TOO_MANY_MACS, UNNAMED_MAC, cleanMacName, keyFor, newMacId, tapKey, type Links, type Pairing, type Tap } from "../macs";
 import type { ApproveLink } from "../navigation";
-import { askForToken, currentToken, dropPushRegistration, projectId } from "../notifications";
+import { dropPushRegistration, projectId } from "../notifications";
 import type { PushKinds } from "../protocol";
 import { hasEnded, octetStore, type OctetStore } from "../store";
-import { TOKEN_KEY, keepKey, keyPairOf, keyStore, secureStore, tokenKeyOf, type Keychain, type KeyStore } from "./keychain";
-import { MacLink, UNREACHABLE, macInfoOf, type LinkHost, type MacInfo, type PushResult } from "./macLink";
+import { timeoutSchedule, type Schedule } from "../util/schedule";
+import { settleOnce } from "../util/settle";
+import { TOKEN_KEY, keepKey, keyPairOf, keyStore, secureStore, tokenKeyOf, type Keychain } from "./keychain";
+import { MacLink, macInfoOf, type LinkHost, type MacInfo } from "./macLink";
+import { HAND_OVER_MS, HandOvers, type HandOverResult } from "./handOver";
+import { PairingAttempt } from "./pairingAttempt";
+import { PushRegistrar, type PushResult } from "./push";
+import { approveNow } from "./resolve";
 
-export { NOT_A_LINK };
+export { NOT_A_LINK, HAND_OVER_MS };
 /** How long an approve link waits for its Mac's list before it gives up (and the Inbox stays). */
 export const APPROVE_WAIT_MS = 8_000;
-/** How long a background connection (`Fleet.sendInBackground`) stays open, at most: well inside
- * the time iOS gives an app woken in the background. */
-export const HAND_OVER_MS = 10_000;
 /** The Mac revoked this phone: only that pairing goes. */
 export const unpairedNotice = (macName: string): string => `This phone was unpaired on ${macName}`;
 export const UNPAIR_FAILED_NOTICE = "This phone couldn't delete its pairing. Pair again to replace it.";
@@ -42,6 +45,9 @@ const unsaved = (name: string): string =>
  * shows Pair. */
 export type HubStatus = "loading" | "unpaired" | "paired";
 
+/** What a pull to refresh asked of a Mac (see `Fleet.pull`). */
+export type PullKind = "live" | "connect";
+
 export interface FleetSnapshot {
   status: HubStatus;
   /** The paired Macs, in the order paired. */
@@ -55,9 +61,6 @@ export interface FleetSnapshot {
    * a plain first pairing. Set too when one of several Macs unpaired this phone. */
   notice: string | null;
 }
-
-/** Whether any kind of push is wanted. */
-const anyKind = (kinds: PushKinds): boolean => kinds.approvals || kinds.errors || kinds.turns;
 
 /** A failed pairing: `clear` says the link is no good any more (the Mac says its code is spent
  * or expired, or took the secret), so the screen forgets it; any other link is kept, to edit or
@@ -98,7 +101,7 @@ export class Fleet {
   private readonly keychain: Keychain;
   private readonly platform: string;
   private readonly clientOptions: NonNullable<FleetOptions["clientOptions"]>;
-  private readonly schedule: (fn: () => void, ms: number) => () => void;
+  private readonly schedule: Schedule;
   private readonly newId: () => string;
   private readonly coalescer: Coalescer;
 
@@ -110,30 +113,18 @@ export class Fleet {
   private readonly listeners = new Set<() => void>();
   private foreground = false;
   private savedName: string | null = null;
-  /** The client of a pairing in flight, which is no Mac's link until it succeeds. */
-  private pairing: HubClient | null = null;
-  /** `cancelPair` was called on the pairing in flight: before `paired` it keeps nothing, whatever
-   * the hub answers after; while it saves, it shows nothing. */
-  private cancelled = false;
-  /** The pairing in flight heard `paired` and is saving: too late for `cancelPair` to stop it. */
-  private saving = false;
-  /** The id that pairing will keep its key under: an unpair of the same Mac meanwhile must not
-   * delete what it saves. */
-  private pairingId: string | null = null;
-  /** The link a pairing of its Mac has just replaced at the hub (whose `paired` came), stopped,
-   * while the pairing saves: the hub no longer knows its key, so its refusal says nothing of the
-   * pairing that replaced it. */
-  private replaced: MacLink | null = null;
+  /** The pairing in flight, if any. */
+  private attempt: PairingAttempt | null = null;
   /** What `macs` shows of each pairing with no link (its key unreadable), kept so that the list
    * keeps its identity. */
   private unlinked = new Map<string, MacInfo>();
   private starting: Promise<void> | null = null;
   /** Unpairs whose storage writes are not done: pairing waits for them. */
   private unpairing = 0;
-  /** The background sends under way (`sendInBackground`), by Mac: each one's stop. */
-  private readonly handing = new Map<string, Set<() => void>>();
-  /** Push registrations wait their turn, so that each Mac ends with the last one asked for. */
-  private pushQueue: Promise<unknown> = Promise.resolve();
+  /** The background sends under way (`sendInBackground`). */
+  private readonly handOvers: HandOvers;
+  /** Push registration, with every Mac. */
+  private readonly push: PushRegistrar;
   private readonly host: LinkHost;
 
   constructor(opts: FleetOptions = {}) {
@@ -144,24 +135,21 @@ export class Fleet {
     this.platform = opts.platform ?? Platform.OS;
     this.clientOptions = opts.clientOptions ?? {};
     this.newId = opts.newId ?? newMacId;
-    this.schedule =
-      this.clientOptions.schedule ??
-      ((fn, ms) => {
-        const id = setTimeout(fn, ms);
-        return () => clearTimeout(id);
-      });
+    this.schedule = this.clientOptions.schedule ?? timeoutSchedule;
     const store = this.store;
     this.coalescer = createCoalescer((batches) => store.getState().applyBatches(batches), {
       now: this.clientOptions.now,
       schedule: this.schedule,
     });
+    this.handOvers = new HandOvers(this.schedule);
+    this.push = new PushRegistrar({ links: () => this.all, named: (link, message) => this.named(link, message) });
     this.links = this.makeLinks();
     this.host = {
       store: this.store,
       coalescer: this.coalescer,
       links: this.links,
       schedule: this.schedule,
-      inTurn: (job) => this.inTurn(job),
+      syncPush: (link) => this.push.syncLink(link),
       changed: () => this.emit(),
       unpaired: (link) => this.macUnpaired(link),
     };
@@ -234,13 +222,12 @@ export class Fleet {
         dropped.push(pairing.id);
       } else {
         kept.push(pairing);
-        links.push(new MacLink(this.host, pairing, this.clientFor(pairing, key), keyStore(this.keychain, pairing.id)));
+        links.push(new MacLink(this.host, pairing, this.clientFor(pairing, key)));
       }
     });
-    if (dropped.length > 0) {
-      for (const id of dropped) await this.keychain.delete(tokenKeyOf(id)).catch(() => undefined);
-      await updateSettings((s) => ({ pairings: s.pairings.filter((p) => !dropped.includes(p.id)) }));
-    }
+    // They go as an unpair's do: each id is in `forget` until its key is deleted, at the next launch
+    // if the keychain will not let go now.
+    if (dropped.length > 0) await this.removeStored(dropped, false);
     this.pairings = kept;
     this.all = links;
     for (const link of links) link.attach();
@@ -281,7 +268,6 @@ export class Fleet {
       ...extra,
       url: pairing.relay,
       channel: pairing.channel,
-      hubKey,
       key,
       factory: this.factory({ hubKey, device: key }),
     });
@@ -295,7 +281,7 @@ export class Fleet {
     if (active) {
       for (const link of this.all) link.client.retry(); // a start when stopped; leaves a live or opening link alone
     } else {
-      this.pairing?.stop();
+      this.attempt?.client.stop();
       // A stop ends each link's run: back in the foreground each Mac is coming, not asleep, until
       // an attempt of the new run ends (the store's `tried`).
       for (const link of this.all) link.client.stop();
@@ -315,7 +301,7 @@ export class Fleet {
    * show; a pairing `cancelPair` stopped comes back `cancelled`.
    */
   async pair(link: string, name: string, onCode: (code: string) => void = () => undefined): Promise<PairResult> {
-    if (this.pairing) return { ok: false, message: "Already pairing", clear: false };
+    if (this.attempt) return { ok: false, message: "Already pairing", clear: false };
     if (this.unpairing > 0) return { ok: false, message: "Finishing unpairing. Try again in a moment.", clear: false };
     const development = isDevBuild();
     const parsed = parsePairLink(link, development);
@@ -331,23 +317,22 @@ export class Fleet {
     const id = before?.id ?? this.freshId(this.pairings);
     const key = this.newKey();
     const client = this.clientFor(parsed, key);
-    this.pairing = client;
-    this.pairingId = id;
-    this.cancelled = false;
+    const attempt = new PairingAttempt(id, client);
+    this.attempt = attempt;
     if (this.current.notice !== null) this.emit({ notice: null });
     try {
       const paired = await client.pair(parsed.secret, deviceName, this.platform, onCode);
       // A `paired` that came with the cancel, or just before it, is not kept: no key, no pairing,
       // and the Mac's old link (of a pairing again) goes on as it was.
-      if (this.cancelled) return CANCELLED;
-      this.saving = true;
+      if (attempt.cancelled) return CANCELLED;
+      attempt.saving = true;
       // The hub has replaced the old key (and closed its connections): the Mac's old link stops
       // now, before the saves, so that it cannot come back meanwhile to be refused as unpaired.
       const old = this.all.find((l) => l.id === id);
       const cursors = old?.client.cursorsNow();
       if (old) {
         old.client.stop();
-        this.replaced = old;
+        attempt.replaced = old;
       }
       const macName = before?.macName ?? cleanMacName(paired.name) ?? UNNAMED_MAC;
       const pairing: Pairing = { id, relay: parsed.relay, channel: parsed.channel, hubKey: parsed.hubKey, deviceName, macName };
@@ -363,7 +348,7 @@ export class Fleet {
         await keys.clear().catch(() => undefined);
         // Nothing was replaced on the phone: the old link goes on as it was, and hears from its Mac
         // itself whether the hub still knows it.
-        this.replaced = null;
+        attempt.replaced = null;
         if (old && this.all.includes(old) && this.foreground) old.client.start();
         return { ok: false, message: unsaved(deviceName), clear: true };
       }
@@ -374,22 +359,18 @@ export class Fleet {
       if (old && this.all.includes(old)) this.drop(old, { keepStore: true });
       // The notifications step, unless they are on already (the new Mac is sent them at ready), or
       // the user cancelled while it saved: nothing shows for a pairing they left.
-      const offer = !this.cancelled && projectId() !== null && !notifications;
-      this.adopt(pairing, this.clientFor(pairing, key, { cursors }), keys, offer);
+      const offer = !attempt.cancelled && projectId() !== null && !notifications;
+      this.adopt(pairing, this.clientFor(pairing, key, { cursors }), offer);
       return { ok: true, macName };
     } catch (error) {
-      if (this.cancelled) return CANCELLED;
+      if (attempt.cancelled) return CANCELLED;
       if (!(error instanceof Refusal)) return { ok: false, message: "Pairing failed", clear: false };
       // Only a spent or expired code, or a no at the Mac, is refused as `unpaired`; on any other
       // refusal the Mac keeps the code, and the link is good to try again (another device name, a
       // moment later).
       return { ok: false, message: error.message, clear: error.code === "unpaired" };
     } finally {
-      this.pairing = null;
-      this.pairingId = null;
-      this.replaced = null;
-      this.cancelled = false;
-      this.saving = false;
+      this.attempt = null;
     }
   }
 
@@ -405,9 +386,10 @@ export class Fleet {
    * replaced the old key there, and the old link hears it is unpaired.
    */
   cancelPair(): void {
-    if (!this.pairing) return;
-    this.cancelled = true;
-    if (!this.saving) this.pairing.stop();
+    const { attempt } = this;
+    if (!attempt) return;
+    attempt.cancelled = true;
+    if (!attempt.saving) attempt.client.stop();
   }
 
   /** A new pairing id, not one of `taken`'s. */
@@ -450,7 +432,7 @@ export class Fleet {
       const going = this.all.filter((l) => ids.includes(l.id));
       // A background send still on its way could land a register_activity after the goodbye's
       // clear_activity: it stops first.
-      for (const id of ids) this.stopHandOvers(id);
+      for (const id of ids) this.handOvers.stop(id);
       for (const link of going) {
         // Best effort, sent before the link is released and never waited on.
         link.goodbye(last);
@@ -474,7 +456,7 @@ export class Fleet {
    * inside the encrypted channel, gets here; a dropped network or a close from the relay never
    * does. Nor does the refusal of a link a pairing of its Mac has just replaced. */
   private macUnpaired(link: MacLink): void {
-    if (!this.all.includes(link) || link === this.replaced) return;
+    if (!this.all.includes(link) || link === this.attempt?.replaced) return;
     const last = this.pairings.every((p) => p.id === link.id);
     this.drop(link);
     this.unpairing += 1;
@@ -488,7 +470,7 @@ export class Fleet {
   /** Lets go of `link`: it stops feeding the store, and the store forgets what its Mac sent, but
    * with `keepStore` (a link that a new pairing of its Mac replaces, and feeds on from there). */
   private drop(link: MacLink, { keepStore = false }: { keepStore?: boolean } = {}): void {
-    this.stopHandOvers(link.id);
+    this.handOvers.stop(link.id);
     link.release();
     this.all = this.all.filter((l) => l !== link);
     if (!keepStore) this.store.getState().reset(link.id);
@@ -509,18 +491,18 @@ export class Fleet {
     for (const id of ids) {
       // The same Mac pairing again meanwhile keeps its id: its new key is not this one's to
       // delete. (The id stays in `forget`, which the next launch drops for a saved pairing.)
-      if (id === this.pairingId || this.pairings.some((p) => p.id === id)) continue;
+      if (id === this.attempt?.id || this.pairings.some((p) => p.id === id)) continue;
       const clear = () => this.keychain.delete(tokenKeyOf(id)).then(() => true, () => false);
       if ((await clear()) || (await clear())) deleted.push(id);
     }
     if (settings && deleted.length > 0) await updateSettings((s) => ({ forget: s.forget.filter((id) => !deleted.includes(id)) }));
-    return settings && ids.every((id) => deleted.includes(id) || this.pairings.some((p) => p.id === id) || id === this.pairingId);
+    return settings && ids.every((id) => deleted.includes(id) || this.pairings.some((p) => p.id === id) || id === this.attempt?.id);
   }
 
   /** Makes `client` Mac `pairing.id`'s link, feeding the store, and connects it if in the
    * foreground. `offer` holds Pair for the notifications step. */
-  private adopt(pairing: Pairing, client: HubClient, keys: KeyStore, offer: boolean): void {
-    const link = new MacLink(this.host, pairing, client, keys);
+  private adopt(pairing: Pairing, client: HubClient, offer: boolean): void {
+    const link = new MacLink(this.host, pairing, client);
     const order = (l: MacLink) => this.pairings.findIndex((p) => p.id === l.id);
     this.all = [...this.all, link].sort((a, b) => order(a) - order(b));
     link.attach();
@@ -530,87 +512,14 @@ export class Fleet {
 
   // Notifications
 
-  /** Turns notifications on: permission, the token, each Mac's ack, and only then the setting.
-   * The kinds sent are the saved ones (the defaults when none is on). The answer is the words to
-   * show when no Mac took it; a Mac that did not is named in `notices`. Nothing is saved when
-   * none did. A link that is coming back is waited for, briefly. */
-  async turnOnNotifications(): Promise<PushResult> {
-    if (this.all.length === 0) return { ok: false, message: UNREACHABLE };
-    const got = await askForToken();
-    if (!got.ok) return got;
-    return this.inTurn(async () => {
-      const saved = (await loadSettings()).pushKinds;
-      return this.pushAll(got.token, anyKind(saved) ? saved : DEFAULT_PUSH_KINDS);
-    });
+  /** Turns notifications on, on every Mac (see `PushRegistrar.turnOn`). */
+  turnOnNotifications(): Promise<PushResult> {
+    return this.push.turnOn();
   }
 
-  /** Turns notifications off: each Mac is told first (a null token), then the setting is saved.
-   * With no Mac in reach it stays on, since they would go on pushing; one out of reach while
-   * another answered is named in `notices`, and told on its next ready. */
-  async turnOffNotifications(): Promise<PushResult> {
-    if (this.all.length === 0) return { ok: false, message: UNREACHABLE };
-    return this.inTurn(() => this.pushAll(null, null));
-  }
-
-  /**
-   * Turns one kind of push on or off. Each Mac is sent the token with all three kinds, and the
-   * kinds are saved only on an ack. With notifications off, turning a kind on turns them on
-   * through the permission flow, with the Mac's defaults (approvals and errors) plus this kind,
-   * whatever kinds were kept from before; with them on, the token is the current one and the
-   * phone's permission is never asked again. Turning the last kind off is turning notifications
-   * off: a null token. The answer is the words to show when no Mac took it; the saved kinds are
-   * then as they were.
-   */
-  async setPushKind(kind: keyof PushKinds, on: boolean): Promise<PushResult> {
-    if (this.all.length === 0) return { ok: false, message: UNREACHABLE };
-    return this.inTurn(async () => {
-      const saved = await loadSettings();
-      const next: PushKinds = { ...(saved.notifications ? saved.pushKinds : DEFAULT_PUSH_KINDS), [kind]: on };
-      if (!anyKind(next)) return this.pushAll(null, next);
-      const got = saved.notifications ? await currentToken() : await askForToken();
-      if (!got.ok) return got;
-      return this.pushAll(got.token, next);
-    });
-  }
-
-  /** Runs `job` after every push job before it, whether those worked or not. */
-  private inTurn<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.pushQueue.then(job, job);
-    this.pushQueue = run.catch(() => undefined);
-    return run;
-  }
-
-  /** Sends every Mac `register_push`, one after the other (each waited for briefly while it comes
-   * back), and, when at least one acked, saves the setting: on when there is a token, else off;
-   * and the kinds, when given. A Mac that did not ack keeps its words in `notices`; one that
-   * missed a turn-off is told on its next ready. Runs inside `inTurn`. */
-  private async pushAll(token: string | null, kinds: PushKinds | null): Promise<PushResult> {
-    const targets = [...this.all];
-    if (targets.length === 0) return { ok: false, message: UNREACHABLE };
-    // Every link that is coming back is waited for at once; each is sent its turn as it comes.
-    const ready = targets.map((l) => l.whenReady());
-    const results: PushResult[] = [];
-    for (const [i, link] of targets.entries()) results.push(await link.push((await ready[i]) ?? false, token, kinds));
-    const failed = targets.flatMap((link, i) => {
-      const r = results[i];
-      return r && !r.ok && !link.gone ? [{ link, message: r.message }] : [];
-    });
-    const reached = targets.filter((link, i) => results[i]?.ok === true && !link.gone);
-    if (reached.length === 0) {
-      return { ok: false, message: failed.length > 0 ? failed.map((f) => this.named(f.link, f.message)).join("\n") : UNREACHABLE };
-    }
-    // The Macs that answered have the change; if the save fails the setting lags them, and the
-    // user is told so.
-    const saved = await updateSettings(() => ({ notifications: token !== null, ...(kinds ? { pushKinds: kinds } : {}) }));
-    for (const link of reached) {
-      link.owesOff = false;
-      link.notify(null);
-    }
-    for (const { link, message } of failed) {
-      if (token === null) link.owesOff = true;
-      link.notify(message);
-    }
-    return saved ? { ok: true } : { ok: false, message: NOT_SAVED };
+  /** Turns one kind of push on or off, on every Mac (see `PushRegistrar.setKind`). */
+  setPushKind(kind: keyof PushKinds, on: boolean): Promise<PushResult> {
+    return this.push.setKind(kind, on);
   }
 
   /** The phone's key of session `raw` on the Mac whose channel id is `channel` (see `keyFor`): the
@@ -629,26 +538,12 @@ export class Fleet {
     return tapKey(tap, this.pairings, (key) => hasEnded(state, key));
   }
 
-  /**
-   * The key of the session whose approval an approve link (the Island's Allow) names, now: the
-   * link's session on its Mac, by `keyFor`, only while that Mac lists it as live with that approval
-   * at the front of its waiting ones; null for the Inbox; undefined while that
-   * Mac has not listed since its link was last ready (see `approveKey`): a list from before the
-   * app went to the background, or the link dropped, may hold an approval answered since, so it
-   * is not judged. Nothing is sent either way: the session's screen answers it, behind Face ID
-   * and the arm.
-   */
+  /** The key of the session whose approval an approve link (the Island's Allow) names, now (see
+   * `approveNow` in resolve.ts; undefined until its Mac has listed since its link was last ready,
+   * which `approveKey` waits for). Nothing is sent either way: the session's screen answers it,
+   * behind Face ID and the arm. */
   approveNow(link: ApproveLink): string | null | undefined {
-    const key = this.keyFor(link.channel, link.raw);
-    const mac = key === null ? null : macOfKey(key);
-    if (key === null || mac === null) return null;
-    const state = this.store.getState();
-    if (!state.current.has(mac)) return undefined; // not told yet, or not since the link was back
-    if (hasEnded(state, key)) return null;
-    const row = state.sessions.find((s) => s.id === key);
-    // Only the session's front approval: that is the one its Permission card shows, so the screen
-    // the link opens is the approval it names. One waiting behind it is the Inbox's.
-    return row && row.approvals > 0 && row.approval?.id === link.approval ? key : null;
+    return approveNow(this.pairings, this.store.getState(), link);
   }
 
   /** `approveNow`, waiting for the Mac's list when it has not come since its link was last ready,
@@ -656,81 +551,53 @@ export class Fleet {
   approveKey(link: ApproveLink): Promise<string | null> {
     const now = this.approveNow(link);
     if (now !== undefined) return Promise.resolve(now);
-    return new Promise((resolve) => {
-      let done = false;
-      let cancel = () => {};
-      let off = () => {};
-      const finish = (key: string | null) => {
-        if (done) return;
-        done = true;
-        cancel();
-        off();
-        resolve(key);
-      };
-      off = this.store.subscribe(() => {
+    return settleOnce<string | null>(this.schedule, APPROVE_WAIT_MS, null, (finish) =>
+      this.store.subscribe(() => {
         const got = this.approveNow(link);
         if (got !== undefined) finish(got);
-      });
-      cancel = this.schedule(() => finish(null), APPROVE_WAIT_MS);
-    });
+      }),
+    );
   }
 
   /**
-   * Sends `body` to each of Macs `macs` over a connection of its own, made for it alone: a hello
-   * that says `background: true`, `body`, then closed, once the Mac answers or after
-   * `HAND_OVER_MS`. The hub doesn't count it as the app in front, it subscribes to nothing and it
-   * feeds nothing to the store. For the app in the background (its links are closed): handing the
-   * hub a Live Activity's new token, or a Deny tapped on the Island. Resolves to the Macs that
-   * acked. Unpairing a Mac stops any send to it that is under way.
+   * Sends `body` to Mac `mac` over a connection of its own, made for it alone: a hello that says
+   * `background: true`, `body`, then closed, once the Mac answers or after `HAND_OVER_MS`. The hub
+   * doesn't count it as the app in front, it subscribes to nothing and it feeds nothing to the
+   * store. For the app in the background (its links are closed): handing the hub a Live Activity's
+   * new token, or a Deny tapped on the Island. `refused` only when the Mac answered a no it would
+   * give again; `lost` for no answer in time, a dropped link, an unpaired phone, a Mac with no
+   * link, a command that could not be written, and a "not now" (see handOver.ts). Unpairing a Mac stops any send to it that is under way.
    */
-  async sendInBackground(macs: readonly string[], body: RequestBody): Promise<string[]> {
-    const targets = this.all.flatMap((link) => {
-      const key = link.client.key;
-      return macs.includes(link.id) && key !== null ? [{ link, key }] : [];
-    });
-    const results = await Promise.all(
-      targets.map(
-        ({ link, key }) =>
-          new Promise<string | null>((resolve) => {
-            const client = this.clientFor(link.pairing, key, { background: true });
-            let done = false;
-            let asked = false;
-            let cancel = () => {};
-            let off = () => {};
-            const stops = this.handing.get(link.id) ?? new Set<() => void>();
-            this.handing.set(link.id, stops);
-            const finish = (acked: boolean) => {
-              if (done) return;
-              done = true;
-              stops.delete(stop);
-              if (stops.size === 0 && this.handing.get(link.id) === stops) this.handing.delete(link.id);
-              cancel();
-              off();
-              client.stop();
-              resolve(acked && !link.gone ? link.id : null);
-            };
-            const stop = () => finish(false);
-            stops.add(stop);
-            off = client.onState((state) => {
-              if (state === "unpaired") finish(false);
-              if (state !== "ready" || asked) return;
-              asked = true;
-              client.request(body).then(
-                () => finish(true),
-                () => finish(false),
-              );
-            });
-            cancel = this.schedule(() => finish(false), HAND_OVER_MS);
-            client.start();
-          }),
-      ),
-    );
-    return results.filter((mac): mac is string => mac !== null);
+  sendInBackground(mac: string, body: RequestBody): Promise<HandOverResult> {
+    const link = this.all.find((l) => l.id === mac);
+    const key = link?.client.key ?? null;
+    if (!link || key === null) return Promise.resolve("lost");
+    return this.handOvers.send(link, () => this.clientFor(link.pairing, key, { background: true }), body);
   }
 
-  /** Stops every background send to Mac `mac` that is under way (it resolves as not acked). */
-  private stopHandOvers(mac: string): void {
-    for (const stop of [...(this.handing.get(mac) ?? [])]) stop();
+  /** The user pulled to refresh: a Mac whose link is ready is left as it is (it pushes its list as
+   * it changes, so the pull waits for its next one: `live`); every other is tried now, skipping
+   * what is left of its backoff (`connect`). What each Mac was asked, by id; empty with no link. */
+  pull(): Map<string, PullKind> {
+    const asked = new Map<string, PullKind>();
+    for (const link of this.all) {
+      if (link.client.state === "ready") asked.set(link.id, "live");
+      else {
+        link.client.retry();
+        asked.set(link.id, "connect");
+      }
+    }
+    return asked;
+  }
+
+  /** Calls `fn` each time Mac `mac`'s link delivers a batch that holds a sessions list, until the
+   * function it returns is called. Nothing for a Mac with no link. */
+  onListed(mac: string, fn: () => void): () => void {
+    const client = this.links.client(mac);
+    if (!client) return () => undefined;
+    return client.onBatch((frames) => {
+      if (frames.some((f) => f.type === "sessions")) fn();
+    });
   }
 
   /** The user dismissed the notice the Inbox shows (a Mac that unpaired this phone, an unpair

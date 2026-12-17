@@ -7,7 +7,7 @@ import type { PoseName } from "../mascot/poses";
 import { type TextSize } from "../persist";
 import { sizedStyles, transcriptText } from "../sizedStyles";
 import type { Mode } from "../protocol";
-import { homePath, poseWord } from "../session";
+import { homePath, poseWord } from "../conversationWords";
 import { spacing, useTheme, type Theme } from "../theme";
 
 /** The mascot over the transcript, in points. */

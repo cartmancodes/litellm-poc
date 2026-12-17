@@ -32,12 +32,24 @@ build. Never pair a development build with the Mac you use every day: see
 | Script | What it does |
 | --- | --- |
 | `npm run typecheck` | `tsc --noEmit`, strict |
-| `npm run lint` | `expo lint` |
-| `npm test` | Jest; hermetic (fake sockets, no network, no Mac) |
+| `npm run lint` | `expo lint` over `app`, `src`, `modules` and `contract`; a warning fails it |
+| `npm test` | Jest; hermetic (fake sockets, no network, no Mac); holds counts, sizes and identity, not wall-clock budgets. Every test runs as iOS, and the UI, hook and screen tests (`src/ui`, `src/hooks`, `src/screens`) run again as Android |
+| `npm run perf` | The timed budgets (`*.timing.ts`), one at a time (see [Performance notes](#performance-notes)) |
+| `npm run coverage` | `npm test` with a coverage summary; a report, not a gate |
 | `npm run export:check` | Bundles for iOS and Android, which proves the app compiles with no missing native module |
 | `npm run contract` | Runs the real `HubClient` against the real `octet hub` (see below) |
+| `npm run swift:check` | Type-checks the Live Activity widget's Swift against the iOS simulator SDK, warnings as errors (see [Live Activity](#live-activity-dynamic-island)); skipped, and passing, where there is no Xcode, unless `SWIFT_CHECK_REQUIRED` is set: then it fails |
 
-`make mobile-check` from the repository root runs typecheck, lint and tests, as CI does.
+`make mobile-check` from the repository root installs the modules (`npm ci`), then runs typecheck,
+lint, tests, the timed budgets and `swift:check`, as CI's `mobile` job does. That job runs on Linux,
+which has no Xcode, so there `swift:check` skips. CI's `swift` job type-checks the Swift on macOS,
+and fails if it finds no Xcode.
+
+Tests follow one rule: a unit's test sits beside it with its name and case, plus an optional
+concern (`Unit.concern.test.tsx`); a route's tests are `src/screens/<route>.<concern>.test.tsx`,
+their first line naming the `app/` file; a flow across screens is in `src/flows/`. Setup that
+several test files share is a rig in `src/testing/`, which the app never imports (lint refuses
+it).
 
 ### The contract test
 
@@ -203,7 +215,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
     can't be reached or an approval waits.
   - **Open PR on the desk** shows `gh pr create` to run at the Mac, and sends nothing. The phone
     can't push, open a pull request or commit only some files.
-- **Settings.** Three cards. **Machines**: each Mac with ● or ○, its own state (`online`,
+- **Settings.** Five cards: **Machines**, **Notify me when**, **Live Activity** (only on an iPhone
+  that has Live Activities), **Face ID to allow** and **Encryption speed**. **Machines**: each Mac with ● or ○, its own state (`online`,
   `connecting…`, `asleep` or `offline`), its relay address, **Rename** and **Unpair**; this phone's name; and
   **+ Pair another machine**. **Notify me when**: three switches, **An action needs approval**, **A turn
   finishes** and **A session hits an error**, one per kind of push. A switch moves only when the
@@ -215,7 +228,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   **Face ID to allow**: turns the Face ID check on allowing an approval on or off (turning it off
   asks for Face ID; full access always asks). **Live Activity** (only on an iPhone that has Live
   Activities: iOS 17.2 or later): on by default; see [Live Activity](#live-activity-dynamic-island).
-  The footer names the app version.
+  **Encryption speed**: **Measure** times this phone's encryption, in every build, and shows the
+  mean handshake time and the rate. The footer names the app version.
 - **Toasts.** One line at the top of a screen, under its header (over the drawer too). When an
   approval newly arrives for a session other than the one you are in (and you are not on the
   Inbox), `<name> needs approval` appears with **View**, which opens it.
@@ -351,10 +365,28 @@ shows no switch for it.
   in the phone's settings, it acts as the switch off (and hides it); turned back on, it registers
   again, and the switch in Settings comes and goes with it. A dismissed activity is not started
   again by opening the app, only by a change. One that lands while the switch is off is ended.
-- **Not built yet.** The Swift (`modules/octet-live` and `targets/octet-live`) can't be built here
-  (no iOS SDK): it is checked as text by its tests, parsed with `swiftc -parse`, and type-checked
-  against the Mac Catalyst SDK's ActivityKit and WidgetKit, and is unverified until the first device
-  build. The device pass below starts with it.
+- **What is checked, and what still needs a phone.** The module (`modules/octet-live/ios`) and the
+  widget (`targets/octet-live`) share one file of constants, `OctetLiveShared.swift`, kept twice as
+  the same bytes. Checked automatically:
+  - `npm test`: `native.contract.test.ts` holds the cross-file contracts (the two copies equal, each
+    shared constant equal to the TypeScript one, the attributes type and its fields, the kinds and
+    their poses, the App Group, the entitlements, the iOS floors, `STALE_AFTER` against the hub's);
+    `native.source.test.ts` pins the Swift's statements, and is expected to change with the Swift.
+  - `npm run swift:check`, which `make mobile-check` runs too: type-checks against the iOS
+    simulator SDK, with every warning an error, the widget's Swift (`targets/octet-live`, `_shared`
+    included) at the widget's 17.2 floor, and what the app compiles too at the app's 16.4 floor:
+    the `_shared` files and `OctetActivityAttributes.swift`, whose copy in the module is the same
+    bytes. It needs Xcode (it uses
+    `/Applications/Xcode.app` when the selected developer directory has no iOS SDK); without one
+    it prints `swift:check skipped: no Xcode` and passes, so on Linux, CI's `mobile` job included,
+    it checks nothing. CI's `swift` job runs it on macOS with `SWIFT_CHECK_REQUIRED` set, so there
+    it fails if it finds no Xcode.
+
+  `swift:check` does not cover the module's Swift (`modules/octet-live/ios`): it imports
+  `ExpoModulesCore`, so only an app build compiles it. Run `npx expo prebuild --platform ios` in a
+  scratch copy of this folder, `pod install`, then build the `Octet` scheme for the iOS simulator.
+  Nothing automatic builds it. Only a phone shows whether the activity starts, updates, dims, ends
+  and answers Deny: the device pass below.
 
 ## Device pass
 
@@ -397,7 +429,7 @@ workspace. Tick each one on each phone.
 - [ ] Rename a Mac; unpair it while its conversation is open: the app goes back to the Inbox and
       the other Mac keeps working.
 - [ ] Live Activity (iPhone, iOS 17.2 or later): `npx expo prebuild` and the device build succeed
-      with the widget target (the Swift has never been compiled before this). On iOS 16.4–17.1 the
+      with the widget target (the Swift has been built only for the simulator). On iOS 16.4–17.1 the
       app installs and runs with no Live Activity and no switch.
 - [ ] With the app open, start a turn: the Island shows the coding mascot and the time; an approval
       shows the approval pose, the session's name and its command; the activity ends 5 minutes after
@@ -439,6 +471,8 @@ workspace. Tick each one on each phone.
 - Rows (`TranscriptRow`, `InboxCard`, the drawer's rows, `RecentRow`) are `React.memo` with stable
   callbacks and no inline object or function props. An Inbox card draws again only when what it
   shows changed (`sameItem`).
+- The saved settings are read from storage once, and held: every screen draws them from that copy
+  (`useSettings`), and a write that goes through updates it (`src/persist.ts`).
 - A reply is Markdown, whether it is streaming or done. A streaming reply keeps the blocks before
   its last whole one and parses only what came since, so a chunk costs the same however long the
   reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
@@ -456,17 +490,33 @@ workspace. Tick each one on each phone.
   it had while the count says it still waits.
 - The phone keeps the transcripts of the 4 sessions you looked at last. Opening another one
   replays it from the Mac.
-- Budgets that tests hold, with room for a busy machine:
+- The timed budgets are held by `npm run perf`, which runs the `*.timing.ts` files one at a time so
+  that one budget's work cannot slow another's clock. The counts, sizes and identity of what the
+  work keeps are held by `npm test`. Budgets leave room for a busy machine:
+  - `src/perf.timing.ts`:
+    - 20,000 text and 2,000 tool events through the reducer and store in under 1 s;
+    - a hostile turn of 20,000 empty tool calls in under 600 ms;
+    - a turn of 5,000 Read calls in under 100 ms;
+    - a turn of 60,000 text and call pairs in under 1 s, no batch over 50 ms.
+  - `src/perf.render.timing.tsx`:
+    - 10 chunks into a streaming reply of 16,000 paragraphs in under 500 ms;
+    - a finished reply of 16,000 code fences in under 1 s.
+  - `src/markdown/blocks.timing.ts`, `src/markdown/parse.timing.ts` and
+    `src/model/transcript.timing.ts`: a streamed chunk costs the same however long the reply is,
+    pathological Markdown parses in linear time, and 20,000 tool calls or mixed events apply in
+    a second or two.
+- Counts that tests hold:
   - `src/perf.test.ts`:
-    - 20,000 text and 2,000 tool events through the reducer and store in under 1 s, with
-      another session's view untouched;
-    - a hostile turn of 20,000 empty tool calls in under 600 ms, in bounded memory;
-    - a turn of 5,000 Read calls in under 100 ms.
+    - 20,000 text and 2,000 tool events leave a transcript with the prompts, calls and the last
+      reply, and another session's view untouched;
+    - a hostile turn of 20,000 empty tool calls stays in bounded memory, with every call
+      counted;
+    - a turn of 5,000 Read calls and one of 60,000 text and call pairs stay inside their limits.
   - `src/perf.render.test.tsx`:
     - 100 streamed text events draw a session's transcript at most once per batch plus two, and
       never another session's transcript or a card;
-    - 10 chunks into a streaming reply of 16,000 paragraphs in under 500 ms;
-    - a finished reply of 16,000 code fences with fewer than 1,000 text nodes.
+    - a streaming reply of 16,000 paragraphs and a finished one of 16,000 code fences each draw
+      fewer than 1,000 text nodes.
   - `src/perf.scale.test.tsx`, at several Macs' scale: 4 Macs of 200 sessions each, each sending
     three lists every 50 ms, with the whole shell up (the Inbox, the drawer open, the Live Activity
     controller and the toasts):

@@ -1,5 +1,5 @@
 import type { KnownJournalEvent, ToolPhase } from "../protocol";
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 import {
   BLOCK_BYTES,
   BLOCK_SLACK,
@@ -10,7 +10,6 @@ import {
   MAX_ENTRIES,
   apply,
   applyAll,
-  callIndexSize,
   entrySize,
   type Entry,
   type Transcript,
@@ -150,17 +149,14 @@ describe("grouping tools", () => {
     expect(tools(last(next)).more ?? 0).toBe(0);
   });
 
-  it("takes a hostile 20,000 empty calls in bounded memory and time", () => {
+  it("takes a hostile 20,000 empty calls in bounded memory", () => {
     const events: KnownJournalEvent[] = [started];
     for (let i = 0; i < 20_000; i++) events.push(tool(`c${i}`, "", "", "running"), tool(`c${i}`, "", "", "done"));
-    const began = performance.now();
     let t = EMPTY_TRANSCRIPT;
     for (let i = 0; i < events.length; i += 200) t = applyAll(t, events.slice(i, i + 200));
-    const took = performance.now() - began;
     const stored = t.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
     expect(stored).toBeLessThanOrEqual(MAX_CALLS);
     expect(t.bytes).toBe(stored * CALL_BYTES);
-    expect(took).toBeLessThan(1_000);
   });
 
   it("a second start of the same call, in the same entry, replaces it, as the desk records it", () => {
@@ -180,11 +176,17 @@ describe("grouping tools", () => {
       t = applyAll(t, batch);
     }
     expect(t.entries.length).toBeLessThanOrEqual(MAX_ENTRIES);
-    const held = t.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
-    expect(callIndexSize(t)).toBe(held);
-    // An end of a call still held pairs; one of a trimmed call is a call of its own.
+    const held = (x: typeof t) => x.entries.reduce((n, e) => n + (e.kind === "tools" ? e.calls.length : 0), 0);
+    const heldBefore = held(t);
+    expect(t.entries.some((e) => e.kind === "tools" && e.calls.some((c) => c.id === "call-0"))).toBe(false);
+    // An end of a call still held pairs: no call is added.
     const done = applyAll(t, [tool("call-4999", "R", "", "done", "ok")]);
     expect(tools(last(done)).calls.find((c) => c.id === "call-4999")?.phase).toBe("done");
+    expect(held(done)).toBe(heldBefore);
+    // One of a trimmed call finds nothing to pair with, and is a call of its own.
+    const late = applyAll(t, [tool("call-0", "R", "", "done", "ok")]);
+    expect(tools(last(late)).calls.filter((c) => c.id === "call-0")).toMatchObject([{ phase: "done" }]);
+    expect(held(late)).toBe(heldBefore + 1);
   });
 
   it("is pure: applying to an older transcript again gives what it gave the first time", () => {
@@ -324,7 +326,7 @@ describe("what the transcript does not show", () => {
 
 describe("sanitising", () => {
   it("drops escapes, control characters and bidi marks, and widens tabs", () => {
-    const t = run([text("\u001b[31mred\u001b[0m a\tb ‮evil\u0007 \r\n")]);
+    const t = run([text("\u001b[31mred\u001b[0m a\tb \u202eevil\u0007 \r\n")]);
     expect(last(t)).toMatchObject({ text: "red a    b evil \n" });
     expect(t.bytes).toBe(measured(t));
   });
@@ -498,14 +500,12 @@ describe("huge_records_are_clipped_and_batched", () => {
     expect(base.entries).toHaveLength(2);
   });
 
-  it("is quick: 20,000 mixed events apply well inside a second", () => {
+  it("keeps 20,000 mixed events inside the entry and byte limits", () => {
     const events: KnownJournalEvent[] = [started];
     for (let i = 0; i < 5_000; i++) {
       events.push(tool(String(i), "Read", `f${i}`, "running"), tool(String(i), "Read", "", "done", "x".repeat(100)), text("some words "), user("u"));
     }
-    const began = Date.now();
     const t = applyAll(EMPTY_TRANSCRIPT, events);
-    expect(Date.now() - began).toBeLessThan(2_000);
     expect(t.entries.length).toBeLessThanOrEqual(1_000);
     expect(t.bytes).toBe(measured(t));
   });

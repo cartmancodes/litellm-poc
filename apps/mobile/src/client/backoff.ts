@@ -1,7 +1,7 @@
 /** Reconnect delays: 0.5 s doubling to 30 s, each cut by up to half at random so that phones
  * that lost the Mac together do not come back together. */
-export const BACKOFF_START_MS = 500;
-export const BACKOFF_MAX_MS = 30_000;
+const BACKOFF_START_MS = 500;
+const BACKOFF_MAX_MS = 30_000;
 
 export class Backoff {
   private attempt = 0;

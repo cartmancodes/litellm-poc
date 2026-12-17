@@ -4,6 +4,7 @@ import { splitKey } from "../macs";
 import { ENGINES, MODES, PHASES, count, member } from "../model/enums";
 import { cleanFrontApproval } from "../model/session";
 import { FIELD_CHARS, field } from "../model/text";
+import { isObj } from "../util/guards";
 
 /** A listed session. Its `id` is the store's key, `"<mac>/<session>"`; `raw` is the hub's own id,
  * which goes only on the wire, and `mac` the phone's id for the Mac that listed it. */
@@ -13,7 +14,6 @@ export const FIELD = FIELD_CHARS;
 /** The longest usage line kept: the hub clips it to this too. */
 const USAGE_CHARS = 200;
 
-export const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 function cleanSession(raw: unknown): SessionInfo | null {
   if (!isObj(raw) || typeof raw.id !== "string" || raw.id === "") return null;

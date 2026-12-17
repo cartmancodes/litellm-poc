@@ -9,9 +9,10 @@ import type {
   ModelInfo,
   StateInfo,
 } from "../protocol";
+import { isObj } from "../util/guards";
 import { EMPTY_TRANSCRIPT, TranscriptDraft, type Entry, type Transcript } from "./transcript";
 import { ENGINES, MODES, PHASES, count, member } from "./enums";
-import { SHORT_CHARS, field, fieldCut } from "./text";
+import { SHORT_CHARS, field, fieldCut, isHubClipped, isMoreFiles } from "./text";
 
 /** An approval waiting, with the request as the journal recorded it (empty when only the
  * terminal UI's state frame told of it). */
@@ -139,17 +140,9 @@ const MAX_QUEUE = 8;
 const MAX_MODELS = 500;
 const MAX_MODES = 16;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const str = (x: unknown, limit: number): string => field(x, limit);
 const optStr = (x: unknown, limit: number): string | null | undefined =>
   x === undefined ? undefined : x === null ? null : typeof x === "string" ? str(x, limit) : null;
-
-/** How the Mac marks a string it shortened: the terminal UI's state frame cuts an approval's
- * command to 4 KiB and ends it with this (`clip`, crates/octet-tui/src/bridge.rs). */
-const HUB_CLIP_MARK = "…";
-
-/** The bridge's reduced summary of an edit lists no file, only how many there were: `+N more`. */
-const ONLY_MORE_FILES = /^\+\d+ more$/;
 
 /** A summary cleaned and bounded, and whether its command is not whole, or its files are not
  * shown at all (the bridge's reduced edit: `["+N more"]`). */
@@ -157,11 +150,11 @@ function cleanSummary(raw: unknown): { summary: ApprovalSummary; cut: boolean } 
   const s = isObj(raw) ? raw : {};
   const files = Array.isArray(s.files) ? s.files.slice(0, MAX_FILES).map((f) => str(f, SHORT_CHARS * 4)) : [];
   const out: ApprovalSummary = { action: str(s.action, TEXT_CHARS), files, scope: str(s.scope, SHORT_CHARS) };
-  let cut = files.length === 1 && ONLY_MORE_FILES.test(files[0] ?? "");
+  let cut = files.length === 1 && isMoreFiles(files[0] ?? "");
   if (typeof s.command === "string") {
     const command = fieldCut(s.command, DETAIL_CHARS);
     out.command = command.text;
-    cut = cut || command.cut || command.text.endsWith(HUB_CLIP_MARK);
+    cut = cut || command.cut || isHubClipped(command.text);
   } else if (s.command !== undefined) out.command = null;
   const cwd = optStr(s.cwd, SHORT_CHARS * 4);
   if (cwd !== undefined) out.cwd = cwd;
@@ -422,25 +415,7 @@ export function reduceView(view: SessionView, ops: readonly Op[]): SessionView {
   }
   if (draft) v.transcript = (draft as TranscriptDraft).finish();
 
-  const same =
-    v.transcript === view.transcript &&
-    v.state === view.state &&
-    v.catalog === view.catalog &&
-    v.approvals === view.approvals &&
-    v.stated === view.stated &&
-    v.mode === view.mode &&
-    v.model === view.model &&
-    v.usage === view.usage &&
-    v.failed === view.failed &&
-    v.ended === view.ended &&
-    v.closed === view.closed &&
-    v.journals === view.journals &&
-    v.replaying === view.replaying &&
-    v.held === view.held &&
-    v.epoch === view.epoch &&
-    v.turn === view.turn &&
-    v.turns === view.turns &&
-    v.fresh === view.fresh &&
-    v.freshShown === view.freshShown;
+  // Every key of the view: one added to `SessionView` is compared without a line here.
+  const same = (Object.keys(v) as (keyof SessionView)[]).every((key) => v[key] === view[key]);
   return same ? view : v;
 }

@@ -5,7 +5,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 
-import { POSES, type PoseName } from "./poses";
+import widgetPoses from "../../scripts/widgetPoses.json";
+import type { ActivityKind } from "../../modules/octet-live";
+import { POSE_NAMES, POSES, type PoseName } from "./poses";
+
+/** The widget's pose for each activity kind (scripts/mascot.mjs's `WIDGET_POSES`). */
+const WIDGET_POSES: Record<ActivityKind, string> = widgetPoses;
 
 const assets = path.resolve(__dirname, "..", "..", "targets", "octet-live", "Assets.xcassets");
 
@@ -61,18 +66,15 @@ function rasterize(pose: PoseName): { width: number; height: number; rgba: Buffe
 }
 
 describe("the widget's mascot images", () => {
-  it.each([
-    ["coding", "running"],
-    ["approval", "approval"],
-    ["success", "done"],
-  ] as const)("mascot-%s (for %s) is the app's pose, pixel for pixel", (pose, _kind) => {
+  it.each(Object.entries(WIDGET_POSES))("the pose for %s, mascot-%s, is the app's pose, pixel for pixel", (_kind, pose) => {
     const dir = path.join(assets, `mascot-${pose}.imageset`);
     const contents = JSON.parse(readFileSync(path.join(dir, "Contents.json"), "utf8")) as {
       images: { filename: string; idiom: string; scale?: string }[];
     };
     expect(contents.images).toEqual([{ filename: `mascot-${pose}.png`, idiom: "universal" }]);
     const image = decode(path.join(dir, `mascot-${pose}.png`));
-    const expected = rasterize(pose);
+    expect(POSE_NAMES).toContain(pose);
+    const expected = rasterize(pose as PoseName);
     expect([image.width, image.height]).toEqual([expected.width, expected.height]);
     expect(image.rgba.equals(expected.rgba)).toBe(true);
   });
@@ -80,6 +82,6 @@ describe("the widget's mascot images", () => {
   it("are the only images in the catalog", () => {
     const fs = jest.requireActual<typeof import("fs")>("fs");
     const sets = fs.readdirSync(assets).filter((name) => name.endsWith(".imageset"));
-    expect(sets.sort()).toEqual(["mascot-approval.imageset", "mascot-coding.imageset", "mascot-success.imageset"]);
+    expect(sets.sort()).toEqual(Object.values(WIDGET_POSES).map((pose) => `mascot-${pose}.imageset`).sort());
   });
 });

@@ -1,14 +1,15 @@
 // What the Live Activity shows, the same way the hub's driver decides it while the phone is away
 // (crates/octet-hub/src/activity.rs), so the widget sees one shape whoever drives it; what the
-// widget's App Group holds of each waiting approval; and the tokens a Mac is told. Pure: no React,
-// no native module, no storage (src/activity.ts drives it).
+// widget's App Group holds of each waiting approval; the Mac that drives the Island; and the
+// tokens a Mac is told. Pure: no React, no native module, no storage (src/activity.ts drives it).
 import { entryKey, type ActivityKind, type WidgetEntry } from "../modules/octet-live";
 import type { RequestBody } from "./client/HubClient";
 import { isSessionId } from "./macs";
 import { foldCommand } from "./model/command";
 import { field } from "./model/text";
-import { sessionName } from "./sessions";
+import { sessionName } from "./sessionWords";
 import type { ListedSession } from "./store";
+import { utf8Length } from "./util/utf8";
 
 /** How long every session must have been idle before the activity ends: the hub's `IDLE_END`. */
 export const IDLE_END_MS = 5 * 60_000;
@@ -146,16 +147,6 @@ export class ActivityModel {
   }
 }
 
-/** UTF-8 bytes of `text`. */
-function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (const c of text) {
-    const cp = c.codePointAt(0) ?? 0;
-    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
 const newestFirst = (a: ListedSession, b: ListedSession): number =>
   (b.last_activity ?? 0) - (a.last_activity ?? 0) || byKey(a.id, b.id);
 
@@ -184,7 +175,7 @@ export function widgetEntries(sessions: readonly ListedSession[], channelOf: (ma
       command: field(foldCommand(summary.command ?? summary.action).text, COMMAND_CHARS),
       approval: String(id),
     };
-    const size = utf8Bytes(JSON.stringify(key)) + 1 + utf8Bytes(JSON.stringify(entry)) + (count > 0 ? 1 : 0);
+    const size = utf8Length(JSON.stringify(key)) + 1 + utf8Length(JSON.stringify(entry)) + (count > 0 ? 1 : 0);
     if (bytes + size > ENTRIES_BYTES) break;
     out[key] = entry;
     bytes += size;
@@ -204,4 +195,22 @@ export interface ActivityTokens {
 export function activityRegistration({ token, start }: ActivityTokens): RequestBody | null {
   if (token === null && start === null) return null;
   return { type: "register_activity", ...(token !== null ? { token } : {}), ...(start !== null ? { start_token: start } : {}) };
+}
+
+/** The Mac that drives the Island while the phone is away: while the app is in front, the lead
+ * session's Mac (`leadMac`) when it is paired; otherwise (or with no lead) the owner it had
+ * (`current`) while that one is still paired; else the first paired; null with none paired. */
+export function pickOwner({
+  current,
+  paired,
+  leadMac,
+  inFront,
+}: {
+  current: string | null;
+  paired: readonly string[];
+  leadMac: string | null;
+  inFront: boolean;
+}): string | null {
+  if (inFront && leadMac !== null && paired.includes(leadMac)) return leadMac;
+  return current !== null && paired.includes(current) ? current : (paired[0] ?? null);
 }

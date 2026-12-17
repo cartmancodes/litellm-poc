@@ -1,47 +1,35 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Animated, BackHandler, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { AccessibilityInfo, Animated, BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { closeDrawer, openDrawer, useDrawerEnabled, useDrawerOpen, useEdgeBottom } from "../drawer";
+import { closeDrawer, useDrawerOpen } from "../drawer";
 import { tickAgo, useAgoClock } from "../agoClock";
-import { useMac, useMacNames } from "../hub";
-import { drawerList, drawerRowLabel, drawerSub, type DrawerItem, type DrawerRow } from "../inbox";
-import { macStatus } from "../macs";
+import { useMacNames } from "../fleet";
+import { drawerList, drawerSub, type DrawerItem } from "../inbox";
 import { isSessionPath, openSession } from "../navigation";
-import { useHub, useSessions, useTried } from "../store";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { useLinkState, useSessions } from "../store";
+import { dark, scrim, spacing, themed, type, type Theme } from "../theme";
+import { MacHeader, MacRow, NOT_SELECTED, SELECTED, SessionRow, rowStyle, useRowStyles } from "./DrawerRows";
 
 /** The drawer's width, and how long it takes to open or close. */
 export const DRAWER_WIDTH = 304;
 export const DRAWER_MS = 180;
-/** The strip at the screen's left edge that a swipe starts from. */
-export const EDGE_WIDTH = 18;
-/** How far a drag opens or closes the drawer. */
-export const OPEN_DRAG = 30;
+/** How far a drag left closes the drawer. */
 export const CLOSE_DRAG = 40;
 /** The scrim's opacity once open. */
 const SCRIM = 0.6;
-/** A leftward drag this long, and mostly horizontal, is the drawer's to take from its children. */
-const CLAIM_DRAG = 8;
-/** The edge strip leaves the header and the prompt line alone: it starts this far under the safe
- * area's top, and ends at the prompt line's measured top or, unmeasured, this far over the safe
- * area's bottom. */
-const EDGE_TOP = 56;
-export const EDGE_BOTTOM = 120;
-/** The scrim is dark ink in both themes. */
+/** A drag this long, and mostly horizontal, is the drawer's to take: from its children as it
+ * closes, from the screens at the edge as it opens (`DrawerHost`). */
+export const CLAIM_DRAG = 8;
+/** Dark ink in both themes: the badge's text. */
 const INK = dark.bg;
 
-/** Where the edge strip ends, in window points: the prompt line's top when a screen measured it,
- * else `EDGE_BOTTOM` over the safe area at the bottom of a window `height` tall. */
-export const edgeBottom = (height: number, insetBottom: number, measured: number | null): number =>
-  measured ?? height - insetBottom - EDGE_BOTTOM;
-
 /** Whether a drag of `dx` across and `dy` down is horizontal: at least twice as wide as tall. */
-const horizontal = (dx: number, dy: number): boolean => Math.abs(dx) >= 2 * Math.abs(dy);
+export const horizontal = (dx: number, dy: number): boolean => Math.abs(dx) >= 2 * Math.abs(dy);
 
-function makeStyles(theme: Theme) {
+function makeSheet(theme: Theme) {
   return StyleSheet.create({
     panel: {
       position: "absolute",
@@ -59,121 +47,15 @@ function makeStyles(theme: Theme) {
     sub: { ...type.label, color: theme.muted },
     plus: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.edge, borderRadius: 22 },
     plusText: { fontSize: 20, lineHeight: 24, fontFamily: type.body.fontFamily, color: theme.fg },
-    row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.md },
-    on: { backgroundColor: theme.selected },
-    name: { ...type.body, flex: 1 },
     badge: { minWidth: 24, height: 24, paddingHorizontal: 6, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: theme.amber },
     badgeText: { ...type.label, color: INK, fontWeight: "700" },
     group: { ...type.label, color: theme.muted, paddingHorizontal: 20, paddingBottom: 4 },
-    macHead: { ...type.label, color: theme.muted, paddingHorizontal: 20, paddingTop: spacing.md, paddingBottom: 4 },
-    grey: { opacity: 0.5 },
     list: { flex: 1, minHeight: 0 },
     listContent: { paddingTop: 20, paddingBottom: 20 },
     foot: { borderTopWidth: 1, borderTopColor: theme.edge, paddingTop: spacing.sm },
-    fg: { color: theme.fg },
-    muted: { color: theme.muted },
-    accent: { color: theme.accent },
-    amber: { color: theme.amber },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
-
-interface RowProps {
-  row: DrawerRow;
-  /** The screen showing is this session's. */
-  selected: boolean;
-  /** The Mac can be reached: its sessions are in the foreground colour. */
-  online: boolean;
-  /** With several Macs: a row of a Mac that can't be reached is greyed, and opens nothing. */
-  grouped?: boolean;
-  /** Must be stable. */
-  onOpen: (id: string) => void;
-}
-
-const SELECTED = { selected: true } as const;
-const NOT_SELECTED = { selected: false } as const;
-const SELECTED_OFF = { selected: true, disabled: true } as const;
-const OFF = { selected: false, disabled: true } as const;
-
-/** One session in the drawer: its name, and a word for where it stands. Both are the Mac's and
- * drawn as text. */
-const SessionRow = memo(function SessionRow({ row, selected, online, grouped = false, onOpen }: RowProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
-  const open = useCallback(() => onOpen(row.id), [onOpen, row.id]);
-  const nameColor = selected ? s.accent : online ? s.fg : s.muted;
-  const off = grouped && !online;
-  return (
-    <Pressable
-      testID={`drawer-row-${row.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={drawerRowLabel(row)}
-      accessibilityState={off ? (selected ? SELECTED_OFF : OFF) : selected ? SELECTED : NOT_SELECTED}
-      disabled={off}
-      onPress={open}
-      style={off ? [rowStyle(theme, selected), s.grey] : rowStyle(theme, selected)}
-    >
-      <Text numberOfLines={1} style={[s.name, nameColor]}>
-        {row.name}
-      </Text>
-      {row.status !== "" ? <Text style={[type.label, s[row.tone]]}>{row.status}</Text> : null}
-    </Pressable>
-  );
-}, sameRow);
-
-const ROWS = {
-  dark: { on: [DARK.row, DARK.on], off: [DARK.row] },
-  light: { on: [LIGHT.row, LIGHT.on], off: [LIGHT.row] },
-};
-const rowStyle = (theme: Theme, selected: boolean) => ROWS[theme === light ? "light" : "dark"][selected ? "on" : "off"];
-
-/** Two rows that draw the same: the list hands each a fresh row object. */
-const sameData = (a: DrawerRow, b: DrawerRow): boolean =>
-  a.id === b.id && a.name === b.name && a.status === b.status && a.tone === b.tone && a.mac === b.mac;
-
-function sameRow(a: RowProps, b: RowProps): boolean {
-  return (
-    sameData(a.row, b.row) &&
-    a.selected === b.selected &&
-    a.online === b.online &&
-    a.grouped === b.grouped &&
-    a.onOpen === b.onOpen
-  );
-}
-
-type MacRowProps = Omit<RowProps, "online" | "grouped">;
-
-/** A row under its Mac's header: it reads its own Mac's link, so that one Mac's link changing
- * draws only that Mac's rows again. */
-const MacRow = memo(
-  function MacRow({ row, selected, onOpen }: MacRowProps) {
-    const online = useHub(row.mac ?? "") === "ready";
-    return <SessionRow row={row} selected={selected} online={online} grouped onOpen={onOpen} />;
-  },
-  (a: MacRowProps, b: MacRowProps) => sameData(a.row, b.row) && a.selected === b.selected && a.onOpen === b.onOpen,
-);
-
-/** A Mac's header over its sessions: its name, and "asleep" or "connecting…" while it is not
- * ready. It reads only its own Mac. */
-const MacHeader = memo(function MacHeader({ mac }: { mac: string }) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
-  const info = useMac(mac);
-  const hub = useHub(mac);
-  const tried = useTried(mac);
-  if (!info) return null;
-  const word = macStatus(hub, tried);
-  const online = word === null;
-  return (
-    <Text testID={`drawer-mac-${mac}`} accessibilityRole="header" style={s.macHead}>
-      <Text style={online ? s.accent : s.muted}>{online ? "●" : "○"}</Text>
-      {word === null ? ` ${info.macName}` : ` ${info.macName} · ${word}`}
-    </Text>
-  );
-});
-
-/** Whether `pathname` is the Conversation of session `id` (expo-router may percent-encode the id). */
+const useStyles = themed(makeSheet);
 
 const keyOf = (item: DrawerItem): string => item.id;
 const typeOf = (item: DrawerItem): string => item.kind;
@@ -183,30 +65,19 @@ const typeOf = (item: DrawerItem): string => item.kind;
  * app/_layout.tsx. It opens from the ☰ buttons or a swipe from the edge (`DrawerHost`), and closes
  * on a tap on the scrim, a drag left, or Android back. Its open state is `src/drawer.ts`, which the
  * screens under it read: nothing there answers an approval while it is up.
+ *
+ * This component reads that state, holds whether the panel is still mounted (it stays while it
+ * slides out), and follows from launch whether the phone reduces motion. The panel, which reads
+ * the sessions, the Macs and the route, is drawn only while it is up, and while it slides out: a
+ * shut drawer draws nothing when they change.
  */
 export function Drawer() {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const nav = useNavigationContainerRef();
-  const pathname = usePathname();
-  const sessions = useSessions();
-  // The paired Macs' names: with several, the sessions are grouped under a header per Mac, and
-  // each header and row reads its own Mac's link. With one, the drawer reads it (as it always has).
-  const names = useMacNames();
-  const several = names.size > 1;
-  const only = several ? "" : (names.keys().next().value ?? "");
-  const hub = useHub(only);
   const open = useDrawerOpen();
-  const online = !several && hub === "ready";
-  const mac = names.get(only) ?? "Mac";
-
   // Stays mounted while it slides out.
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
-  const [progress] = useState(() => new Animated.Value(0));
   const [reduce, setReduce] = useState(false);
+  // Known from launch, not from the first open: the first slide is already the right one.
   useEffect(() => {
     let live = true;
     void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled()).then((on) => {
@@ -218,14 +89,37 @@ export function Drawer() {
       subscription?.remove();
     };
   }, []);
+  const gone = useCallback(() => setMounted(false), []);
+  return mounted ? <DrawerPanel open={open} reduce={reduce} onGone={gone} /> : null;
+}
+
+/** The drawer while it is up: it slides in, and out again before `onGone`. */
+function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) {
+  const { open, reduce, onGone } = p;
+  const s = useStyles();
+  const r = useRowStyles();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const nav = useNavigationContainerRef();
+  const pathname = usePathname();
+  const sessions = useSessions();
+  // The paired Macs' names: with several, the sessions are grouped under a header per Mac, and
+  // each header and row reads its own Mac's link. With one, the drawer reads it (as it always has).
+  const names = useMacNames();
+  const several = names.size > 1;
+  const only = several ? "" : (names.keys().next().value ?? "");
+  const hub = useLinkState(only);
+  const online = !several && hub === "ready";
+  const mac = names.get(only) ?? "Mac";
+
+  const [progress] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (!mounted) return;
     const slide = Animated.timing(progress, { toValue: open ? 1 : 0, duration: reduce ? 0 : DRAWER_MS, useNativeDriver: true });
     slide.start(({ finished }) => {
-      if (finished && !open) setMounted(false);
+      if (finished && !open) onGone();
     });
     return () => slide.stop();
-  }, [open, mounted, reduce, progress]);
+  }, [open, reduce, progress, onGone]);
 
   // Android back closes it before it goes anywhere else.
   useEffect(() => {
@@ -264,15 +158,12 @@ export function Drawer() {
   // The clock the "ago" texts count from, the Inbox's (so the drawer reuses its lists): read
   // afresh each time it opens, before it is drawn, then every 30 s while it is up (nothing is drawn
   // while it is shut).
-  const clock = useAgoClock(mounted);
+  const clock = useAgoClock();
   useLayoutEffect(() => {
     if (open) tickAgo();
   }, [open]);
-  const list = useMemo(
-    () => (mounted ? drawerList(sessions, clock, several ? names : undefined, mac) : null),
-    [mounted, sessions, clock, several, names, mac],
-  );
-  const items = list?.items ?? NONE;
+  const list = useMemo(() => drawerList(sessions, clock, several ? names : undefined, mac), [sessions, clock, several, names, mac]);
+  const { items } = list;
 
   const goInbox = useCallback(() => {
     closeDrawer();
@@ -319,14 +210,13 @@ export function Drawer() {
       // With several Macs each has its own header in the list.
       several ? null : (
         <Text style={s.group}>
-          <Text style={online ? s.accent : s.muted}>{online ? "●" : "○"}</Text>
+          <Text style={online ? r.accent : r.muted}>{online ? "●" : "○"}</Text>
           {` ${mac} · ${online ? "online" : "offline"}`}
         </Text>
       ),
-    [s, online, mac, several],
+    [s, r, online, mac, several],
   );
 
-  if (!mounted || !list) return null;
   const selectedInbox = pathname === "/";
   const selectedSettings = pathname === "/settings";
   return (
@@ -349,9 +239,9 @@ export function Drawer() {
           accessibilityLabel={list.needs > 0 ? `Inbox, ${list.needs} need you` : "Inbox"}
           accessibilityState={selectedInbox ? SELECTED : NOT_SELECTED}
           onPress={goInbox}
-          style={rowStyle(theme, selectedInbox)}
+          style={rowStyle(r, selectedInbox)}
         >
-          <Text style={[s.name, selectedInbox ? s.accent : s.fg]}>Inbox</Text>
+          <Text style={[r.name, selectedInbox ? r.accent : r.fg]}>Inbox</Text>
           {list.needs > 0 ? (
             <View testID="drawer-badge" style={s.badge}>
               <Text style={s.badgeText}>{String(list.needs)}</Text>
@@ -375,9 +265,9 @@ export function Drawer() {
             accessibilityLabel="Settings"
             accessibilityState={selectedSettings ? SELECTED : NOT_SELECTED}
             onPress={goSettings}
-            style={rowStyle(theme, selectedSettings)}
+            style={rowStyle(r, selectedSettings)}
           >
-            <Text style={[s.name, selectedSettings ? s.accent : s.fg]}>Settings</Text>
+            <Text style={[r.name, selectedSettings ? r.accent : r.fg]}>Settings</Text>
           </Pressable>
         </View>
       </Animated.View>
@@ -385,94 +275,4 @@ export function Drawer() {
   );
 }
 
-const NONE: DrawerItem[] = [];
-const SCRIM_BOX = { backgroundColor: INK } as const;
-
-/** A touch start that is in no gutter. */
-const NOWHERE = Number.POSITIVE_INFINITY;
-
-/** What the edge swipe's responder reads: where the gutter is, and where the touch came down. A
- * plain object the render never reads (only the responder does), moved by `place`. */
-function makeZone() {
-  const zone = {
-    enabled: false,
-    top: 0,
-    bottom: 0,
-    x: NOWHERE,
-    y: NOWHERE,
-    dx: 0,
-    dy: 0,
-    place(enabled: boolean, top: number, bottom: number) {
-      zone.enabled = enabled;
-      zone.top = top;
-      zone.bottom = bottom;
-    },
-    /** The touch is over: where it began says nothing of the next one. */
-    forget() {
-      zone.x = NOWHERE;
-      zone.y = NOWHERE;
-      zone.dx = 0;
-      zone.dy = 0;
-    },
-  };
-  return zone;
-}
-
-/**
- * Wraps the screens, so the drawer can take a swipe from the left edge. It claims nothing on touch
- * start, so a tap or a scroll that begins in the 18 pt gutter reaches the screen as usual; it takes a
- * touch only once it is a rightward drag, at least twice as wide as tall, that began in the gutter
- * (below the header, above the prompt line). Past 30 pt that opens the drawer; a vertical drag never does.
- * Where the drawer is off (Pair, New session) or already open it takes nothing.
- * While the drawer is open the screens under it are hidden from a screen reader on Android too (the
- * drawer is modal on iOS).
- */
-export function DrawerHost({ children }: { children: ReactNode }) {
-  const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  const open = useDrawerOpen();
-  // Read by the responder, which is made once.
-  const [zone] = useState(makeZone);
-  const enabled = useDrawerEnabled() && !open;
-  const measured = useEdgeBottom();
-  const top = insets.top + EDGE_TOP;
-  const bottom = edgeBottom(height, insets.bottom, measured);
-  useLayoutEffect(() => {
-    zone.place(enabled, top, bottom);
-  }, [zone, enabled, top, bottom]);
-  const [pan] = useState(() =>
-    PanResponder.create({
-      onStartShouldSetPanResponderCapture: (event) => {
-        zone.x = event.nativeEvent.pageX;
-        zone.y = event.nativeEvent.pageY;
-        return false;
-      },
-      onMoveShouldSetPanResponder: (_event, g) => {
-        if (!zone.enabled || zone.x > EDGE_WIDTH || zone.y < zone.top || zone.y > zone.bottom) return false;
-        if (g.dx < CLAIM_DRAG || !horizontal(g.dx, g.dy)) return false;
-        // A fast drag can pass the distance in its first move: it opens at once.
-        if (g.dx > OPEN_DRAG) {
-          openDrawer();
-          return false;
-        }
-        zone.dx = g.dx;
-        zone.dy = g.dy;
-        return true;
-      },
-      onPanResponderMove: (_event, g) => {
-        const dx = zone.dx + g.dx;
-        const dy = zone.dy + g.dy;
-        if (dx > OPEN_DRAG && horizontal(dx, dy)) openDrawer();
-      },
-      onPanResponderRelease: zone.forget,
-      onPanResponderTerminate: zone.forget,
-    }),
-  );
-  return (
-    <View testID="drawer-host" importantForAccessibility={open ? "no-hide-descendants" : "auto"} {...pan.panHandlers} style={HOST}>
-      {children}
-    </View>
-  );
-}
-
-const HOST = { flex: 1 } as const;
+const SCRIM_BOX = { backgroundColor: scrim.backgroundColor } as const;

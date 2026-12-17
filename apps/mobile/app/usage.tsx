@@ -1,21 +1,21 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FreshConfirm } from "../src/components/CommandSheet";
-import { useDeskCommand } from "../src/components/deskCommand";
-import { useSend } from "../src/components/send";
-import { useInboxWhenUnpaired } from "../src/components/unpair";
-import { useClient, useLinks } from "../src/hub";
-import { macOfKey, rawOf } from "../src/macs";
+import { useDeskCommand } from "../src/deskCommand";
+import { useGoBack } from "../src/hooks/useGoBack";
+import { rawOf } from "../src/macs";
 import { field } from "../src/model/text";
-import { engineModel, shortId } from "../src/session";
-import { sessionName } from "../src/sessions";
 import type { SessionInfo } from "../src/protocol";
+import { useSend } from "../src/send";
+import { engineModel, shortId } from "../src/conversationWords";
+import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
+import { sessionName } from "../src/sessionWords";
 import {
   useCatalog,
-  useHub,
+  useLinkState,
   useJournals,
   useSessionHead,
   useSessionInfo,
@@ -23,21 +23,19 @@ import {
   useSessionUsage,
   useTurns,
   useUsageRows,
-  octetStore,
-  unwatch,
-  watch,
 } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
-import { Button, Card } from "../src/ui";
+import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
+import { Card, ScreenHeader, StatusLine } from "../src/ui";
+import { useInboxWhenUnpaired } from "../src/unpair";
 
 /** Said for USAGE, and for Today, when no session has reported any. */
-export const NO_USAGE = "No usage reported yet";
+const NO_USAGE = "No usage reported yet";
 /** The most characters of a workspace the route can carry. */
 const ROUTE_CHARS = 512;
 /** Said for WORKSPACE when the session is not in the list and the route did not say. */
-export const NOT_LISTED = "Not listed";
+const NOT_LISTED = "Not listed";
 /** Said for JOURNAL before the hub has listed one. */
-export const NO_JOURNAL = "None yet";
+const NO_JOURNAL = "None yet";
 
 /** Today's lines: the sessions that report usage, the most recently active first. A session with
  * no recorded activity goes last; ties keep the list's order. */
@@ -48,6 +46,35 @@ function byActivity(rows: readonly SessionInfo[]): SessionInfo[] {
     .map((x) => x.row);
 }
 
+function makeStyles(theme: Theme) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.bg },
+    body: { gap: spacing.xl, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
+    row: { flexDirection: "row", gap: spacing.sm },
+    label: { ...type.body, width: 96, color: theme.muted },
+    value: { ...type.body, flex: 1, color: theme.fg },
+    line: { ...type.body, color: theme.fg },
+    lineUsage: { ...type.body, color: theme.muted },
+    status: { paddingHorizontal: layout.side, paddingTop: spacing.md },
+    buttons: { gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    action: {
+      height: 52,
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.lg,
+      borderWidth: 1,
+      borderRadius: radius.card,
+      borderColor: theme.edge,
+    },
+    off: { opacity: dim.off },
+    actionName: { ...type.body, color: theme.fg },
+    actionCmd: { ...type.body, color: theme.muted },
+  });
+}
+const useStyles = themed(makeStyles);
+
 /**
  * Usage, opened from ⋯ in a conversation (`/usage?id=<session>`): this session's engine, latest
  * usage line, turns and newest journal; Changes ›; every session's usage line for today; and
@@ -56,18 +83,13 @@ function byActivity(rows: readonly SessionInfo[]): SessionInfo[] {
  * the desk reports no context size. Everything the hub sent is drawn as plain text.
  */
 export default function Usage() {
-  const theme = useTheme();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string | string[]; workspace?: string | string[] }>();
-  const id = typeof params.id === "string" ? params.id : "";
+  const params = useLocalSearchParams<{ workspace?: string | string[] }>();
+  // The key names the Mac the session is on: its link and its commands.
+  const { id, macId } = useSessionKey();
   const routed = typeof params.workspace === "string" ? field(params.workspace, ROUTE_CHARS) : "";
   const info = useSessionInfo(id);
   const head = useSessionHead(id);
-  // The key names the Mac the session is on: its link and its commands.
-  const macId = macOfKey(id);
-  const links = useLinks();
-  const client = useClient(macId);
   // Its Mac unpaired: back to the Inbox.
   useInboxWhenUnpaired(id);
 
@@ -76,28 +98,12 @@ export default function Usage() {
   // Conversation before this screen focuses, so opening it is one unsubscribe and one resubscribe
   // (a cursor resume, not a replay); `watch` counts holds so that the other order would not drop
   // the stream either. Changes opens once however fast its row is tapped; back in front, again.
-  const toChanges = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      toChanges.current = false;
-      // Only with the Mac's link as it is now (see the Conversation's): no hold on a link this
-      // effect's cleanup would not give back.
-      if (!client || id === "" || macId === null || links.client(macId) !== client) return;
-      if (octetStore.getState().bySession.get(id)?.ended) return;
-      if (octetStore.getState().sessions.every((x) => x.id !== id)) return; // not in the list: the hub would refuse
-      watch(octetStore, links, id);
-      return () => {
-        // Its Mac went, or paired again: the new client is not this effect's to let go of.
-        if (macId !== null && links.client(macId) === client) unwatch(links, id);
-      };
-    }, [client, links, macId, id]),
-  );
+  useWatchSession(id, { listedOnly: true });
+  const { push: pushOnce } = usePushOnce();
 
   // The workspace outlives the session's place in the list; the route (from the Conversation) gives
   // it when the row is already gone.
-  const [lastWorkspace, setLastWorkspace] = useState(head.workspace);
-  if (head.workspace !== undefined && head.workspace !== lastWorkspace) setLastWorkspace(head.workspace);
-  const workspace = lastWorkspace ?? (routed === "" ? undefined : routed);
+  const workspace = useLastWorkspace(id, routed);
   const catalog = useCatalog(id);
   const status = useSessionStatus(id);
   const usage = useSessionUsage(id);
@@ -105,22 +111,17 @@ export default function Usage() {
   const journals = useJournals(id);
   const rows = useUsageRows();
   // A route id that is not a key names no session: no link of its own, and never another Mac's.
-  const hub = useHub(macId ?? "");
+  const hub = useLinkState(macId ?? "");
 
   const send = useSend(id);
   const desk = useDeskCommand(id, send);
   const { run, busy } = desk;
   const [asking, setAsking] = useState(false);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const back = useGoBack();
   const openChanges = useCallback(() => {
-    if (toChanges.current) return;
-    toChanges.current = true;
-    router.push({ pathname: "/changes", params: { id } });
-  }, [router, id]);
+    pushOnce({ pathname: "/changes", params: { id } });
+  }, [pushOnce, id]);
   const exportJournal = useCallback(() => void run("export"), [run]);
   const askFresh = useCallback(() => setAsking(true), []);
   const cancelFresh = useCallback(() => setAsking(false), []);
@@ -135,40 +136,7 @@ export default function Usage() {
     const list = info && usage !== null && !rows.some((r) => r.id === info.id) ? [...rows, info] : rows;
     return byActivity(list).map((row) => ({ row, usage: row.id === id ? (usage ?? row.usage ?? "") : (row.usage ?? "") }));
   }, [rows, info, usage, id]);
-  const s = useMemo(
-    () =>
-      StyleSheet.create({
-        screen: { flex: 1, backgroundColor: theme.bg },
-        bar: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-        title: { flex: 1, alignItems: "center" },
-        heading: { ...type.body, fontWeight: "700", color: theme.fg },
-        sub: { ...type.label, color: theme.muted },
-        spacer: { width: 44 },
-        body: { gap: spacing.xl, paddingHorizontal: 20, paddingVertical: spacing.lg },
-        row: { flexDirection: "row", gap: spacing.sm },
-        label: { ...type.body, width: 96, color: theme.muted },
-        value: { ...type.body, flex: 1, color: theme.fg },
-        line: { ...type.body, color: theme.fg },
-        lineUsage: { ...type.body, color: theme.muted },
-        failure: { ...type.body, color: theme.fg },
-        buttons: { gap: spacing.sm, paddingHorizontal: 20, paddingTop: spacing.md },
-        action: {
-          height: 52,
-          minHeight: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: spacing.lg,
-          borderWidth: 1,
-          borderRadius: radius.card,
-          borderColor: theme.edge,
-        },
-        off: { opacity: 0.4 },
-        actionName: { ...type.body, color: theme.fg },
-        actionCmd: { ...type.body, color: theme.muted },
-      }),
-    [theme],
-  );
+  const s = useStyles();
 
   // No id, or one that is not a key: no session on any Mac.
   const known = macId !== null;
@@ -179,20 +147,7 @@ export default function Usage() {
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
-      <View style={s.bar}>
-        <Button label="‹" accessibilityLabel="Back" variant="bare" onPress={back} />
-        <View style={s.title}>
-          <Text accessibilityRole="header" style={s.heading}>
-            Usage
-          </Text>
-          {known ? (
-            <Text numberOfLines={1} style={s.sub}>
-              {`${sessionName(workspace)} · ${shortId(id)}`}
-            </Text>
-          ) : null}
-        </View>
-        <View style={s.spacer} />
-      </View>
+      <ScreenHeader title="Usage" sub={known ? `${sessionName(workspace)} · ${shortId(id)}` : undefined} left="back" onLeft={back} />
       {known ? (
         <>
           {/* A deliberate exception to "lists are FlashList": the page is a few cards, and Today holds at
@@ -234,18 +189,16 @@ export default function Usage() {
             <Card title="Today" testID="today">
               {today.length === 0 ? <Text style={s.lineUsage}>{NO_USAGE}</Text> : null}
               {today.map(({ row, usage: line }) => (
-                <UsageLine key={row.id} name={sessionName(row.workspace)} usage={line} nameStyle={s.line} usageStyle={s.lineUsage} />
+                <UsageLine key={row.id} name={sessionName(row.workspace)} usage={line} />
               ))}
             </Card>
           </ScrollView>
           {desk.failed ? (
-            <View accessibilityLiveRegion="polite" style={s.buttons}>
-              <Text style={s.failure}>{desk.failed.text}</Text>
-            </View>
+            <StatusLine text={desk.failed.text} style={s.status} />
           ) : null}
           <View style={[s.buttons, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
-            <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} nameStyle={s.actionName} cmdStyle={s.actionCmd} boxStyle={s.action} offStyle={s.off} />
-            <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} nameStyle={s.actionName} cmdStyle={s.actionCmd} boxStyle={s.action} offStyle={s.off} />
+            <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} />
+            <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} />
           </View>
           {asking ? <FreshConfirm offline={hub !== "ready"} onStart={startFresh} onCancel={cancelFresh} /> : null}
         </>
@@ -256,48 +209,20 @@ export default function Usage() {
   );
 }
 
-type TextLook = ReturnType<typeof StyleSheet.create>[string];
-
 /** One of Today's lines: "<name> <usage>". */
-const UsageLine = memo(function UsageLine({
-  name,
-  usage,
-  nameStyle,
-  usageStyle,
-}: {
-  name: string;
-  usage: string;
-  nameStyle: TextLook;
-  usageStyle: TextLook;
-}) {
+const UsageLine = memo(function UsageLine({ name, usage }: { name: string; usage: string }) {
+  const s = useStyles();
   return (
-    <Text testID="today-line" style={nameStyle}>
+    <Text testID="today-line" style={s.line}>
       {name}
-      <Text style={usageStyle}>{` ${usage}`}</Text>
+      <Text style={s.lineUsage}>{` ${usage}`}</Text>
     </Text>
   );
 });
 
 /** A full-width action: its name, and the desk command it runs, muted. */
-const ActionRow = memo(function ActionRow({
-  name,
-  command,
-  off,
-  onPress,
-  nameStyle,
-  cmdStyle,
-  boxStyle,
-  offStyle,
-}: {
-  name: string;
-  command: string;
-  off: boolean;
-  onPress: () => void;
-  nameStyle: TextLook;
-  cmdStyle: TextLook;
-  boxStyle: TextLook;
-  offStyle: TextLook;
-}) {
+const ActionRow = memo(function ActionRow({ name, command, off, onPress }: { name: string; command: string; off: boolean; onPress: () => void }) {
+  const s = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -305,10 +230,10 @@ const ActionRow = memo(function ActionRow({
       accessibilityState={{ disabled: off }}
       disabled={off}
       onPress={onPress}
-      style={off ? [boxStyle, offStyle] : boxStyle}
+      style={off ? [s.action, s.off] : s.action}
     >
-      <Text style={nameStyle}>{name}</Text>
-      <Text style={cmdStyle}>{command}</Text>
+      <Text style={s.actionName}>{name}</Text>
+      <Text style={s.actionCmd}>{command}</Text>
     </Pressable>
   );
 });

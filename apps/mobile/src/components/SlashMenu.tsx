@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { dim, radius, spacing, themed, type, type Theme } from "../theme";
 
 /** A command the phone runs itself, from the prompt line. */
 export interface SlashCommand {
@@ -37,7 +37,7 @@ export function slashMatches(text: string): readonly SlashCommand[] {
   return [found[exact] as SlashCommand, ...found.filter((_, i) => i !== exact)];
 }
 
-function makeStyles(theme: Theme) {
+function makeSheet(theme: Theme) {
   return StyleSheet.create({
     menu: {
       marginHorizontal: 14,
@@ -56,28 +56,25 @@ function makeStyles(theme: Theme) {
     desc: { ...type.body, flex: 1, color: theme.fg },
     descTop: { ...type.body, flex: 1, color: theme.accent },
     value: { ...type.body, color: theme.muted, flexShrink: 1 },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
   });
 }
-type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+type Sheet = ReturnType<typeof makeSheet>;
 
 /** A row's style for each state, made once: a list row gets no new style object per draw. */
-const rowLooks = (s: Styles) => ({
+const rowLooks = (s: Sheet) => ({
   top: [s.row, s.top],
   plain: [s.row],
   topOff: [s.row, s.top, s.off],
   plainOff: [s.row, s.off],
 });
-const ROWS = new Map([
-  [DARK, rowLooks(DARK)],
-  [LIGHT, rowLooks(LIGHT)],
-]);
-const rowStyle = (s: Styles, top: boolean, off: boolean) => {
-  const looks = ROWS.get(s) ?? rowLooks(s);
-  return off ? (top ? looks.topOff : looks.plainOff) : top ? looks.top : looks.plain;
-};
+const useStyles = themed((theme) => {
+  const s = makeSheet(theme);
+  return { ...s, looks: rowLooks(s) };
+});
+type Styles = ReturnType<typeof useStyles>;
+const rowStyle = (s: Styles, top: boolean, off: boolean) =>
+  off ? (top ? s.looks.topOff : s.looks.plainOff) : top ? s.looks.top : s.looks.plain;
 
 interface SlashMenuProps {
   /** `slashMatches` of the prompt's text; the first is marked ▸. */
@@ -92,8 +89,7 @@ interface SlashMenuProps {
 
 /** Over the prompt line while its text is a `/` word: ▸ /cmd, what it does, its current value. */
 export const SlashMenu = memo(function SlashMenu({ matches, values, disabled, onRun }: SlashMenuProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   if (matches.length === 0) return null;
   return (
     <View testID="slash-menu" style={s.menu}>

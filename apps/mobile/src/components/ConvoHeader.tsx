@@ -1,18 +1,19 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { memo, useCallback, useEffect, useState } from "react";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { onMenuRequest } from "../convoMenu";
 import { openDrawer } from "../drawer";
 import type { Phase } from "../protocol";
-import { rawOf } from "../macs";
-import { engineModel, headEngine, headLine, headMode } from "../session";
-import { clipLabel, sessionName } from "../sessions";
+import { headEngine, headLine } from "../conversationWords";
+import { clipLabel, sessionName } from "../sessionWords";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
-import { Button, Label } from "../ui";
+import { spacing, themed, type, type Theme } from "../theme";
+import { Button } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
-import { useAction, type Send } from "./send";
+import { SessionInfoSheet } from "./SessionInfoSheet";
+import { useLatest } from "../hooks/useLatest";
+import type { Send } from "../send";
 
 /** The header's height under the safe area. */
 export const HEADER_HEIGHT = 44;
@@ -28,31 +29,9 @@ function makeStyles(theme: Theme) {
     glyph: { width: 44, minWidth: 44, height: HEADER_HEIGHT, minHeight: HEADER_HEIGHT, alignItems: "center", justifyContent: "center" },
     aa: { ...type.body, color: theme.accent },
     more: { ...type.body, color: theme.fg },
-    root: { flex: 1, justifyContent: "flex-end" },
-    scrim: { ...StyleSheet.absoluteFill, backgroundColor: dark.bg, opacity: 0.5 },
-    sheet: {
-      backgroundColor: theme.panel,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      borderColor: theme.edge,
-      borderWidth: 1,
-      paddingHorizontal: 20,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.xxl,
-      gap: spacing.md,
-    },
-    head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    heading: { ...type.body, fontWeight: "700", color: theme.fg },
-    field: { gap: 2 },
-    value: { ...type.body, color: theme.fg },
-    end: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: theme.edge, paddingTop: spacing.md },
-    endRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
-    question: { ...type.body, color: theme.fg },
-    failure: { ...type.body, color: theme.fg },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 interface ConvoHeaderProps {
   session: string;
@@ -101,8 +80,7 @@ export const ConvoHeader = memo(function ConvoHeader({
   onUsage,
   onChanges,
 }: ConvoHeaderProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const head = useSessionHead(session);
   const catalog = useCatalog(session);
 
@@ -131,10 +109,7 @@ export const ConvoHeader = memo(function ConvoHeader({
   // The prompt line's /model opens the menu, on the screen in front only (a session that takes
   // no commands has none: the check above closes it again). Not over Session info: iOS shows one
   // Modal at a time.
-  const infoUp = useRef(info);
-  useLayoutEffect(() => {
-    infoUp.current = info;
-  });
+  const infoUp = useLatest(info);
   useEffect(() => {
     if (!focused) return;
     return onMenuRequest(session, () => {
@@ -142,7 +117,7 @@ export const ConvoHeader = memo(function ConvoHeader({
       setToInfo(false);
       setMenu(true);
     });
-  }, [session, focused]);
+  }, [session, focused, infoUp]);
   const closeMenu = useCallback(() => setMenu(false), []);
   const menuToInfo = useCallback(() => {
     setMenu(false);
@@ -153,37 +128,7 @@ export const ConvoHeader = memo(function ConvoHeader({
     setInfo(true);
   }, []);
 
-  // End, in Session info, for an idle session; asked first. A new phase is a new situation: a
-  // half-made End means nothing now, and an End the Mac took waits for the session to leave.
-  const control = useAction(send);
-  const { run } = control;
-  const [ending, setEnding] = useState(false);
-  const [ended, setEnded] = useState(false);
-  const [seen, setSeen] = useState(phase);
-  if (seen !== phase) {
-    setSeen(phase);
-    setEnding(false);
-    setEnded(false);
-  }
-  const hideInfo = useCallback(() => {
-    setInfo(false);
-    setEnding(false);
-  }, []);
-  const askEnd = useCallback(() => {
-    if (!offline) setEnding(true);
-  }, [offline]);
-  const keep = useCallback(() => setEnding(false), []);
-  const toChanges = useCallback(() => {
-    hideInfo();
-    onChanges();
-  }, [hideInfo, onChanges]);
-  const end = useCallback(() => {
-    if (offline) return;
-    setEnding(false);
-    run({ type: "end", session }, () => setEnded(true));
-  }, [offline, run, session]);
-  const canEnd = live && phase === "idle";
-  const endOff = control.busy || ended || offline;
+  const hideInfo = useCallback(() => setInfo(false), []);
 
   return (
     <View style={{ paddingTop: top }}>
@@ -229,54 +174,19 @@ export const ConvoHeader = memo(function ConvoHeader({
           onInfo={menuToInfo}
         />
       ) : null}
-      {info ? (
-        <Modal testID="info" visible transparent animationType="slide" onRequestClose={hideInfo}>
-          <View style={s.root}>
-            <View style={s.scrim} />
-            <Pressable testID="info-scrim" accessible={false} onPress={hideInfo} style={StyleSheet.absoluteFill} />
-            <View style={s.sheet}>
-              <View style={s.head}>
-                <Text accessibilityRole="header" style={s.heading}>
-                  Session info
-                </Text>
-                <Button label="Close" onPress={hideInfo} />
-              </View>
-              <Field label="Engine / model" value={engineModel(catalog, head)} />
-              <Field label="Mode" value={headMode(catalog, head)} />
-              <Field label="Workspace" value={workspace ?? ""} />
-              <Field label="Session" value={rawOf(session) ?? session} />
-              <View style={s.endRow}>
-                <Button label="Changes ›" accessibilityLabel="Changes" onPress={toChanges} />
-              </View>
-              {canEnd ? (
-                <View style={s.end}>
-                  {ending ? (
-                    <View style={s.endRow}>
-                      <Text style={s.question}>End this session?</Text>
-                      <Button label="Yes, end it" variant="accent" onPress={end} disabled={offline} />
-                      <Button label="Keep it" onPress={keep} />
-                    </View>
-                  ) : (
-                    <View style={s.endRow}>
-                      <Button
-                        label={ended ? "Ending…" : "End session"}
-                        onPress={askEnd}
-                        disabled={endOff}
-                        busy={control.busy || ended}
-                      />
-                    </View>
-                  )}
-                  {control.failed ? (
-                    <View accessibilityLiveRegion="polite">
-                      <Text style={s.failure}>{control.failed.text}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-            </View>
-          </View>
-        </Modal>
-      ) : null}
+      <SessionInfoSheet
+        open={info}
+        session={session}
+        send={send}
+        catalog={catalog}
+        head={head}
+        workspace={workspace}
+        live={live}
+        phase={phase}
+        offline={offline}
+        onClose={hideInfo}
+        onChanges={onChanges}
+      />
     </View>
   );
 });
@@ -285,17 +195,4 @@ export const ConvoHeader = memo(function ConvoHeader({
 function cycleSize() {
   const size = cycleTextSize();
   AccessibilityInfo.announceForAccessibility?.(`Text size ${size}`);
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
-  return (
-    <View style={s.field}>
-      <Label>{label}</Label>
-      <Text selectable style={s.value}>
-        {value}
-      </Text>
-    </View>
-  );
 }

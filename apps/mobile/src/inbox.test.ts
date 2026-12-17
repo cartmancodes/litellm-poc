@@ -1,24 +1,11 @@
 import { NO_GIST_LINE, cardLabel, classify, drawerList, drawerSub, inboxOf, sameItem, shortAgo } from "./inbox";
-import type { ApprovalInfo, SessionInfo } from "./protocol";
+import type { SessionInfo } from "./protocol";
+import { gist, info } from "./testing/builders";
 
 const NOW_MS = 1_800_000_000 * 1000;
 const NOW_S = NOW_MS / 1000;
-
-const info = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace: `/Users/me/Projects/${id}`,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-  ...extra,
-});
-
-const gist = (id: number, summary: Partial<ApprovalInfo["summary"]> = {}): ApprovalInfo => ({
-  id,
-  summary: { action: "Bash", command: "cargo test", files: [], scope: "this command once", cwd: "/w", ...summary },
-});
+/** The command the cards below read back in their status line. */
+const CARGO = { command: "cargo test" };
 
 /** The fronts map the screen builds: each row's own gist. */
 const frontsOf = (list: SessionInfo[]) => new Map(list.map((s) => [s.id, s.approval ?? null]));
@@ -92,7 +79,7 @@ describe("classify", () => {
   });
 
   it("an approval: amber, its action and command, then what it allows", () => {
-    const [item] = run([info("octet", { approvals: 1, approval: gist(3), last_activity: NOW_S - 120 })]).needs;
+    const [item] = run([info("octet", { approvals: 1, approval: gist(3, CARGO), last_activity: NOW_S - 120 })]).needs;
     expect(item).toEqual({
       id: "octet",
       name: "octet",
@@ -100,7 +87,7 @@ describe("classify", () => {
       status: "● Bash · cargo test",
       statusTone: "amber",
       line: "this command once",
-      approval: gist(3),
+      approval: gist(3, CARGO),
       editApproval: false,
       shortened: false,
       question: false,
@@ -131,7 +118,7 @@ describe("classify", () => {
     });
 
     it("an approval comes first: a row with both is an approval card, not a question", () => {
-      const [item] = run([info("a", { question: true, approvals: 1, approval: gist(1) })]).needs;
+      const [item] = run([info("a", { question: true, approvals: 1, approval: gist(1, CARGO) })]).needs;
       expect(item).toMatchObject({ status: "● Bash · cargo test", question: false });
     });
 
@@ -178,7 +165,7 @@ describe("classify", () => {
   });
 
   it("a command approval that also lists files shows them under the command", () => {
-    const [item] = run([info("a", { approvals: 1, approval: gist(1, { files: ["x.rs", "y.rs"] }) })]).needs;
+    const [item] = run([info("a", { approvals: 1, approval: gist(1, { ...CARGO, files: ["x.rs", "y.rs"] }) })]).needs;
     expect(item?.status).toBe("● Bash · cargo test");
     expect(item?.files).toEqual(["x.rs", "y.rs"]);
   });
@@ -258,7 +245,7 @@ describe("classify", () => {
 
   it("the fronts map is what a card answers", () => {
     const list = [info("a", { approvals: 1, approval: gist(1) })];
-    const [item] = classify(list, new Map([["a", gist(9, { action: "Write" })]]), { mac: "m", now: NOW_MS }).needs;
+    const [item] = classify(list, new Map([["a", gist(9, { ...CARGO, action: "Write" })]]), { mac: "m", now: NOW_MS }).needs;
     expect(item?.approval?.id).toBe(9);
     expect(item?.status).toBe("● Write · cargo test");
   });

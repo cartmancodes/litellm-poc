@@ -1,30 +1,40 @@
 import { PROTOCOL_VERSION, type ToPhone } from "../protocol";
+import { isObj } from "../util/guards";
+import { utf8Length } from "../util/utf8";
 
 /** The largest frame taken, in bytes of UTF-8; a larger one parses to null. The hub keeps its
  * `sessions`, `changes` and `diff` frames within `MAX_MESSAGE` (96 KiB, protocol.ts), well under
  * this. */
 export const MAX_FRAME_BYTES = 256 * 1024;
 
-type Obj = Record<string, unknown>;
-
-const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isUint = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 
-/** UTF-8 length of `text`, counted without allocating a copy. */
-export function utf8Length(text: string): number {
-  let bytes = 0;
-  for (let i = 0; i < text.length; i++) {
-    const unit = text.charCodeAt(i);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff) {
-      bytes += 4; // a surrogate pair
-      i += 1;
-    } else bytes += 3;
-  }
-  return bytes;
-}
+type Obj = Record<string, unknown>;
+
+/** What each frame the hub sends must hold for the client to read it. One for every type of
+ * `ToPhone`: a type added to the protocol does not compile until it has its shape here. */
+const SHAPES: { readonly [T in ToPhone["type"]]: (v: Obj) => boolean } = {
+  welcome: (v) => isStr(v.device),
+  paired: (v) => isStr(v.device),
+  pair_code: (v) => isUint(v.req) && isStr(v.code) && /^[0-9]{6}$/.test(v.code),
+  sessions: (v) => Array.isArray(v.sessions),
+  subscribed: (v) =>
+    isStr(v.session) && (v.from === "cursor" || v.from === "start") && Array.isArray(v.journals) && v.journals.every(isStr),
+  event: (v) => isStr(v.session) && isStr(v.journal) && isUint(v.seq) && isObj(v.event) && isStr(v.event.type),
+  state: (v) => isStr(v.session) && isObj(v.state),
+  catalog: (v) => isStr(v.session) && isObj(v.catalog),
+  recent: (v) => isUint(v.req) && Array.isArray(v.items),
+  // Their strings and numbers are cleaned before the request resolves (answers.ts).
+  changes: (v) => isUint(v.req) && Array.isArray(v.files),
+  diff: (v) => isUint(v.req) && isStr(v.path) && isStr(v.text),
+  ack: (v) => isUint(v.req) && isStr(v.message),
+  refused: (v) => isUint(v.req) && isStr(v.reason),
+};
+
+/** A type the phone has a shape for: SHAPES' own keys, never what an object inherits
+ * (`toString`, `__proto__`). */
+const isKnown = (type: string): type is ToPhone["type"] => Object.prototype.hasOwnProperty.call(SHAPES, type);
 
 /**
  * Parses one text frame from the hub, or returns null for anything not worth acting on: too
@@ -45,50 +55,7 @@ export function parseFrame(text: string): ToPhone | null {
   }
   if (!isObj(value) || value.v !== PROTOCOL_VERSION || !isStr(value.type)) return null;
 
-  const ok = ((): boolean => {
-    switch (value.type) {
-      case "welcome":
-        return isStr(value.device);
-      case "paired":
-        return isStr(value.device);
-      case "pair_code":
-        return isUint(value.req) && isStr(value.code) && /^[0-9]{6}$/.test(value.code);
-      case "sessions":
-        return Array.isArray(value.sessions);
-      case "subscribed":
-        return (
-          isStr(value.session) &&
-          (value.from === "cursor" || value.from === "start") &&
-          Array.isArray(value.journals) &&
-          value.journals.every(isStr)
-        );
-      case "event":
-        return (
-          isStr(value.session) &&
-          isStr(value.journal) &&
-          isUint(value.seq) &&
-          isObj(value.event) &&
-          isStr(value.event.type)
-        );
-      case "state":
-        return isStr(value.session) && isObj(value.state);
-      case "catalog":
-        return isStr(value.session) && isObj(value.catalog);
-      case "recent":
-        return isUint(value.req) && Array.isArray(value.items);
-      // Their strings and numbers are cleaned before the request resolves (answers.ts).
-      case "changes":
-        return isUint(value.req) && Array.isArray(value.files);
-      case "diff":
-        return isUint(value.req) && isStr(value.path) && isStr(value.text);
-      case "ack":
-        return isUint(value.req) && isStr(value.message);
-      case "refused":
-        return isUint(value.req) && isStr(value.reason);
-      default:
-        return false;
-    }
-  })();
-  // The shape was checked field by field above.
-  return ok ? (value as unknown as ToPhone) : null;
+  if (!isKnown(value.type) || !SHAPES[value.type](value)) return null;
+  // The shape was checked field by field (SHAPES).
+  return value as unknown as ToPhone;
 }

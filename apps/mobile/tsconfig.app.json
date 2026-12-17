@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [] },
+  "exclude": [
+    "node_modules", "dist", "**/*.test.ts", "**/*.test.tsx", "**/*.timing.ts", "**/*.timing.tsx",
+    "src/testing", "contract", "perf", "jest.setup.ts"
+  ]
+}

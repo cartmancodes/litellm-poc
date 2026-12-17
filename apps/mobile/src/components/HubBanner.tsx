@@ -1,9 +1,12 @@
-import { memo, useCallback, useEffect } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { memo, useCallback } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { HubState } from "../client/HubClient";
-import { useFleetStatus, useHubController, useNotice } from "../hub";
+import { useAnnounce } from "../hooks/useAnnounce";
+import { useFleet, useFleetStatus, useNotice } from "../fleet";
 import { radius, spacing, type, useTheme } from "../theme";
+import { Strip } from "../ui";
+import { UNREACHABLE } from "../words";
 
 /** What the banner over the list says for a connection that is not ready; `several` when it
  * speaks for every paired Mac at once (none of them can be reached). */
@@ -15,16 +18,8 @@ export function bannerText(state: HubState, several: boolean = false): string | 
     case "authenticating":
       return several ? "Connecting to your Macs…" : "Connecting to your Mac…";
     default:
-      return several ? "Can't reach your Macs" : "Can't reach your Mac";
+      return several ? "Can't reach your Macs" : UNREACHABLE;
   }
-}
-
-/** Speaks `text` when it changes: by the live region on Android, by an announcement on iOS (which
- * has no live regions; announcing on Android too would speak twice). */
-function useAnnounce(text: string | null, announce: boolean): void {
-  useEffect(() => {
-    if (text !== null && announce && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
-  }, [text, announce]);
 }
 
 interface HubBannerProps {
@@ -41,21 +36,14 @@ interface HubBannerProps {
  * Mac said. A change of its words is spoken. With `notices`, the Fleet's notice shows under it
  * while some Mac is paired, until dismissed. */
 export const HubBanner = memo(function HubBanner({ state, announce = true, several = false, notices = false }: HubBannerProps) {
-  const theme = useTheme();
   const text = bannerText(state, several);
-  useAnnounce(text, announce);
+  useAnnounce(announce ? text : null);
   return (
     <>
       {text !== null ? (
-        <View
-          accessible
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={text}
-          style={[styles.banner, { backgroundColor: theme.panel, borderColor: theme.edge }]}
-        >
-          <Text style={[type.body, { color: theme.muted }]}>{text}</Text>
-        </View>
+        <Strip tone="muted" label={text} inset alert>
+          {text}
+        </Strip>
       ) : null}
       {notices ? <FleetNotice announce={announce} /> : null}
     </>
@@ -66,11 +54,11 @@ export const HubBanner = memo(function HubBanner({ state, announce = true, sever
  * Dismiss. Pair shows it once no Mac is left. */
 const FleetNotice = memo(function FleetNotice({ announce }: { announce: boolean }) {
   const theme = useTheme();
-  const fleet = useHubController();
+  const fleet = useFleet();
   const status = useFleetStatus();
   const notice = useNotice();
   const text = status === "paired" ? notice : null;
-  useAnnounce(text, announce);
+  useAnnounce(announce ? text : null);
   const dismiss = useCallback(() => fleet.dismissNotice(), [fleet]);
   if (text === null) return null;
   return (

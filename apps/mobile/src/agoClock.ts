@@ -34,10 +34,8 @@ function subscribe(fn: () => void): () => void {
 }
 
 const read = (): number => now;
-const still = (): (() => void) => () => {};
 
-/** The clock in milliseconds. While `live` is false (a drawer that is shut) it is read but not
- * followed: nothing draws again as it ticks. */
-export function useAgoClock(live: boolean = true): number {
-  return useSyncExternalStore(live ? subscribe : still, read, read);
+/** The clock in milliseconds, followed: every tick draws the reader again. */
+export function useAgoClock(): number {
+  return useSyncExternalStore(subscribe, read, read);
 }

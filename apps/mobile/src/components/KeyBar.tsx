@@ -1,12 +1,12 @@
 import { memo, useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { dark, light, spacing, type, useTheme, type Theme } from "../theme";
+import { dim, spacing, themed, type, type Theme } from "../theme";
 
 type Tone = "accent" | "fg" | "muted";
 type Width = "one" | "wide" | "wider";
 
-function makeStyles(theme: Theme) {
+function makeSheet(theme: Theme) {
   return StyleSheet.create({
     bar: {
       flexDirection: "row",
@@ -21,18 +21,16 @@ function makeStyles(theme: Theme) {
     one: { flex: 1 },
     wide: { flex: 1.2 },
     wider: { flex: 1.3 },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     accent: { ...type.body, color: theme.accent },
     fg: { ...type.body, color: theme.fg },
     muted: { ...type.body, color: theme.muted },
   });
 }
-type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+type Sheet = ReturnType<typeof makeSheet>;
 
 /** Each key's box for its width and state, made once. */
-const boxLooks = (s: Styles) => {
+const boxLooks = (s: Sheet) => {
   const looks = {} as Record<`${Width}${"" | "Off"}`, object[]>;
   for (const w of ["one", "wide", "wider"] as const) {
     looks[w] = [s.key, s[w]];
@@ -40,10 +38,11 @@ const boxLooks = (s: Styles) => {
   }
   return looks;
 };
-const BOXES = new Map([
-  [DARK, boxLooks(DARK)],
-  [LIGHT, boxLooks(LIGHT)],
-]);
+
+const useStyles = themed((theme) => {
+  const s = makeSheet(theme);
+  return { ...s, boxes: boxLooks(s) };
+});
 
 interface KeyProps {
   glyph: string;
@@ -59,9 +58,8 @@ interface KeyProps {
 }
 
 const Key = memo(function Key({ glyph, label, width, tone, disabled, busy = false, onPress }: KeyProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
-  const boxes = BOXES.get(s) ?? boxLooks(s);
+  const s = useStyles();
+  const boxes = s.boxes;
   const look: keyof typeof boxes = disabled ? `${width}Off` : width;
   return (
     <Pressable
@@ -137,8 +135,7 @@ function useKeyboardUp(): boolean {
  * there is no `a` key. It only draws: each key's guard is its caller's, the same as its button's.
  */
 export const KeyBar = memo(function KeyBar(p: KeyBarProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const off = p.offline;
   // The keyboard covers the home indicator: its room is needed only while the keyboard is down.
   const keyboard = useKeyboardUp();

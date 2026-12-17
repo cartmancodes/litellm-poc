@@ -1,18 +1,20 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { Stack, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import type { HubState } from "../src/client/HubClient";
 import { HubBanner } from "../src/components/HubBanner";
 import { RecentRow } from "../src/components/RecentRow";
-import { failure, sendTo, useAlive, type Failure } from "../src/components/send";
-import { useLinks, useMacNames } from "../src/hub";
+import { useAlive } from "../src/hooks/useAlive";
+import { failure, sendTo, type Failure } from "../src/send";
+import { useLinks, useMacNames } from "../src/fleet";
 import type { RecentInfo } from "../src/protocol";
 import { mergeRecent, recentItems, recentKey, type RecentItem } from "../src/recent";
 import { useOpenStarted, useStartSession } from "../src/start";
-import { useConnecting, useHub, useReadyMacs } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { useConnecting, useLinkState, useReadyMacs } from "../src/store";
+import { spacing, type, useTheme } from "../src/theme";
+import { StatusLine } from "../src/ui";
 
 /** What one Mac answered last. */
 interface Answer {
@@ -32,7 +34,6 @@ interface Loaded {
 }
 
 const NOT_YET: Answer = { items: null, failed: null, at: 0 };
-const BAD_ANSWER: Failure = { text: "Something went wrong. Try again.", retry: true };
 
 /** Resume a recent session. The hub asks for a terminal UI in tmux on the Mac; when it shows in
  * Sessions the app opens it. (A new session starts on /new.) With several Macs, every online Mac
@@ -47,7 +48,7 @@ export default function Recent() {
   const only = several ? undefined : names.keys().next().value;
   const ready = useReadyMacs();
   const connecting = useConnecting();
-  const onlyHub = useHub(only ?? "");
+  const onlyHub = useLinkState(only ?? "");
   const focused = useIsFocused();
   const [loaded, setLoaded] = useState<Loaded>({ byMac: new Map(), pulling: false });
   // The newest request to each Mac: only its answer is kept. And the Macs still to answer.
@@ -75,8 +76,7 @@ export default function Recent() {
         (frame) => {
           if (!alive() || loadIds.current.get(mac) !== mine) return;
           const items = recentItems(frame);
-          if (items) answer(mac, () => ({ items, failed: null, at: Date.now() }));
-          else answer(mac, (a) => ({ ...a, failed: BAD_ANSWER }));
+          answer(mac, () => ({ items, failed: null, at: Date.now() }));
         },
         (error: unknown) => {
           if (!alive() || loadIds.current.get(mac) !== mine) return;
@@ -179,27 +179,13 @@ export default function Recent() {
       <Stack.Screen options={{ title: "Resume a session" }} />
       <HubBanner state={bannerState} announce={focused} several={several} />
       {notice ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{notice}</Text>
-        </View>
+        <StatusLine text={notice} style={styles.status} />
       ) : null}
       {failed ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{failed.text}</Text>
-        </View>
+        <StatusLine text={failed.text} style={styles.status} />
       ) : null}
       {oneFailed ? (
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          <Text style={[type.body, { color: theme.fg }]}>{oneFailed.text}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Try again"
-            onPress={loadAll}
-            style={[styles.button, { borderColor: theme.accent }]}
-          >
-            <Text style={[type.body, { color: theme.accent }]}>Try again</Text>
-          </Pressable>
-        </View>
+        <StatusLine text={oneFailed.text} action={{ label: "Try again", onPress: loadAll }} style={styles.status} />
       ) : null}
       {several
         ? failures.map((f) => (
@@ -228,18 +214,8 @@ export default function Recent() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  status: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm },
+  status: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   failed: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, gap: 2 },
   list: { paddingBottom: spacing.xxl },
   center: { textAlign: "center", padding: spacing.xl },
-  button: {
-    minHeight: 44,
-    minWidth: 44,
-    alignSelf: "flex-start",
-    paddingHorizontal: spacing.xl,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
 });

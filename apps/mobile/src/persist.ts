@@ -6,6 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isHex32 } from "./client/link";
 import { MAC_ID, MAX_MACS, UNNAMED_MAC, cleanMacName, type Pairing } from "./macs";
 import type { PushKinds } from "./protocol";
+import { isObj } from "./util/guards";
 
 export interface Settings {
   /** The name this phone pairs under; null until chosen. */
@@ -66,7 +67,6 @@ export const NOT_SAVED = "Couldn't save that setting";
 /** The longest string kept: a longer one is not a name or a URL. */
 const MAX_CHARS = 2_048;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const text = (x: unknown): string | null => (typeof x === "string" && x.length <= MAX_CHARS ? x : null);
 /** Each kind that is missing or not a boolean is the default's. */
 function pushKinds(x: unknown): PushKinds {
@@ -111,10 +111,12 @@ function forget(x: unknown, dropped: readonly string[] = []): string[] {
 }
 const textSize = (x: unknown): TextSize => (TEXT_SIZES as readonly unknown[]).includes(x) ? (x as TextSize) : DEFAULT_SETTINGS.textSize;
 
-/** The saved settings; each field that is missing or not the right type is its default. None
+type Read = { ok: true; settings: Settings } | { ok: false };
+
+/** The settings in storage; each field that is missing or not the right type is its default. None
  * saved, or garbage saved, is the defaults: a save then writes over it. `ok: false` only when
  * storage could not be read at all: what it holds is unknown, which is not the same as nothing. */
-export async function readSettings(): Promise<{ ok: true; settings: Settings } | { ok: false }> {
+async function readStorage(): Promise<Read> {
   let raw: string | null;
   try {
     raw = await AsyncStorage.getItem(SETTINGS_KEY);
@@ -151,7 +153,62 @@ export async function readSettings(): Promise<{ ok: true; settings: Settings } |
   }
 }
 
-/** The saved settings, or the defaults when they cannot be read. */
+// The settings are read from storage once and held. Everything that changes them goes through
+// `updateSettings` below, so what is held is what storage has (a write that failed changes
+// neither), except in tests that write the key themselves and then call `forgetSettings`.
+let held: Settings | null = null;
+/** The storage read under way, which every read that starts meanwhile shares. */
+let reading: Promise<Read> | null = null;
+/** Counts `forgetSettings`: a read that began before one must not hold what it read. */
+let generation = 0;
+const listeners = new Set<() => void>();
+const tell = (): void => listeners.forEach((fn) => fn());
+
+/** The settings as last read or written; null before the first read. The same object until a
+ * write changes it, as `useSyncExternalStore` needs. Never change what it returns. */
+export const settingsNow = (): Settings | null => held;
+
+/** `fn` is called after each write that went through, and when a read fills the settings the
+ * first time. Returns how to stop. */
+export function subscribeSettings(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/** Storage was changed underneath (by a test): the next read goes to storage. */
+export function forgetSettings(): void {
+  generation++;
+  held = null;
+  reading = null;
+}
+
+/** The held settings, else a storage read (shared by every caller meanwhile). A read that failed
+ * holds nothing: the next one goes back to storage. */
+function hold(): Promise<Read> {
+  if (held) return Promise.resolve({ ok: true, settings: held });
+  if (reading) return reading;
+  const mine = generation;
+  const read = readStorage().then((result) => {
+    if (generation === mine) {
+      reading = null;
+      if (result.ok) held = result.settings;
+    }
+    return result;
+  });
+  reading = read;
+  return read;
+}
+
+/** The saved settings, from memory once they have been read. `ok: false` when storage could not
+ * be read at all, then or just now. Never change what it returns. */
+export async function readSettings(): Promise<Read> {
+  const first = held === null;
+  const read = await hold();
+  if (first && read.ok) tell();
+  return read;
+}
+
+/** The saved settings, or the defaults when they cannot be read. Never change what it returns. */
 export async function loadSettings(): Promise<Settings> {
   const read = await readSettings();
   return read.ok ? read.settings : DEFAULT_SETTINGS;
@@ -176,7 +233,7 @@ export function updateSettings(change: (saved: Settings) => Partial<Settings>): 
 async function write(change: (saved: Settings) => Partial<Settings>): Promise<boolean> {
   try {
     // A read that failed would write the defaults over what is saved (the pairings too).
-    const read = await readSettings();
+    const read = await hold();
     if (!read.ok) return false;
     const next: Settings = { ...read.settings, ...change(read.settings) };
     await AsyncStorage.setItem(
@@ -193,6 +250,8 @@ async function write(change: (saved: Settings) => Partial<Settings>): Promise<bo
         liveActivityMac: next.liveActivityMac,
       }),
     );
+    held = { ...next, beforeKeys: false };
+    tell();
     return true;
   } catch {
     // The next change tries again.

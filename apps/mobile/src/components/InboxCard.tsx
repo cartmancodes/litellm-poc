@@ -4,8 +4,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useApprovalAnswer, type AnswerLedger } from "../approvals";
 import { cardLabel, sameItem, type InboxItem } from "../inbox";
 import { Button } from "../ui";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
-import type { Send } from "./send";
+import { radius, spacing, themed, type, type Theme } from "../theme";
+import type { Send } from "../send";
 
 interface InboxCardProps {
   item: InboxItem;
@@ -46,8 +46,7 @@ function makeStyles(theme: Theme) {
     button: { flex: 1 },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 /**
  * One session on the Inbox: its name and how long ago, the status line, and the excerpt. A card
@@ -57,8 +56,7 @@ const LIGHT = makeStyles(light);
  * Every string is the Mac's and drawn as text.
  */
 export const InboxCard = memo(function InboxCard({ item, offline, covered, send, ledger, isFront, onOpen, onReply }: InboxCardProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const { id, approval } = item;
   const isOpen = useCallback((approvalId: number) => isFront(id, approvalId), [isFront, id]);
   const answer = useApprovalAnswer(id, approval, { send, offline, covered, isOpen, ledger });

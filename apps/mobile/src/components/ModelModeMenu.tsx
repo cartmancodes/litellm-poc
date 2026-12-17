@@ -1,15 +1,19 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { RequestBody } from "../client/HubClient";
+import { groupsOf, keyOfModel, sameModel } from "../catalog";
+import { PLAIN_MODES } from "../model/enums";
 import type { CatalogInfo, Engine, Mode, ModelInfo } from "../protocol";
-import { shortId } from "../session";
-import { clipLabel, engineName } from "../sessions";
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
+import { shortId } from "../conversationWords";
+import { clipLabel, engineName } from "../sessionWords";
+import { dim, radius, scrim, spacing, themed, type, type Theme } from "../theme";
 import { Segmented, type SegmentedOption } from "../ui";
 import { FullAccessConfirm } from "./FullAccessConfirm";
-import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "./fullAccess";
-import { useAction, type Send } from "./send";
+import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS, useFullAccessArm } from "../fullAccess";
+import { useAction } from "../hooks/useAction";
+import { useModalGone } from "../hooks/useModalGone";
+import type { Send } from "../send";
 
 const BIOMETRIC_REASON = "Turn on full access for this session";
 /** In place of the models and modes until the Mac sends the session's catalog. */
@@ -29,40 +33,10 @@ export const MODE_HELP: Record<Mode, string> = {
 /** How long a hidden menu waits on iOS for its Modal's `onDismiss` before calling itself gone. */
 export const MENU_DISMISS_MS = 400;
 
-/** The modes the segmented control offers; full access has its own guarded row. */
-const PLAIN_MODES: readonly Mode[] = ["ask", "accept-edits", "auto"];
-
-/** The scrim is dark ink in both themes. */
-const INK = dark.bg;
-
-const keyOfModel = (m: ModelInfo): string => `model:${m.engine}:${m.selection}`;
-
-interface Group {
-  engine: Engine;
-  models: ModelInfo[];
-}
-
-/** The catalog's models by engine, each listed once (the first wins): the session's engine first,
- * then the others in the order the catalog first names them; models in catalog order. */
-function groupsOf(catalog: CatalogInfo, engine: Engine): Group[] {
-  const byEngine = new Map<Engine, ModelInfo[]>();
-  const seen = new Set<string>();
-  for (const m of catalog.models) {
-    const key = keyOfModel(m);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const group = byEngine.get(m.engine);
-    if (group) group.push(m);
-    else byEngine.set(m.engine, [m]);
-  }
-  const groups = [...byEngine].map(([e, models]) => ({ engine: e, models }));
-  return [...groups.filter((g) => g.engine === engine), ...groups.filter((g) => g.engine !== engine)];
-}
-
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
     root: { flex: 1 },
-    scrim: { ...StyleSheet.absoluteFill, backgroundColor: INK, opacity: 0.5 },
+    scrim: { ...StyleSheet.absoluteFill, ...scrim },
     panel: {
       flexShrink: 1,
       marginHorizontal: spacing.md,
@@ -91,7 +65,7 @@ function makeStyles(theme: Theme) {
     nameOn: { ...type.body, color: theme.accent, flexShrink: 1 },
     mark: { ...type.body, color: theme.accent },
     status: { ...type.label, color: theme.muted },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     help: { ...type.body, color: theme.muted },
     text: { ...type.body, color: theme.fg },
     failure: { ...type.body, color: theme.fg },
@@ -125,10 +99,10 @@ function makeStyles(theme: Theme) {
   });
 }
 type Styles = ReturnType<typeof makeStyles>;
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 const ON = { selected: true } as const;
+const nothing = (): void => undefined;
 
 interface ModelRowProps {
   model: ModelInfo;
@@ -228,8 +202,7 @@ export const ModelModeMenu = memo(function ModelModeMenu({
   onClose,
   onInfo,
 }: ModelModeMenuProps) {
-  const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const { busy, failed, run, fail } = useAction(send);
   const [asking, setAsking] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -271,7 +244,7 @@ export const ModelModeMenu = memo(function ModelModeMenu({
     (model: ModelInfo) => {
       if (busy || offline || checking()) return;
       fail(null);
-      if (currentModel && currentModel.engine === model.engine && currentModel.selection === model.selection) return;
+      if (sameModel(currentModel, model)) return;
       disarm();
       if (currentModel && currentModel.engine !== model.engine) {
         setAsking(keyOfModel(model)); // the second tap is Switch
@@ -323,32 +296,10 @@ export const ModelModeMenu = memo(function ModelModeMenu({
 
   // Hidden: nothing it armed survives, and once its Modal is gone (iOS says so with `onDismiss`;
   // elsewhere the next frame), the caller hears of it, once.
-  const dismissed = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (visible) return;
-    disarm();
-    let gone = false;
-    const finish = () => {
-      if (gone) return;
-      gone = true;
-      onDismissed?.();
-    };
-    dismissed.current = finish;
-    if (Platform.OS === "ios") {
-      // A fallback for an `onDismiss` that never comes.
-      const timer = setTimeout(finish, MENU_DISMISS_MS);
-      return () => {
-        gone = true;
-        clearTimeout(timer);
-      };
-    }
-    const frame = requestAnimationFrame(finish);
-    return () => {
-      gone = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [visible, disarm, onDismissed]);
-  const onDismiss = useCallback(() => dismissed.current?.(), []);
+    if (!visible) disarm();
+  }, [visible, disarm]);
+  const { onDismiss } = useModalGone(visible, onDismissed ?? nothing, MENU_DISMISS_MS);
 
   const waiting = busy ? pending : null;
   const held = busy || offline;
@@ -390,7 +341,7 @@ export const ModelModeMenu = memo(function ModelModeMenu({
                     <Text accessibilityRole="header" style={s.label}>{`MODEL · ${g.engine}`}</Text>
                     {g.models.map((m) => {
                       const key = keyOfModel(m);
-                      const current = currentModel != null && currentModel.engine === m.engine && currentModel.selection === m.selection;
+                      const current = sameModel(currentModel, m);
                       return (
                         <ModelRow
                           key={key}

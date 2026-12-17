@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 
 import { DEV_BUILD_WARNING, DevBuildBanner, isDevBuild } from "./components/DevBuildBanner";
-import { TOKEN_KEY, tokenKey } from "./hub";
+import { TOKEN_KEY, tokenKey } from "./fleet";
 
 const g = globalThis as { __DEV__?: boolean };
 const dev = g.__DEV__;

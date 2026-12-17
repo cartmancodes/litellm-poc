@@ -20,8 +20,10 @@ const svgDir = path.resolve(here, "..", "..", "..", "docs", "design", "octet-age
 const outFile = path.resolve(here, "..", "src", "mascot", "poses.ts");
 const widgetAssets = path.resolve(here, "..", "targets", "octet-live", "Assets.xcassets");
 
-/** The widget's poses: running codes, an approval asks, done succeeds. */
-export const WIDGET_POSES = ["coding", "approval", "success"];
+/** The widget's pose for each activity kind: running codes, an approval asks, done succeeds. The
+ * list is scripts/widgetPoses.json, which the tests read too (a jest test can't import this file).
+ * Read as text, not imported: a JSON import warns on some Node 22 versions. */
+export const WIDGET_POSES = JSON.parse(readFileSync(new URL("./widgetPoses.json", import.meta.url), "utf8"));
 
 export const POSES = [
   "idle",
@@ -160,7 +162,7 @@ export function png({ viewBox, paths }) {
 
 /** Writes each widget pose as a single-scale imageset; the widget scales it without smoothing. */
 export function writeWidgetPoses() {
-  for (const name of WIDGET_POSES) {
+  for (const name of Object.values(WIDGET_POSES)) {
     const svg = readFileSync(path.join(svgDir, `octet-${name}.svg`), "utf8");
     const set = path.join(widgetAssets, `mascot-${name}.imageset`);
     mkdirSync(set, { recursive: true });
@@ -171,7 +173,7 @@ export function writeWidgetPoses() {
     };
     writeFileSync(path.join(set, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
   }
-  process.stderr.write(`wrote ${WIDGET_POSES.length} widget poses into ${widgetAssets}\n`);
+  process.stderr.write(`wrote ${Object.keys(WIDGET_POSES).length} widget poses into ${widgetAssets}\n`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

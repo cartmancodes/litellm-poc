@@ -1,21 +1,19 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { memo, useCallback, useEffect } from "react";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { isDevBuild } from "../src/build";
-import { pairLinkProblem, parsePairLink } from "../src/client/link";
 import { showCode } from "../src/client/noise";
 import { DevBuildBanner } from "../src/components/DevBuildBanner";
-import { useAlive } from "../src/components/send";
-import { confirmUnpair } from "../src/components/unpair";
-import { NOT_A_LINK, useFleetStatus, useHubController, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/hub";
-import { Mascot } from "../src/mascot/Mascot";
-import { useHub } from "../src/store";
+import { NotificationsStep } from "../src/components/NotificationsStep";
+import { useGoBack } from "../src/hooks/useGoBack";
+import { useFleet, useFleetStatus, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/fleet";
+import { usePairing } from "../src/pairing";
+import { useLinkState } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
-import { showToast } from "../src/toast";
 import { Button } from "../src/ui";
+import { confirmUnpair } from "../src/unpair";
 
 const QR_ONLY = { barcodeTypes: ["qr" as const] };
 /** The Mac refuses a name over 64 characters. */
@@ -35,39 +33,19 @@ const CORNER_LINE = 3;
  * is still saved (its key could not be read) is listed with Unpair, so the phone can be cleared. */
 export default function Pair() {
   const theme = useTheme();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const hub = useHubController();
+  const fleet = useFleet();
   const notice = useNotice();
   const offer = useOffer();
   const macs = useMacs();
   const status = useFleetStatus();
   const { add, link: opened } = useLocalSearchParams<{ add?: string; link?: string }>();
   const adding = add === "1" && status === "paired";
-  const alive = useAlive();
   const [permission, requestPermission] = useCameraPermissions();
-  const [link, setLink] = useState(() => (typeof opened === "string" ? opened : ""));
-  const [name, setName] = useState(() => hub.initialName());
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // "Enter code instead" was pressed, or a scan, a paste or an opened link filled the link: the
-  // paste and name fields show.
-  const [entering, setEntering] = useState(() => typeof opened === "string" && opened !== "");
-  // The six digits the hub sent while the Mac asks its owner; null until it sends them.
-  const [code, setCode] = useState<string | null>(null);
-  const attempting = useRef(false);
-  // The pairing in flight was stopped by Cancel or by leaving: its answer shows nothing.
-  const cancelled = useRef(false);
-  const lastScan = useRef<string | null>(null);
-
-  // Another link the system opens while Pair is up takes the place of what was there.
-  useEffect(() => {
-    if (typeof opened !== "string" || opened === "" || attempting.current) return;
-    lastScan.current = null;
-    setError(null);
-    setEntering(true);
-    setLink(opened);
-  }, [opened]);
+  const { link, name, parsed, problem, error, busy, code, entering, setLink, setName, onScan, enter, pair, cancel } = usePairing(
+    fleet,
+    typeof opened === "string" ? opened : undefined,
+  );
 
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) void requestPermission();
@@ -75,92 +53,18 @@ export default function Pair() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [permission?.status]);
 
-  const parsed = useMemo(() => parsePairLink(link, isDevBuild()), [link]);
   // A Mac paired already is sent the name it knows this phone by, so no name is asked for.
   const again = parsed === null ? undefined : macs.find((m) => m.channel === parsed.channel);
   const pasted = link.trim() !== "";
-  const shownError = error ?? (pasted && parsed === null ? (pairLinkProblem(link, isDevBuild()) ?? NOT_A_LINK) : null);
+  const shownError = error ?? problem;
+  const onCamera = useCallback(({ data }: { data: string }) => onScan(data), [onScan]);
 
-  const pair = useCallback(async () => {
-    if (attempting.current || parsed === null) return;
-    attempting.current = true;
-    cancelled.current = false;
-    setBusy(true);
-    setError(null);
-    // Still on screen, and not cancelled.
-    const here = () => alive() && !cancelled.current;
-    try {
-      const result = await hub.pair(link, name, (sent) => {
-        if (here()) setCode(sent);
-      });
-      if (!here()) return;
-      if (result.ok) {
-        // The name the pairing has: a Mac paired again keeps the one it was given.
-        showToast(`Paired with ${result.macName}`);
-        // With a notifications step to show, Pair stays up until the user answers it.
-        if (!hub.snapshot().offer) router.replace("/");
-        return;
-      }
-      setError(result.message);
-      if (result.clear) {
-        // The secret is spent or refused: forget it, so that the camera can offer the next code.
-        setLink("");
-        lastScan.current = null;
-      }
-    } finally {
-      attempting.current = false;
-      if (here()) {
-        setBusy(false);
-        setCode(null);
-      }
-    }
-  }, [alive, hub, link, name, parsed, router]);
-
-  // Leaving the screen, or Cancel, stops a pairing in flight: the Mac's answer then keeps nothing.
-  const stopPairing = useCallback(() => {
-    if (!attempting.current) return;
-    cancelled.current = true;
-    hub.cancelPair();
-  }, [hub]);
-  useEffect(() => stopPairing, [stopPairing]);
-  // Not the promise itself: a press handler's returned promise would be awaited by the caller.
-  const onPair = useCallback(() => void pair(), [pair]);
-
-  const onScan = useCallback(({ data }: { data: string }) => {
-    // The camera reports the same code many times a second: one look at each. A code only
-    // fills the field; the user confirms the Mac it names, and pairing waits for the tap.
-    if (attempting.current || data === lastScan.current) return;
-    lastScan.current = data;
-    const problem = pairLinkProblem(data, isDevBuild());
-    if (problem !== null) {
-      setError(problem);
-      return;
-    }
-    setError(null);
-    setEntering(true);
-    setLink(data);
-  }, []);
-
-  const onLink = useCallback((text: string) => {
-    lastScan.current = null;
-    setError(null);
-    setEntering(true);
-    setLink(text);
-  }, []);
-
-  // The scan stays remembered: the camera still sees the code that was just cancelled.
-  const onCancel = useCallback(() => {
-    setError(null);
-    setLink("");
-  }, []);
-
-  const onEnter = useCallback(() => setEntering(true), []);
-
+  const goBack = useGoBack();
+  // Cancel while the Mac asks stops the pairing (it then shows and saves nothing), then goes back.
   const onBack = useCallback(() => {
-    stopPairing();
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router, stopPairing]);
+    if (busy) cancel();
+    goBack();
+  }, [busy, cancel, goBack]);
 
   if (offer) return <NotificationsStep />;
 
@@ -171,8 +75,10 @@ export default function Pair() {
   const field = [styles.field, { color: theme.fg, backgroundColor: theme.panel, borderColor: theme.edge }];
   const corner = { borderColor: theme.accent };
 
+  // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
+  // it, and padding adds only what the keyboard still covers.
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.panel }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.panel }} behavior="padding">
       <ScrollView
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         keyboardShouldPersistTaps="handled"
@@ -201,7 +107,7 @@ export default function Pair() {
                 style={StyleSheet.absoluteFill}
                 facing="back"
                 barcodeScannerSettings={QR_ONLY}
-                onBarcodeScanned={busy ? undefined : onScan}
+                onBarcodeScanned={busy ? undefined : onCamera}
                 accessibilityLabel="Camera for the pairing code"
               />
             )}
@@ -229,7 +135,7 @@ export default function Pair() {
               <Text style={[type.body, { color: theme.muted }]}>No Mac yet</Text>
             </View>
           ) : (
-            macs.map((m) => <PairedRow key={m.id} mac={m} hub={hub} unpairable={status === "unpaired"} />)
+            macs.map((m) => <PairedRow key={m.id} mac={m} fleet={fleet} unpairable={status === "unpaired"} />)
           )}
 
           {notice !== null && (
@@ -244,7 +150,7 @@ export default function Pair() {
               <TextInput
                 style={field}
                 value={link}
-                onChangeText={onLink}
+                onChangeText={setLink}
                 placeholder="octet://pair/…"
                 placeholderTextColor={theme.muted}
                 autoCapitalize="none"
@@ -292,14 +198,14 @@ export default function Pair() {
                 label={busy ? "Pairing…" : "Pair"}
                 accessibilityLabel="Pair"
                 variant="primary"
-                onPress={onPair}
+                onPress={pair}
                 disabled={busy || parsed === null}
                 busy={busy}
               />
-              {pasted && !busy && <Button label="Cancel" onPress={onCancel} />}
+              {pasted && !busy && <Button label="Cancel" onPress={cancel} />}
             </>
           ) : (
-            <Button label="Enter code instead" variant="link" onPress={onEnter} style={styles.enter} />
+            <Button label="Enter code instead" variant="link" onPress={enter} style={styles.enter} />
           )}
         </View>
       </ScrollView>
@@ -309,16 +215,16 @@ export default function Pair() {
 
 interface PairedRowProps {
   mac: MacInfo;
-  hub: Fleet;
+  fleet: Fleet;
   /** No Mac is linked: the row offers Unpair. */
   unpairable: boolean;
 }
 
 /** One paired Mac under PAIRED: its name, and, while no Mac is linked, Unpair (asked first). */
-const PairedRow = memo(function PairedRow({ mac, hub, unpairable }: PairedRowProps) {
+const PairedRow = memo(function PairedRow({ mac, fleet, unpairable }: PairedRowProps) {
   const theme = useTheme();
-  const unpair = useCallback(() => confirmUnpair(mac.macName, () => void hub.unpair(mac.id)), [hub, mac.id, mac.macName]);
-  const online = useHub(mac.id) === "ready";
+  const unpair = useCallback(() => confirmUnpair(mac.macName, () => void fleet.unpair(mac.id)), [fleet, mac.id, mac.macName]);
+  const online = useLinkState(mac.id) === "ready";
   return (
     <View style={[styles.mac, styles.macRow]}>
       <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>
@@ -328,66 +234,6 @@ const PairedRow = memo(function PairedRow({ mac, hub, unpairable }: PairedRowPro
     </View>
   );
 });
-
-/** After a pairing, once: get a notification when an agent needs approval or finishes a turn.
- * Skippable; Settings has the same switch. */
-function NotificationsStep() {
-  const theme = useTheme();
-  const router = useRouter();
-  const hub = useHubController();
-  const alive = useAlive();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const working = useRef(false);
-
-  const leave = useCallback(() => {
-    hub.finishOffer();
-    router.replace("/");
-  }, [hub, router]);
-
-  const turnOn = useCallback(async () => {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await hub.turnOnNotifications();
-      if (!alive()) return;
-      if (result.ok) leave();
-      else setError(result.message);
-    } finally {
-      working.current = false;
-      if (alive()) setBusy(false);
-    }
-  }, [alive, hub, leave]);
-  const onTurnOn = useCallback(() => void turnOn(), [turnOn]);
-
-  return (
-    <View style={[styles.step, { flex: 1, backgroundColor: theme.bg }]}>
-      <Mascot pose="idle" size={118} />
-      <Text accessibilityRole="header" style={[type.display, { color: theme.fg }]}>
-        Paired
-      </Text>
-      <Text style={[type.body, { color: theme.muted }]}>
-        Get a notification when an agent needs your approval or finishes a turn, while the app is closed.
-      </Text>
-      {error !== null && (
-        <Text accessibilityRole="alert" style={[type.body, { color: theme.amber }]}>
-          {error}
-        </Text>
-      )}
-      <Button
-        label={busy ? "Turning on…" : "Turn on notifications"}
-        accessibilityLabel="Turn on notifications"
-        variant="primary"
-        onPress={onTurnOn}
-        disabled={busy}
-        busy={busy}
-      />
-      <Button label="Not now" onPress={leave} />
-    </View>
-  );
-}
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
@@ -418,5 +264,4 @@ const styles = StyleSheet.create({
   code: { gap: spacing.xs, paddingVertical: spacing.sm },
   digits: { fontVariant: ["tabular-nums"], letterSpacing: 2 },
   field: { minHeight: 44, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: spacing.md, fontSize: 16 },
-  step: { padding: spacing.lg, gap: spacing.md, paddingTop: spacing.xxl },
 });

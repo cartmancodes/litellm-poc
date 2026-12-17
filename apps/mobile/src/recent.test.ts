@@ -1,5 +1,7 @@
-import type { CatalogInfo, RecentInfo, SessionInfo } from "./protocol";
+import type { CatalogInfo, RecentFrame, RecentInfo } from "./protocol";
+import { ENGINES } from "./model/enums";
 import { modelsFor, recentItems, startedAgo, tmuxOfAck, workspaceChoices } from "./recent";
+import { info } from "./testing/builders";
 
 const NOW = 1_800_000_000_000; // ms
 
@@ -25,31 +27,22 @@ describe("startedAgo", () => {
   });
 });
 
-const info = (id: string, workspace: string): SessionInfo => ({
-  id,
-  engine: "claude",
-  workspace,
-  mode: "ask",
-  phase: "idle",
-  approvals: 0,
-  from_phone: false,
-});
 const recent = (workspace: string): RecentInfo => ({ engine: "claude", workspace, session: "s", title: "t", started: 1 });
 
 describe("workspaceChoices", () => {
   it("is the live sessions' and the recent items' workspaces, deduped and sorted by folder name", () => {
     const got = workspaceChoices(
-      [info("a", "/Users/me/zeta"), info("b", "/Users/me/alpha")],
+      [info("a", { workspace: "/Users/me/zeta" }), info("b", { workspace: "/Users/me/alpha" })],
       [recent("/Users/me/alpha"), recent("/work/Beta"), recent("/Users/me/zeta")],
     );
     expect(got).toEqual(["/Users/me/alpha", "/work/Beta", "/Users/me/zeta"]);
   });
   it("is empty when nothing is known, and drops blank paths", () => {
     expect(workspaceChoices([], [])).toEqual([]);
-    expect(workspaceChoices([info("a", "")], [recent("")])).toEqual([]);
+    expect(workspaceChoices([info("a", { workspace: "" })], [recent("")])).toEqual([]);
   });
   it("keeps two folders of the same name apart, in path order", () => {
-    expect(workspaceChoices([info("a", "/b/app"), info("b", "/a/app")], [])).toEqual(["/a/app", "/b/app"]);
+    expect(workspaceChoices([info("a", { workspace: "/b/app" }), info("b", { workspace: "/a/app" })], [])).toEqual(["/a/app", "/b/app"]);
   });
 });
 
@@ -85,6 +78,14 @@ describe("tmuxOfAck", () => {
 });
 
 describe("recentItems", () => {
+  // The items as the hub sent them: the client checked only that they are a list (frames.ts), and
+  // refuses an answer that is not a `recent` frame (requests.ts).
+  const answer = (items: unknown[]): RecentFrame => ({ v: 1, type: "recent", req: 1, items: items as RecentInfo[] });
+  it("keeps a recent session of every engine the app knows", () => {
+    for (const engine of ENGINES) {
+      expect(recentItems(answer([{ ...recent("/w"), engine }]))).toHaveLength(1);
+    }
+  });
   const item = (extra: Record<string, unknown> = {}) => ({
     engine: "claude",
     workspace: "/Users/me/octet",
@@ -94,23 +95,15 @@ describe("recentItems", () => {
     ...extra,
   });
 
-  it("keeps only items with the shape of a recent answer", () => {
-    expect(recentItems({ type: "ack" })).toBeNull();
-    expect(recentItems(null)).toBeNull();
-    expect(recentItems({ type: "recent", items: "no" })).toBeNull();
-    const items = recentItems({
-      type: "recent",
-      items: [item(), item({ engine: "vim" }), item({ title: 3 }), item({ started: "x" }), null],
-    });
+  it("keeps only items with the shape of a recent session", () => {
+    const items = recentItems(answer([item(), item({ engine: "vim" }), item({ title: 3 }), item({ started: "x" }), null]));
     expect(items).toEqual([item()]);
   });
 
   it("cleans the title and workspace the way sessions are, and clips them", () => {
-    const [cleaned] =
-      recentItems({
-        type: "recent",
-        items: [item({ title: "\u001b[31mred\u001b[0m \u202eevil\u0007", workspace: "/w\u001b]0;title\u0007/x" + "y".repeat(10_000) })],
-      }) ?? [];
+    const [cleaned] = recentItems(
+      answer([item({ title: "\u001b[31mred\u001b[0m \u202eevil\u0007", workspace: "/w\u001b]0;title\u0007/x" + "y".repeat(10_000) })]),
+    );
     expect(cleaned?.title).toBe("red evil");
     expect(cleaned?.workspace.startsWith("/w/xyyy")).toBe(true);
     expect(cleaned?.workspace.length).toBe(4_096);

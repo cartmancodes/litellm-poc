@@ -1,7 +1,7 @@
 // Text from the hub is untrusted: it is cleaned of terminal escapes and control characters (the
 // way the TUI's `clean` does, crates/octet-tui/src/text.rs) and clipped before it enters the
 // store. Everything here is plain TypeScript, with exact UTF-8 byte counts.
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 
 /** Put in front of text whose start was dropped. */
 export const EARLIER = "[earlier output is on the Mac]\n";
@@ -34,6 +34,12 @@ const isBidi = (cp: number): boolean =>
 const isInvisible = (cp: number): boolean => cp === 0x200b || cp === 0x2060 || cp === 0xfeff;
 const isControl = (cp: number): boolean => cp < 0x20 || (cp >= 0x7f && cp <= 0x9f);
 const isSurrogate = (cp: number): boolean => cp >= 0xd800 && cp <= 0xdfff;
+
+/** How the hub marks a string it shortened (`clip`, crates/octet-tui/src/bridge.rs). */
+export const isHubClipped = (text: string): boolean => text.endsWith("…");
+
+/** The hub's last entry of a file list it cut: `+N more` (`gist`, crates/octet-hub/src/sessions.rs). */
+export const isMoreFiles = (text: string): boolean => /^\+\d+ more$/.test(text);
 
 /**
  * `text` without terminal escapes, control characters (but newlines), bidi controls and lone

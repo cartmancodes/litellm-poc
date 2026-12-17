@@ -1,59 +1,27 @@
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { MAX_FRAME_BYTES } from "./frames";
 import { channelOver, initiate, newKeyPair, showCode, type Channel } from "./noise";
+import {
+  bytes,
+  concat,
+  fixed,
+  refuseMutatedSecondMessages,
+  seeded,
+  seededBytes,
+  vectorHandshake,
+  vectors,
+} from "../testing/noiseVectors";
 
-/** The hub's handshake and transport messages, made by snow (crates/octet-hub/src/secure.rs). */
-interface Vectors {
-  pattern: string;
-  prologue: string;
-  hub_static_private: string;
-  hub_static_public: string;
-  phone_static_private: string;
-  phone_static_public: string;
-  phone_ephemeral_private: string;
-  message1: string;
-  message2: string;
-  transport: { from: "phone" | "hub"; plain: string; cipher: string }[];
-}
-
-const VECTORS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "octet-hub", "tests", "data", "noise-vectors.json");
-const vectors = JSON.parse(readFileSync(VECTORS, "utf8")) as Vectors;
-
-const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, "hex"));
 const hex = (data: Uint8Array): string => Buffer.from(data).toString("hex");
 const utf8 = (data: Uint8Array): string => Buffer.from(data).toString("utf8");
 const random = (n: number): Uint8Array => Uint8Array.from(randomBytes(n));
-/** A `random` that always gives (a copy of) `data`. */
-const fixed = (data: Uint8Array) => (): Uint8Array => data.slice();
-
 /** Changes one bit of `data[at]`. */
 const flip = (data: Uint8Array, at: number): void => {
   data[at] = (data[at] ?? 0) ^ 1;
 };
 
-/** The hub's handshake answer, in bytes. */
-const SECOND_BYTES = 48;
-
-/** A mulberry32 sequence from `seed`: the same numbers, unsigned 32-bit, every run. */
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let z = state;
-    z = Math.imul(z ^ (z >>> 15), z | 1);
-    z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
-    return (z ^ (z >>> 14)) >>> 0;
-  };
-}
-
-/** `n` bytes from `next`. */
-const seededBytes = (next: () => number, n: number): Uint8Array => Uint8Array.from({ length: n }, () => next() & 0xff);
-
-const concat = (parts: Uint8Array[]): Uint8Array => Uint8Array.from(Buffer.concat(parts));
 /** A transport plaintext: `kind`, then `body`. */
 const plain = (kind: number, body: Uint8Array | string = new Uint8Array(0)): Uint8Array =>
   concat([Uint8Array.of(kind), typeof body === "string" ? Buffer.from(body, "utf8") : body]);
@@ -88,14 +56,6 @@ function connected(): { phone: Channel; hub: ReturnType<typeof hubEnd> } {
   const [toHub, toPhone] = [random(32), random(32)];
   return { phone: channelOver(toHub, toPhone), hub: hubEnd(toPhone, toHub) };
 }
-
-/** The phone's handshake from the vectors, with their fixed ephemeral key. */
-const vectorHandshake = () =>
-  initiate(
-    newKeyPair(fixed(bytes(vectors.phone_static_private))),
-    bytes(vectors.hub_static_public),
-    fixed(bytes(vectors.phone_ephemeral_private)),
-  );
 
 describe("noise", () => {
   it("matches_the_shared_vectors", () => {
@@ -386,27 +346,10 @@ describe("noise", () => {
   });
 
   // Spec §9: random and mutated input, from a fixed seed and in bounded rounds, so that it is the
-  // same run every time and stays quick. Null is the module's one refusal: nothing throws.
+  // same run every time and stays quick (`noise.timing.ts` runs 200 rounds). Null is the module's
+  // one refusal: nothing throws.
   it("random_and_mutated_second_messages_make_no_channel_and_never_throw", () => {
-    const next = seeded(0x6f637465);
-    const good = bytes(vectors.message2);
-    expect(vectorHandshake().finish(good)).not.toBeNull();
-    for (let round = 0; round < 200; round++) {
-      const at = next() % SECOND_BYTES;
-      let message: Uint8Array;
-      if (round % 4 === 0) message = seededBytes(next, next() % 100); // random, of any length
-      else if (round % 4 === 1) message = seededBytes(next, SECOND_BYTES); // random, the right length
-      else if (round % 4 === 2) {
-        message = good.slice(); // the good one replayed, with one bit flipped
-        message[at] = (message[at] ?? 0) ^ (1 << next() % 8);
-      } else {
-        // The good one cut short, or run on.
-        message = next() % 2 === 0 ? good.slice(0, at) : concat([good, seededBytes(next, 1 + (next() % 32))]);
-      }
-      let channel: Channel | null | undefined;
-      expect(() => (channel = vectorHandshake().finish(message))).not.toThrow();
-      expect([round, channel]).toEqual([round, null]);
-    }
+    refuseMutatedSecondMessages(20);
   });
 
   it("random_and_mutated_transport_messages_open_as_null_and_never_throw", () => {

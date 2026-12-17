@@ -41,6 +41,25 @@ export const light: Theme = {
   selected: "#ecdde1",
 };
 
+/** `make`'s styles for each theme, made now when the module loads; the hook it returns hands back
+ * the same object for the theme in use. */
+export function themed<S>(make: (theme: Theme) => S): () => S {
+  const forDark = make(dark);
+  const forLight = make(light);
+  return () => (useTheme() === light ? forLight : forDark);
+}
+
+/** The screens' side margin: their horizontal padding, which a diff's lines run past. (The drawer's
+ * panel keeps its own.) */
+export const layout = { side: 20 } as const;
+
+/** Opacities: `off` is a disabled control's. */
+export const dim = { off: 0.4 } as const;
+
+/** What lies over a screen behind a sheet or a menu: dark ink in both themes, half seen through.
+ * The drawer takes only the colour, as its opacity moves with the drag. */
+export const scrim = { backgroundColor: dark.bg, opacity: 0.5 } as const;
+
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
 /** `card`: every card's corners, with its 1 px edge border. */
@@ -49,9 +68,12 @@ export const radius = { sm: 6, md: 10, lg: 16, card: 12 } as const;
 /** The one face of the terminal look. One family name: React Native takes no CSS fallback list. */
 export const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
-/** The type scale. `body` and `label` are the terminal look's (14 / 20 and 12 / 16, monospace;
- * labels are upper-case and muted where they are drawn); the others stay for the screens not
- * redrawn yet. */
+/** The type scale. `body`, `label` and `mono` are the terminal look's (monospace; labels are
+ * upper-case and muted where they are drawn). `caption`, `title` and `display` are in the system
+ * face: `caption` is the small print of Recent's rows, the Settings cards and footer, the
+ * Conversation's Task strip, its "New output below" and offline lines and the full-access confirm,
+ * and a reply's Markdown; `title` is a reply's top heading and Pair's "Pair with this Mac?";
+ * `display` is the six digits Pair shows and the notifications step's heading. */
 export const type = {
   body: { fontSize: 14, lineHeight: 20, fontFamily: MONO },
   label: { fontSize: 12, lineHeight: 16, fontFamily: MONO },

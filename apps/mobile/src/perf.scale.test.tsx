@@ -9,9 +9,10 @@ import type { ComponentType } from "react";
 
 import { openDrawer } from "./drawer";
 import * as inboxWords from "./inbox";
-import { FakeLive } from "./liveRig";
+import { FakeLive } from "./testing/liveRig";
 import { MAX_MESSAGE, MAX_SESSION_ROWS, type SessionInfo } from "./protocol";
-import { MACS, hearOn, info, mount, pairedMacs, socketTo } from "./screenRig";
+import { MACS, hearOn, mount, pairedMacs, socketTo } from "./testing/screenRig";
+import { info } from "./testing/builders";
 import { octetStore } from "./store";
 import * as rowWords from "./store/rows";
 import * as toastWords from "./toast";

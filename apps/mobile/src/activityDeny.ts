@@ -1,28 +1,28 @@
 // The Island's Deny: each tap answers its approval no, once, on the Mac its channel id names. Moved out of
 // src/activity.ts, which hands it the taps, the app's place (in front or not) and each Mac's link
-// coming up. Plain TypeScript.
+// coming up.
 import type { DenyEvent } from "../modules/octet-live";
 import { Refusal, type RequestBody } from "./client/HubClient";
 import { macOfKey, splitKey, type Links } from "./macs";
 import { parseApprovalId } from "./navigation";
-import { sendVia } from "./sendVia";
+import { sendVia } from "./send";
 import { hasEnded, type OctetStore } from "./store";
 
 /** Denies remembered, so the same one is answered once. */
 const DENIES_SEEN = 64;
 /** Denies kept for a Mac out of reach, at most, and for how long: the native side drops older. */
 export const DENIES_HELD = 16;
-const DENY_MAX_AGE_MS = 10 * 60_000;
+export const DENY_MAX_AGE_MS = 10 * 60_000;
 
-/** What Deny needs of the Fleet (src/hub.ts). */
+/** What Deny needs of the Fleet (src/fleet). */
 export interface DenyFleet {
   /** `status` is "loading" until the saved pairings are read. */
   snapshot(): { status: string };
   readonly links: Links;
   keyFor(channel: string | null, raw: string): string | null;
-  /** Sends `body` to Macs `macs` over background connections of their own; resolves to the Macs
-   * that acked. */
-  sendInBackground(macs: readonly string[], body: RequestBody): Promise<string[]>;
+  /** Sends `body` to Mac `mac` over a background connection of its own: `refused` when the Mac
+   * answered a no it would give again, `lost` when no answer is known or it was only "not now". */
+  sendInBackground(mac: string, body: RequestBody): Promise<"acked" | "refused" | "lost">;
 }
 
 export interface DenyOptions {
@@ -49,7 +49,8 @@ interface HeldDeny {
  * before the relay, or nothing) sends nothing.
  * In front it goes over the Mac's link, or waits for it. In the background, when every link is
  * closed, it goes at once over a background connection to that Mac (hello `background: true`, the
- * answer, closed on the ack or after 10 s); if that gets no ack it waits for the link. At most 16
+ * answer, closed on the ack or after 10 s); if no answer is known it waits for the link, and one
+ * the Mac refused is not sent again. At most 16
  * wait, for at most 10 minutes. Not sent for a session its Mac has listed as over, or as waiting on
  * nothing. Each tap is settled once (`settled`) whatever came of it, so the native side can let the
  * widget's Deny return and iOS suspend the app.
@@ -68,7 +69,7 @@ export class IslandDenies {
     if (this.o.fleet.snapshot().status === "loading") {
       const early = [...this.early, event];
       this.early = early.slice(-DENIES_HELD);
-      for (const dropped of early.slice(0, -DENIES_HELD)) this.settle(dropped.id);
+      for (const dropped of early.slice(0, -DENIES_HELD)) this.o.settled(dropped.id);
       return;
     }
     const done = this.once(event.id);
@@ -83,18 +84,13 @@ export class IslandDenies {
     this.send({ key, approval, at: this.o.now() }, done);
   }
 
-  /** Settles request `id` (none for a tap the native side named no id for). */
-  private settle(id: string | undefined): void {
-    if (id !== undefined) this.o.settled(id);
-  }
-
   /** A settle for request `id` that runs at most once, however many ways it ends. */
-  private once(id: string | undefined): () => void {
+  private once(id: string): () => void {
     let done = false;
     return () => {
       if (done) return;
       done = true;
-      this.settle(id);
+      this.o.settled(id);
     };
   }
 
@@ -129,10 +125,13 @@ export class IslandDenies {
     }
     if (!this.o.inFront()) {
       const body: RequestBody = { type: "answer", session: raw, approval: held.approval, allow: false };
+      // A Deny the Mac refused for good (`invalid`, `not_allowed`, `turn_open`) would be refused
+      // again: any other end (no answer, a "not now", a refusal the phone does not know) waits for
+      // the link.
       void this.o.fleet
-        .sendInBackground([mac], body)
-        .then((acked) => {
-          if (!acked.includes(mac)) this.hold(held);
+        .sendInBackground(mac, body)
+        .then((result) => {
+          if (result === "lost") this.hold(held);
         })
         .finally(done);
       return;

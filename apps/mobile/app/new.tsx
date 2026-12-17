@@ -1,23 +1,27 @@
 import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
-import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/components/fullAccess";
+import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, isSlash, PROMPT_LIMIT, SLASH_NOTE, TOO_LONG, useSend, utf8Bytes } from "../src/components/send";
+import { failure, useSend } from "../src/send";
 import { lightTap } from "../src/haptics";
-import { useMacs } from "../src/hub";
+import { useMacs } from "../src/fleet";
 import { macStatus } from "../src/macs";
+import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
+import { useGoBack } from "../src/hooks/useGoBack";
+import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
 import { modelsFor } from "../src/recent";
-import { sessionName } from "../src/sessions";
+import { sessionName } from "../src/sessionWords";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
-import { octetStore, useCatalogs, useHub, useReadyMacs, useTried } from "../src/store";
-import { spacing, type, useTheme } from "../src/theme";
+import { octetStore, useCatalogs, useLinkState, useReadyMacs, useTried } from "../src/store";
+import { layout, spacing, type, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
+import { StatusLine } from "../src/ui";
 
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
@@ -25,16 +29,16 @@ const LOADING_FOLDERS = "Loading the Mac's folders…";
 const KEPT_TEXT = "Your text is in the prompt.";
 const ARMED_HINT = `Type ${FULL_ACCESS_WORDS} below to start.`;
 
-const ENGINES: readonly Engine[] = ["claude", "codex", "opencode", "antigravity"];
 /** What a tap on the mode chip cycles through, null (the Mac's default) first: full access is
  * never one of these. */
-const MODES: readonly (Mode | null)[] = [null, "ask", "accept-edits", "auto"];
+const MODES: readonly (Mode | null)[] = [null, ...PLAIN_MODES];
 
 /** Why `text` cannot be the first prompt, or null. */
 function refusal(text: string): string | null {
   if (text.trim() === "") return EMPTY_PROMPT;
   if (isSlash(text)) return SLASH_NOTE;
-  if (utf8Bytes(text) > PROMPT_LIMIT) return TOO_LONG;
+  // 128 is the longest session id (`src/macs.ts`); the real one is not known yet.
+  if (tooLong(text, "prompt", "x".repeat(128))) return TOO_LONG;
   return null;
 }
 
@@ -61,7 +65,7 @@ export default function NewSession() {
   const targetId = target?.id;
   if (targetId !== undefined && targetId !== chosen && ready.has(targetId)) setChosen(targetId);
   const targetName = target?.macName ?? "Mac";
-  const hub = useHub(targetId ?? "");
+  const hub = useLinkState(targetId ?? "");
   // With several Macs the chip says when its Mac is not ready (with one, the banner does).
   const tried = useTried(targetId ?? "");
   const macWord = macs.length > 1 ? macStatus(hub, tried) : null;
@@ -202,7 +206,7 @@ export default function NewSession() {
   }, [workspaces, workspace, disarm, foldersLoaded]);
   const onEngine = useCallback(() => {
     disarm();
-    setEngine((e) => ENGINES[(ENGINES.indexOf(e) + 1) % ENGINES.length] ?? "claude");
+    setEngine((e) => STARTABLE_ENGINES[(STARTABLE_ENGINES.indexOf(e) + 1) % STARTABLE_ENGINES.length] ?? "claude");
   }, [disarm]);
   const onMode = useCallback(() => {
     disarm();
@@ -216,10 +220,7 @@ export default function NewSession() {
     void arm();
   }, [locked, checking, fail, disarm, arm]);
 
-  const cancel = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+  const cancel = useGoBack();
   // Resume takes New's place, so back from the resumed session (which takes Recent's) is the Inbox.
   const resume = useCallback(() => router.replace("/recent"), [router]);
 
@@ -230,11 +231,10 @@ export default function NewSession() {
   const startColor = hasText && !startOff ? theme.accent : theme.muted;
   const styles = useMemo(() => makeStyles(insets.top, insets.bottom), [insets.top, insets.bottom]);
 
+  // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
+  // it, and padding adds only what the keyboard still covers.
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.screen, { backgroundColor: theme.bg }]}
-    >
+    <KeyboardAvoidingView behavior="padding" style={[styles.screen, { backgroundColor: theme.bg }]}>
       <Stack.Screen options={{ title: "New session", headerShown: false }} />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={cancel} style={styles.side}>
@@ -270,9 +270,7 @@ export default function NewSession() {
         style={[type.body, styles.field, { color: theme.fg }]}
       />
       {notice ? (
-        <Text accessibilityLiveRegion="polite" style={[type.body, styles.notice, { color: theme.muted }]}>
-          {notice}
-        </Text>
+        <StatusLine text={notice} tone="muted" style={styles.notice} />
       ) : null}
       {armed ? <FullAccessConfirm busy={locked} onTurnOn={turnOn} onCancel={cancelFull} /> : null}
       <NewChips
@@ -310,7 +308,7 @@ function makeStyles(top: number, bottom: number) {
     side: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
     title: { fontWeight: "700" },
     start: { fontWeight: "700" },
-    field: { flex: 1, paddingHorizontal: 20, paddingVertical: spacing.lg },
+    field: { flex: 1, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
     notice: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
     resume: {
       minHeight: 44,

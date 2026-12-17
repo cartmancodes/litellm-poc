@@ -28,14 +28,14 @@ import path from "node:path";
 
 import WebSocket from "ws";
 
-import { type BatchItem, HubClient } from "../src/client/HubClient";
+import { type BatchItem, HubClient, type SocketFactory } from "../src/client/HubClient";
 import { activityRegistration } from "../src/activityModel";
-import { sendVia } from "../src/sendVia";
+import { sendVia } from "../src/send";
 import { fromHex, parsePairLink, type PairLink } from "../src/client/link";
-import { Fleet, type Keychain } from "../src/hub";
+import { Fleet, type Keychain } from "../src/fleet";
 import { newKeyPair, type KeyPair } from "../src/client/noise";
-import { secureSocketFactory } from "../src/client/secureSocket";
-import { keyOf, linksOf, tapKey } from "../src/macs";
+import { secureSocketFactory, type LinkKeys } from "../src/client/secureSocket";
+import { keyOf, tapKey, type Links } from "../src/macs";
 import { tapFromData } from "../src/notifications";
 import type { EventFrame, ToPhone } from "../src/protocol";
 import { connectStore, createOctetStore, entriesNow, watch } from "../src/store";
@@ -174,16 +174,32 @@ interface Identity {
   key: KeyPair;
 }
 
+/** `factory`'s sockets, each frame the hub sends noted on `wire` as the client takes it. */
+function tapped(factory: SocketFactory, wire: string[]): SocketFactory {
+  return (url) => {
+    const socket = factory(url);
+    let handler = socket.onmessage;
+    Object.defineProperty(socket, "onmessage", {
+      configurable: true,
+      get: () => handler,
+      set: (fn: ((text: string) => void) | undefined) => {
+        handler = fn && ((text) => (wire.push(text), fn(text)));
+      },
+    });
+    return socket;
+  };
+}
+
 /** A client for the hub `identity.link` names, as `identity.key`, over relay sockets pushed on
- * `opened` (their close codes on `codes`). */
-function clientOf(identity: Identity, opened: WebSocket[], extra: { background?: boolean; codes?: number[] } = {}): HubClient {
+ * `opened` (their close codes on `codes`, the frames the hub sent on `wire`). */
+function clientOf(identity: Identity, opened: WebSocket[], extra: { background?: boolean; codes?: number[]; wire?: string[] } = {}): HubClient {
   const hubKey = fromHex(identity.link.hubKey) ?? new Uint8Array(0);
+  const factory = secureSocketFactory({ hubKey, device: identity.key }, nodeSocketFactory(opened, extra.codes), random);
   return new HubClient({
     url: identity.link.relay,
     channel: identity.link.channel,
-    hubKey,
     key: identity.key,
-    factory: secureSocketFactory({ hubKey, device: identity.key }, nodeSocketFactory(opened, extra.codes), random),
+    factory: extra.wire ? tapped(factory, extra.wire) : factory,
     ...(extra.background ? { background: true } : {}),
   });
 }
@@ -374,6 +390,8 @@ run("the app's hub client against the real octet hub", () => {
   let identity: Identity | null = null;
   const sockets: WebSocket[] = [];
   const batches: BatchItem[] = [];
+  /** Every frame the hub sent the client, as text. */
+  const wire: string[] = [];
 
   const journal = (type: string, data: unknown): number => {
     const record = { format: "octet-preview-1", seq, type, data };
@@ -531,7 +549,7 @@ run("the app's hub client against the real octet hub", () => {
     await until("the pairing socket to close", () => pairingSocket?.readyState === WebSocket.CLOSED);
     expect((await control(sock(), { type: "status" })).devices).toBe(1);
 
-    client = clientOf(paired.identity, sockets);
+    client = clientOf(paired.identity, sockets, { wire });
     client.onBatch((items) => batches.push(...items));
     client.start();
     await until("the client to be ready", () => client?.state === "ready");
@@ -599,7 +617,8 @@ run("the app's hub client against the real octet hub", () => {
     await until("the missed events", () => eventSeqs().includes(6));
     await sleep(300); // anything repeated would arrive by now
     expect(eventSeqs()).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(client?.duplicateEvents).toBe(0);
+    // The hub sent nothing the client had already taken: every event it sent was one taken.
+    expect(wire.filter((text) => (JSON.parse(text) as { type?: unknown }).type === "event")).toHaveLength(eventSeqs().length);
     expect(frames("subscribed").map((f) => (f.type === "subscribed" ? f.from : ""))).toEqual(["start", "cursor"]);
   });
 
@@ -1008,7 +1027,7 @@ run("two Macs on one relay: the phone's store fed by two real hubs", () => {
   const sockets: WebSocket[] = [];
   const store = createOctetStore();
   const clients = new Map<string, HubClient>();
-  const links = linksOf(clients);
+  const links: Links = { client: (mac) => clients.get(mac) ?? null, macs: () => [...clients.keys()] };
   const feeds = new Map<string, () => void>();
   const channels = new Map<string, string>();
 
@@ -1114,6 +1133,8 @@ run("pairing a Mac again through the Fleet", () => {
   const sockets: WebSocket[] = [];
   /** Every key pair the Fleet made, in order. */
   const made: KeyPair[] = [];
+  /** The keys the Fleet's links were made with: the hub's, and the phone's. */
+  const linkKeys: LinkKeys[] = [];
   const kept = new Map<string, string>();
   const keychain: Keychain = {
     get: async (key) => kept.get(key) ?? null,
@@ -1154,7 +1175,10 @@ run("pairing a Mac again through the Fleet", () => {
   it("a second pairing under another typed name keeps the first name: the hub holds one device, and the old key is refused", async () => {
     if (!mac) throw new Error("no hub");
     fleet = new Fleet({
-      factory: (keys) => secureSocketFactory(keys, nodeSocketFactory(sockets), random),
+      factory: (keys) => {
+        linkKeys.push(keys);
+        return secureSocketFactory(keys, nodeSocketFactory(sockets), random);
+      },
       newKey: () => {
         const key = newKeyPair(random);
         made.push(key);
@@ -1175,8 +1199,9 @@ run("pairing a Mac again through the Fleet", () => {
     // The first key, as a phone that kept it would use it: the hub no longer knows it.
     const [first] = made;
     const current = fleet.links.client("m0000000c");
-    if (!first || !current) throw new Error("not paired");
-    const link: PairLink = { relay: current.url, channel: current.channel, hubKey: Buffer.from(current.hubKey).toString("hex"), secret: "" };
+    const [keys] = linkKeys;
+    if (!first || !current || !keys) throw new Error("not paired");
+    const link: PairLink = { relay: current.url, channel: current.channel, hubKey: Buffer.from(keys.hubKey).toString("hex"), secret: "" };
     const old = clientOf({ link, key: first }, sockets);
     old.start();
     await until("the old key to be refused", () => old.state === "unpaired", 10_000);

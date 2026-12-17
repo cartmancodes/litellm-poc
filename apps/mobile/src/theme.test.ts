@@ -1,4 +1,6 @@
-import { dark, light, type Theme } from "./theme";
+import { renderHook } from "@testing-library/react-native";
+
+import { dark, light, themed, type Theme } from "./theme";
 
 // WCAG 2.x relative luminance and contrast ratio, computed here so the test
 // does not trust the theme's own numbers.
@@ -68,5 +70,18 @@ describe.each([
   it("keeps fg readable on the selected row", () => {
     expect(contrast(theme.fg, theme.selected)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(theme.muted, theme.selected)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("themed", () => {
+  it("makes each theme's styles once and hands back the same table", async () => {
+    const make = jest.fn((t: Theme) => ({ color: t.fg }));
+    const useStyles = themed(make);
+    expect(make).toHaveBeenCalledTimes(2);
+    const { result, rerender } = await renderHook(() => useStyles());
+    const first = result.current;
+    await rerender({});
+    expect(result.current).toBe(first);
+    expect(make).toHaveBeenCalledTimes(2);
   });
 });

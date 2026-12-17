@@ -4,7 +4,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "node:crypto";
 
-import { FakeClock } from "./fakes";
+import { FakeClock } from "../testing/fakes";
 import { HubClient, type Socket } from "./HubClient";
 import { MAX_FRAME_BYTES } from "./frames";
 import { newKeyPair, type KeyPair } from "./noise";
@@ -151,7 +151,6 @@ function clientRig() {
   const client = new HubClient({
     url: "wss://relay.example/",
     channel: "ab".repeat(32),
-    hubKey: hub.publicKey,
     key: device,
     factory: secureSocketFactory({ hubKey: hub.publicKey, device }, (url) => {
       const raw = new FakeRaw(url);

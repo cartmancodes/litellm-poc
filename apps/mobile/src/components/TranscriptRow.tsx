@@ -5,7 +5,7 @@ import { Markdown } from "../markdown/Markdown";
 import type { Entry } from "../model/transcript";
 import { DEFAULT_SETTINGS, type TextSize } from "../persist";
 import { sizedStyles, transcriptText } from "../sizedStyles";
-import { rowRole } from "../session";
+import { rowRole } from "../conversationWords";
 import { spacing, useTheme, type Theme } from "../theme";
 import { ToolRun } from "./ToolRun";
 

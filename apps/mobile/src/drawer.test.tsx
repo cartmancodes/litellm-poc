@@ -4,21 +4,18 @@ import * as SecureStore from "expo-secure-store";
 import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "react-native";
 
 import Session from "../app/session/[id]";
-import { DRAWER_MS, DRAWER_WIDTH, EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/Drawer";
+import { DRAWER_MS, DRAWER_WIDTH } from "./components/Drawer";
+import { EDGE_BOTTOM, EDGE_WIDTH, edgeBottom } from "./components/DrawerHost";
+import * as drawerState from "./drawer";
 import { clearEdgeBottom, closeDrawer, drawerStore, openDrawer, setEdgeBottom } from "./drawer";
-import { hear, info, launch, mount, pairedStorage } from "./screenRig";
-import type { ApprovalInfo, SessionInfo } from "./protocol";
+import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
+import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
-import { TOKEN_KEY } from "./hub";
+import { TOKEN_KEY } from "./fleet";
 import { dark, light } from "./theme";
-import { k, sessionPath } from "./testKeys";
+import { k, sessionPath } from "./testing/keys";
+import { gist, info, waiting } from "./testing/builders";
 
-const gist = (id: number): ApprovalInfo => ({
-  id,
-  summary: { action: "Bash", command: `make test-${id}`, files: [], scope: "this command once", cwd: "/w" },
-});
-const waiting = (id: string, approval: ApprovalInfo, extra: Partial<SessionInfo> = {}): SessionInfo =>
-  info(id, { approvals: 1, phase: "running", approval, ...extra });
 
 const ROUTES = {
   settings: () => <Text>Settings screen</Text>,
@@ -643,5 +640,13 @@ describe("the drawer", () => {
     await openFromMenu();
     await hear(rig, [info("a"), info("b")]);
     expect(inDrawer().getByRole("button", { name: /^b/ })).toBeTruthy();
+  });
+
+  it("a closed drawer draws nothing when the sessions change", async () => {
+    const rig = await launch("/settings", ROUTES, [info("a")]); // a route that reads no drawer state
+    const reads = jest.spyOn(drawerState, "useDrawerOpen"); // read once per draw of Drawer and of DrawerHost
+    await hear(rig, [info("a"), info("b")]);
+    expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
   });
 });

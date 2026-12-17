@@ -1,15 +1,14 @@
-// The store itself: what it holds of every Mac, and how one Mac's frames change only its own part.
+// The store itself: what it holds of every Mac. How one Mac's frames change only its own part is
+// `reduceBatches` (batches.ts).
 import { createStore, type StoreApi } from "zustand";
 
-import type { BatchItem, HubState } from "../client/HubClient";
+import type { HubState } from "../client/HubClient";
 import type { Batch } from "../coalesce";
 import { macOfKey } from "../macs";
-import { EMPTY_VIEW, reduceView, type Op, type SessionView } from "../model/session";
-import { clearParsed } from "../markdown/blocks";
-import { hideToastOf } from "../toast";
+import { EMPTY_VIEW, reduceView, type SessionView } from "../model/session";
 import { field } from "../model/text";
-import { isKnownEvent } from "../protocol";
-import { FIELD, answeredAfter, isObj, merged, reconcile, type ListedSession } from "./rows";
+import { reduceBatches } from "./batches";
+import { FIELD, merged, type ListedSession } from "./rows";
 
 export interface OctetState {
   /** The live sessions of every Mac, each Mac's as it listed them last, Mac after Mac. */
@@ -19,7 +18,7 @@ export interface OctetState {
   /** What the phone knows of each session it has heard of, by key. A Map: the keys hold the
    * hub's ids. */
   bySession: ReadonlyMap<string, SessionView>;
-  /** The link to each Mac. `bestHub` gives the app's. The one place a link's state is kept:
+  /** The link to each Mac. The one place a link's state is kept:
    * the Fleet's `MacInfo` holds only a Mac's name, channel id and relay. */
   hubs: ReadonlyMap<string, HubState>;
   /** The Macs whose link has ended an attempt (ready, refused, or failed) of its run, the run
@@ -33,15 +32,13 @@ export interface OctetState {
    * A Mac's list from before (its link dropped, or the app was in the background) stays in
    * `sessions` but is not current until the next one comes: an approve link waits for it. */
   current: ReadonlySet<string>;
-  /** Applies one Mac's frames, their sessions already keyed by it, in order, in one commit. Each
-   * sessions frame is the Mac's whole list, so only the last in the batch is reconciled. Returns the sessions that just ended (they were listed before and are not now): their views
-   * stay, marked `ended`, until the caller releases them. A frame naming another Mac's session
-   * is left out, and so is a listed row of another Mac's: a frame of one Mac never makes or
-   * changes another's keys. */
-  applyBatch(mac: string, frames: readonly BatchItem[]): string[];
-  /** `applyBatch` for several Macs at once, in one commit; the ended sessions of each, in order.
-   * A batch that cannot be applied (a fault in the store) is reported and left out whole, and
-   * is null here; the others still apply. */
+  /** Applies each Mac's frames, their sessions already keyed by it, in order, in one commit. Each
+   * sessions frame is the Mac's whole list, so only the last of a Mac's in its batch is
+   * reconciled. Returns, for each batch, the sessions that just ended (they were listed before and
+   * are not now): their views stay, marked `ended`, until the caller releases them. A frame naming
+   * another Mac's session is left out, and so is a listed row of another Mac's: a frame of one Mac
+   * never makes or changes another's keys. A batch that cannot be applied (a fault in the store)
+   * is reported and left out whole, and is null here; the others still apply. */
   applyBatches(batches: readonly Batch[]): (string[] | null)[];
   /** Drops the view of an ended session, or of a failed one the hub does not list. False for
    * any other. */
@@ -98,35 +95,6 @@ export const NO_SENT: readonly string[] = [];
 const NO_ANSWERED: ReadonlySet<string> = new Set();
 const NO_LISTED: ReadonlySet<string> = new Set();
 const NO_TRIED: ReadonlySet<string> = new Set();
-const NO_ROWS: ListedSession[] = [];
-
-/** Says so, in development, when a frame of one Mac names another's session: a fault upstream,
- * since `connectStore` keys every frame by its own Mac. */
-function stray(mac: string, what: string): void {
-  if (typeof __DEV__ !== "undefined" && __DEV__) console.warn(`octet: a frame of ${mac} names ${what}, which is not its own; it was left out`);
-}
-
-/** Mac `mac`'s frames without those that name another Mac's session; the same array when none
- * does. A sessions frame's rows of another Mac are left out by `cleanRow`. */
-function ownFrames(mac: string, frames: readonly BatchItem[]): readonly BatchItem[] {
-  const prefix = `${mac}/`;
-  let kept: BatchItem[] | null = null;
-  frames.forEach((frame, i) => {
-    if (frame.type === "sessions") {
-      if (Array.isArray(frame.sessions)) {
-        for (const row of frame.sessions as unknown[]) {
-          if (isObj(row) && typeof row.id === "string" && row.id !== "" && !row.id.startsWith(prefix)) stray(mac, `the row ${row.id}`);
-        }
-      }
-    } else if ("session" in frame && !(typeof frame.session === "string" && frame.session.startsWith(prefix))) {
-      stray(mac, `the session ${String(frame.session)}`);
-      kept ??= frames.slice(0, i);
-      return;
-    }
-    kept?.push(frame);
-  });
-  return kept ?? frames;
-}
 
 /** Whether `key` is one of Mac `mac`'s. */
 export const ofMac = (mac: string) => {
@@ -141,24 +109,12 @@ function without<V>(map: ReadonlyMap<string, V>, drop: (key: string) => boolean)
   return next ?? map;
 }
 
-/** How good each link state is, for `bestHub`. */
-const RANK: Record<HubState, number> = { ready: 4, authenticating: 3, connecting: 2, offline: 1, unpaired: 0 };
-
-/** The best link of every Mac's: `ready` when any is, and `offline` with none. */
-export function bestHub(state: Pick<OctetState, "hubs">): HubState {
-  let best: HubState = "offline";
-  let rank = -1;
-  for (const hub of state.hubs.values()) {
-    if (RANK[hub] > rank) {
-      best = hub;
-      rank = RANK[hub];
-    }
-  }
-  return best;
-}
-
-export function createOctetStore(): OctetStore {
-  return createStore<OctetState>()((set, get) => ({
+/** The data of a new store, each map and set its own: what `reset()` puts back. */
+export function initialData(): Pick<
+  OctetState,
+  "sessions" | "slices" | "bySession" | "hubs" | "tried" | "listed" | "current" | "taskOpen" | "drafts" | "sent" | "answered" | "replyTo"
+> {
+  return {
     sessions: [],
     slices: new Map(),
     bySession: new Map(),
@@ -171,28 +127,20 @@ export function createOctetStore(): OctetStore {
     sent: new Map(),
     answered: NO_ANSWERED,
     replyTo: null,
+  };
+}
+
+/** A store. `onReset` is called with the Mac (none for every Mac) at each `reset`, before the
+ * store forgets: for what is kept outside the store of what the Mac sent. */
+export function createOctetStore(o?: { onReset?: (mac?: string) => void }): OctetStore {
+  const onReset = o?.onReset;
+  return createStore<OctetState>()((set, get) => ({
+    ...initialData(),
 
     reset(mac) {
-      // What the old Mac's replies parsed to. The cache is keyed by text, not by Mac, so it all
-      // goes: the other Macs' replies parse again when next drawn.
-      clearParsed();
-      // An approval toast of the Mac (or of any Mac) points at a session that is going.
-      hideToastOf(mac);
+      onReset?.(mac);
       if (mac === undefined) {
-        set({
-          sessions: [],
-          slices: new Map(),
-          bySession: new Map(),
-          hubs: new Map(),
-          tried: NO_TRIED,
-          listed: NO_LISTED,
-          current: NO_LISTED,
-          taskOpen: false,
-          drafts: new Map(),
-          sent: new Map(),
-          answered: NO_ANSWERED,
-          replyTo: null,
-        });
+        set(initialData());
         return;
       }
       const mine = ofMac(mac);
@@ -275,126 +223,9 @@ export function createOctetStore(): OctetStore {
       if (get().taskOpen !== taskOpen) set({ taskOpen });
     },
 
-    applyBatch(mac, frames) {
-      return get().applyBatches([{ mac, frames }])[0] ?? [];
-    },
-
     applyBatches(batches) {
-      const st = get();
-      let slices = st.slices;
-      let answered = st.answered;
-      let listed = st.listed;
-      let current = st.current;
-      let views: Map<string, SessionView> | null = null;
-      const ended: (string[] | null)[] = [];
-
-      /** One Mac's batch over what the batches before it made. Its views go into `changed`, which
-       * the caller merges only if the whole batch went through. */
-      const step = (mac: string, frames: readonly BatchItem[], changed: Map<string, SessionView>): string[] => {
-        const before = slices.get(mac) ?? NO_ROWS;
-        let rows = before;
-        let heard = false;
-        const ops = new Map<string, Op[]>();
-        const push = (session: string, op: Op) => {
-          const list = ops.get(session);
-          if (list) list.push(op);
-          else ops.set(session, [op]);
-        };
-        const own = ownFrames(mac, frames);
-        // Each list is the whole of the Mac's sessions, so only the batch's last one is reconciled;
-        // one before it only lets go of the answered marks it would have.
-        let lastList = -1;
-        own.forEach((frame, i) => {
-          if (frame.type === "sessions" && Array.isArray(frame.sessions)) lastList = i;
-        });
-        for (const [i, frame] of own.entries()) {
-          switch (frame.type) {
-            case "sessions":
-              if (Array.isArray(frame.sessions)) {
-                if (i === lastList) ({ sessions: rows, answered } = reconcile(mac, rows, frame.sessions, answered));
-                else answered = answeredAfter(mac, frame.sessions, answered);
-                heard = true;
-              }
-              break;
-            case "subscribed":
-              if (frame.from === "start") push(frame.session, { op: "reset" });
-              push(frame.session, { op: "journals", journals: frame.journals });
-              break;
-            case "event":
-              if (isKnownEvent(frame.event)) push(frame.session, { op: "event", ev: frame.event, journal: frame.journal });
-              break;
-            case "state":
-              push(frame.session, { op: "state", state: frame.state });
-              break;
-            case "catalog":
-              push(frame.session, { op: "catalog", catalog: frame.catalog });
-              break;
-            case "replayed":
-              push(frame.session, { op: "replayed" });
-              break;
-            default:
-              break; // replies to requests are the client's
-          }
-        }
-        if (heard && !listed.has(mac)) listed = new Set(listed).add(mac);
-        // Only a list heard over a ready link is the Mac's now (one flushed as the link stopped is not).
-        if (heard && st.hubs.get(mac) === "ready" && !current.has(mac)) current = new Set(current).add(mac);
-        // The first list of a Mac places it among the others, rows or none.
-        if (rows !== before || (heard && !slices.has(mac))) slices = new Map(slices).set(mac, rows);
-
-        // A listed session is live; one that was listed and is not now has ended, and keeps its
-        // view. One refused for good that comes into the list is a session again (it started
-        // since a deep link asked for it, or started over under its id): its failure is over.
-        const gone: string[] = [];
-        const known = views ?? st.bySession;
-        if (rows !== before) {
-          const now = new Set(rows.map((s) => s.id));
-          const was = new Set(before.map((s) => s.id));
-          for (const s of before) {
-            if (now.has(s.id)) continue;
-            gone.push(s.id);
-            if (known.has(s.id) || ops.has(s.id)) push(s.id, { op: "ended", ended: true });
-          }
-          for (const id of now) {
-            const old = known.get(id);
-            if (old?.ended) push(id, { op: "ended", ended: false });
-            if (old?.failed != null && !was.has(id)) push(id, { op: "failed", reason: null });
-          }
-        }
-        for (const [session, list] of ops) {
-          const old = known.get(session);
-          const next = reduceView(old ?? EMPTY_VIEW, list);
-          if (next === old || (old === undefined && next === EMPTY_VIEW)) continue;
-          changed.set(session, next);
-        }
-        return gone;
-      };
-
-      for (const { mac, frames } of batches) {
-        const saved = { slices, answered, listed, current };
-        const changed = new Map<string, SessionView>();
-        try {
-          ended.push(step(mac, frames, changed));
-        } catch (error) {
-          // A fault in the store, not the Mac: this batch costs only itself.
-          ({ slices, answered, listed, current } = saved);
-          console.error(`octet: a batch of ${mac} could not be applied; it was left out`, error);
-          ended.push(null);
-          continue;
-        }
-        if (changed.size > 0) {
-          views ??= new Map(st.bySession);
-          for (const [session, view] of changed) views.set(session, view);
-        }
-      }
-      if (views === null && slices === st.slices && listed === st.listed && current === st.current && answered === st.answered) return ended;
-      set({
-        ...(slices !== st.slices ? { slices, sessions: merged(slices) } : {}),
-        ...(views ? { bySession: views } : {}),
-        ...(listed !== st.listed ? { listed } : {}),
-        ...(current !== st.current ? { current } : {}),
-        ...(answered !== st.answered ? { answered } : {}),
-      });
+      const { patch, ended } = reduceBatches(get(), batches);
+      if (patch) set(patch);
       return ended;
     },
 

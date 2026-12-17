@@ -13,7 +13,7 @@ import {
   watchTaps,
   type Tap,
 } from "./notifications";
-import { channelOf } from "./client/fakes";
+import { channelOf } from "./testing/fakes";
 import { tapKey } from "./macs";
 
 let mockExtra: { eas?: { projectId?: string } } | undefined;

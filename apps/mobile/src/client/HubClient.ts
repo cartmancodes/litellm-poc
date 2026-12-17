@@ -1,153 +1,77 @@
-import type {
-  AckFrame,
-  Cursor,
-  DiffFrame,
-  FromPhone,
-  RecentFrame,
-  RefusalCode,
-  RefusedFrame,
-  ToPhone,
-} from "../protocol";
+import type { AckFrame, ChangesFrame, Cursor, DiffFrame, RecentFrame, RefusedFrame } from "../protocol";
 import { MAX_MESSAGE, PROTOCOL_VERSION } from "../protocol";
-import { SHORT_CHARS, field } from "../model/text";
-import { cleanChanges, cleanDiff, type ChangesAnswer } from "./answers";
+import { timeoutSchedule, type Schedule } from "../util/schedule";
+import { utf8Length } from "../util/utf8";
+import { NO_ANSWER, UNREACHABLE, WRONG } from "../words";
+import { cleanChanges, cleanDiff } from "./answers";
 import { Backoff } from "./backoff";
 import { Cursors } from "./cursors";
-import { parseFrame, utf8Length } from "./frames";
+import { parseFrame } from "./frames";
+import { Keepalive } from "./keepalive";
 import type { KeyPair } from "./noise";
+import { pairOver } from "./pairing";
+import { answerType, wordsOf, type AnswerType } from "./requests";
+import { Subscriptions } from "./subscriptions";
+import {
+  Refusal,
+  isUnpaired,
+  refusalOf,
+  type Ack,
+  type AnswerOf,
+  type BatchItem,
+  type HubState,
+  type RequestBody,
+  type Socket,
+  type SocketFactory,
+} from "./types";
 
-export type HubState = "connecting" | "authenticating" | "ready" | "offline" | "unpaired";
-
-/** What the client needs of a socket to the hub: whole JSON frames each way over the encrypted
- * channel (secureSocket.ts), opened once its handshake is done. Tests use a fake. */
-export interface Socket {
-  send(text: string): void;
-  close(): void;
-  /** Sends the channel's own ping, which the hub answers with `onpong`; false when it cannot (the
-   * last ping is still unanswered, or the channel failed): the link is dead. */
-  ping(): boolean;
-  onmessage?: (text: string) => void;
-  onopen?: () => void;
-  onclose?: (code: number) => void;
-  /** The hub answered the last `ping`. */
-  onpong?: () => void;
-}
-export type SocketFactory = (url: string) => Socket;
-
-/** Not a wire frame: the client's note, in a batch, that a session's replay is over (the hub
- * acks a subscribe after the replay's last record, and the ack itself stays in the client). */
-export interface ReplayedMark {
-  type: "replayed";
-  session: string;
-}
-
-/** What a batch carries: the hub's frames, in order, and the client's replayed marks among them. */
-export type BatchItem = ToPhone | ReplayedMark;
-
-/** What answers a request: `ack`, or the frame of the same name for `recent`, `changes` and
- * `diff` (the last two cleaned, answers.ts). */
-export type Ack = AckFrame | RecentFrame | ChangesAnswer | DiffFrame;
-
-/**
- * A command that was not done. `code` is the hub's, or one of two the phone makes up:
- * - `unsent`: the command never left the phone (no link yet, or the socket was already closed).
- *   It is safe to offer the user a resend.
- * - `lost`: it was sent and the outcome is unknown (the link dropped, or no answer in 45 s). Never
- *   resend automatically, and offer a resend only after the user has looked at the session.
- * The hub's own `timeout` (a session that did not answer) is a `lost` too. Any other hub code is
- * a definite no: `busy`, `rate_limited` and `unavailable` may be offered again later, the rest
- * (`not_allowed`, `invalid`, `turn_open`, ...) only after something changed.
- */
-export class Refusal extends Error {
-  readonly code: RefusalCode | "unsent" | "lost";
-
-  constructor(code: RefusalCode | "unsent" | "lost", reason: string) {
-    super(reason);
-    Object.setPrototypeOf(this, new.target.prototype);
-    this.name = "Refusal";
-    this.code = code;
-  }
-}
-
-/** The commands `request` sends, without the `v` and `req` it adds. Connection and
- * subscription commands have their own methods. */
-export type RequestBody = FromPhone extends infer C
-  ? C extends { type: "hello" | "pair" | "subscribe" | "unsubscribe" }
-    ? never
-    : C extends FromPhone
-      ? Omit<C, "v" | "req">
-      : never
-  : never;
+// The shared types live in types.ts; importers keep reaching them here.
+export type { Ack, AnswerOf, BatchItem, HubState, ReplayedMark, RequestBody, Send, Socket, SocketFactory } from "./types";
+export { Refusal };
+export { PING_INTERVAL_MS, PING_TIMEOUT_MS } from "./keepalive";
 
 export interface HubClientOptions {
   /** The relay the pairing link named, `wss://<authority>/` (`ws://` in development). */
   url: string;
   /** The hub's channel id at the relay: 64 lowercase hex digits. */
   channel: string;
-  /** The hub's static public key, pinned from the pairing link. */
-  hubKey: Uint8Array;
   /** This phone's key pair for the pairing; null for a pairing the hub has forgotten. */
   key: KeyPair | null;
-  /** Makes sockets that carry whole frames: in the app, encrypted ones made with `key` for
-   * `hubKey` (secureSocket.ts), given `<url>v1/phone/<channel>`. */
+  /** Makes sockets that carry whole frames: in the app, encrypted ones, made for the hub's
+   * key and this `key` (secureSocket.ts), given `<url>v1/phone/<channel>`. */
   factory: SocketFactory;
   now?: () => number;
   /** Runs `fn` after `ms`; returns the function that cancels it. */
-  schedule?: (fn: () => void, ms: number) => () => void;
+  schedule?: Schedule;
   /** [0, 1), for the backoff's jitter. */
   random?: () => number;
   /** Cursors saved by the store, to resume from. */
   cursors?: Record<string, Cursor>;
-  /** A session's cursor moved (or, null, was cleared): the store saves it. Called after the
-   * frames up to that cursor were handed to the batch listeners, at most once per session per batch. */
-  onCursor?: (session: string, cursor: Cursor | null) => void;
   /** A connection the app makes from the background (to hand a Live Activity token over, or to
    * send a Deny): its hello says `background: true`, so the hub doesn't take it for the app in
    * front. Any other client sends no such field. */
   background?: boolean;
 }
 
-/** A `rate_limited` or `timeout` refusal of a subscribe is retried this many times, this far apart. */
-export const SUBSCRIBE_RETRIES = 3;
-export const SUBSCRIBE_RETRY_MS = 5_000;
-
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
 export const REQUEST_TIMEOUT_MS = 45_000;
-/** How long a pairing waits for `paired`: the two minutes the owner has to answer at the Mac, and a
- * margin. */
-export const PAIR_TIMEOUT_MS = 130_000;
-/** How long a pairing waits for its channel to open (the Noise handshake through the relay): the
- * hub's own deadline from a phone's connect to its first frame (`FIRST_FRAME_WITHIN`,
- * crates/octet-hub/src/relay.rs), past which the hub has let the connection go. */
-export const PAIR_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** A request that times out takes the link down only if nothing came over it for this long. */
-export const QUIET_MS = 10_000;
+const QUIET_MS = 10_000;
 export const HANDSHAKE_TIMEOUT_MS = 15_000;
-export const BATCH_INTERVAL_MS = 50;
+const BATCH_INTERVAL_MS = 50;
 /** A link ready this long counts as good: its drop starts the backoff over. */
-export const STABLE_MS = 10_000;
-/** While ready and quiet, the channel's ping goes out this often; with no answer within
- * `PING_TIMEOUT_MS` the link is dead. */
-export const PING_INTERVAL_MS = 25_000;
-export const PING_TIMEOUT_MS = 10_000;
+const STABLE_MS = 10_000;
 
 interface Pending {
-  resolve: (ack: Ack) => void;
+  /** Takes only an answer of the kind `expects`. */
+  resolve: (answer: Ack) => void;
   reject: (error: Refusal) => void;
   cancel: () => void;
+  /** The kind of frame that answers it (requests.ts). */
+  expects: AnswerType;
   /** The most characters of a refusal's words kept. */
   words: number;
 }
-
-const defaultSchedule = (fn: () => void, ms: number): (() => void) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
-
-/** The most UTF-16 units kept of a commit's refusal: git's own words, which the hub clips to the
- * last 2,000 characters (`GIT_WORDS`, crates/octet-hub/src/git.rs, counted in Unicode scalars),
- * where a hook puts its summary. A scalar is at most two units, so the hub's words come whole. */
-export const COMMIT_WORDS_CHARS = 4_000;
 
 /** A command as the frame the hub reads. One past the hub's MAX_MESSAGE would make it end the
  * whole channel, so it is refused here instead (`TooLarge`), never sent. The prompt limit counts
@@ -171,12 +95,6 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
     return false;
   }
 }
-
-/** A refusal's words, as the user will read them: the hub's, cleaned and clipped to `limit`. */
-const refusalOf = (frame: RefusedFrame, limit = SHORT_CHARS): Refusal => new Refusal(frame.code ?? "invalid", field(frame.reason, limit));
-
-const isUnpaired = (code: RefusalCode | null | undefined): boolean =>
-  code === "unpaired" || code === "revoked";
 
 /**
  * The phone's side of the hub protocol, with no React Native in it.
@@ -202,16 +120,17 @@ export class HubClient {
   readonly url: string;
   /** The hub's channel id at the relay. */
   readonly channel: string;
-  /** The hub's static public key. */
-  readonly hubKey: Uint8Array;
   private keyValue: KeyPair | null;
   private readonly factory: SocketFactory;
   private readonly now: () => number;
-  private readonly schedule: (fn: () => void, ms: number) => () => void;
-  private readonly onCursor?: (session: string, cursor: Cursor | null) => void;
+  private readonly schedule: Schedule;
   private readonly background: boolean;
   private readonly backoff: Backoff;
   private readonly cursors: Cursors;
+  /** The channel's ping while ready (keepalive.ts); it also knows when the link last spoke. */
+  private readonly keepalive: Keepalive;
+  /** The sessions streamed, and their commands in flight (subscriptions.ts). */
+  private readonly subscriptions: Subscriptions;
 
   private stateValue: HubState;
   private running = false;
@@ -223,51 +142,51 @@ export class HubClient {
   private cancelHandshake: (() => void) | null = null;
   /** When this connection said welcome; null before. */
   private readyAt: number | null = null;
-  /** The next ping, or the deadline of the one sent; at most one is ever armed. */
-  private cancelPing: (() => void) | null = null;
-  /** A ping awaits its pong. */
-  private pinging = false;
-  /** When a frame last came in on the current socket. */
-  private lastHeard = 0;
 
-  private readonly wanted = new Set<string>();
   private readonly pending = new Map<number, Pending>();
-  /** Subscribe requests in flight: req -> session. */
-  private readonly subscribeReqs = new Map<number, string>();
-  /** Sessions with a subscribe sent on this connection and not since unsubscribed or refused. */
-  private readonly live = new Set<string>();
-  /** Unsubscribes awaiting their ack: req -> session. The ack shares the hub's FIFO outbox with
-   * live events, so no event of the old subscription can follow it; until then the session's
-   * frames are dropped and a new subscribe waits. */
-  private readonly settling = new Map<number, string>();
-  private readonly retries = new Map<string, number>();
-  private readonly retryTimers = new Map<string, () => void>();
   private readonly subscribeFailedListeners = new Set<(session: string, refusal: Refusal) => void>();
   private readonly pairings = new Set<() => void>();
 
   private buffer: BatchItem[] = [];
-  private readonly dirty = new Set<string>();
   private cancelFlush: (() => void) | null = null;
   private lastFlush = Number.NEGATIVE_INFINITY;
 
   private readonly batchListeners = new Set<(frames: BatchItem[]) => void>();
   private readonly stateListeners = new Set<(state: HubState) => void>();
 
-  private garbage = 0;
-  private duplicates = 0;
-
   constructor(opts: HubClientOptions) {
     this.url = opts.url;
     this.channel = opts.channel;
-    this.hubKey = opts.hubKey;
     this.keyValue = opts.key;
     this.background = opts.background === true;
     this.factory = opts.factory;
     this.now = opts.now ?? Date.now;
-    this.schedule = opts.schedule ?? defaultSchedule;
-    this.onCursor = opts.onCursor;
+    this.schedule = opts.schedule ?? timeoutSchedule;
     this.backoff = new Backoff(opts.random);
     this.cursors = new Cursors(opts.cursors);
+    this.keepalive = new Keepalive({
+      schedule: this.schedule,
+      now: this.now,
+      // Armed only while a socket is up: `teardown` stops it before the socket goes.
+      ping: () => this.socket !== null && this.socket.ping(),
+      onDead: () => this.lost(),
+    });
+    this.subscriptions = new Subscriptions({
+      cursors: this.cursors,
+      schedule: this.schedule,
+      ready: () => this.stateValue === "ready",
+      send: (cmd) => this.send(cmd),
+      queue: (item) => this.queue(item),
+      failed: (session, refusal) => {
+        for (const fn of [...this.subscribeFailedListeners]) {
+          try {
+            fn(session, refusal);
+          } catch {
+            // One listener's failure is not the connection's.
+          }
+        }
+      },
+    });
     this.stateValue = opts.key === null ? "unpaired" : "offline";
   }
 
@@ -296,16 +215,6 @@ export class HubClient {
     return `${this.url}v1/phone/${this.channel}`;
   }
 
-  /** Frames dropped for being too big, not JSON, of an unknown type or version, or malformed. */
-  get garbageFrames(): number {
-    return this.garbage;
-  }
-
-  /** Events dropped as duplicates of one already taken. */
-  get duplicateEvents(): number {
-    return this.duplicates;
-  }
-
   /**
    * Pairs this client's key with the Mac, on a connection of its own: sends `pair` with the
    * one-time `secret`, the phone's `name` and `platform`, and hands `onCode` the six digits of the
@@ -313,67 +222,24 @@ export class HubClient {
    * with the device's name and the Mac's (as the hub sent it, untrusted) on `paired`, rejects with
    * the hub's refusal, or `lost` when the connection goes, its channel has not opened in 10 s, or
    * no answer comes in 130 s. The hub closes the paired connection: `start()` then connects again
-   * and says hello.
+   * and says hello. `stop()` ends a pairing still out (`lost`). The exchange is pairOver's
+   * (pairing.ts).
    */
   pair(secret: string, name: string, platform: string, onCode: (code: string) => void): Promise<{ device: string; name: string }> {
-    if (this.keyValue === null) return Promise.reject(new Refusal("unsent", "Can't reach your Mac"));
-    return new Promise((resolve, reject) => {
-      const socket = this.factory(this.socketUrl);
-      const req = this.nextReq++;
-      let done = false;
-      const cancelTimer = this.schedule(
-        () => finish(() => reject(new Refusal("lost", "The Mac did not answer in time"))),
-        PAIR_TIMEOUT_MS,
-      );
-      // Until the channel opens: a handshake that has not finished by the hub's deadline never will.
-      let cancelHandshake: (() => void) | null = this.schedule(() => abort(), PAIR_HANDSHAKE_TIMEOUT_MS);
-      const finish = (settle: () => void): void => {
-        if (done) return;
-        done = true;
-        cancelTimer();
-        cancelHandshake?.();
-        cancelHandshake = null;
-        this.pairings.delete(abort);
-        socket.onopen = socket.onmessage = socket.onclose = undefined;
-        try {
-          socket.close();
-        } catch {
-          // Already closed.
-        }
-        settle();
-      };
-      const abort = (): void => finish(() => reject(new Refusal("lost", "Can't reach your Mac")));
-      this.pairings.add(abort);
-
-      socket.onopen = () => {
-        cancelHandshake?.();
-        cancelHandshake = null;
-        const command = { v: PROTOCOL_VERSION, type: "pair", req, secret, name, platform };
-        try {
-          socket.send(JSON.stringify(command));
-        } catch {
-          finish(() => reject(new Refusal("unsent", "Can't reach your Mac")));
-        }
-      };
-      socket.onmessage = (text) => {
-        const frame = parseFrame(text);
-        if (!frame) {
-          this.garbage += 1;
-        } else if (frame.type === "pair_code" && frame.req === req) {
-          try {
-            onCode(frame.code);
-          } catch {
-            // The screen's failure is not the pairing's.
-          }
-        } else if (frame.type === "paired") {
-          const mac = typeof frame.name === "string" ? frame.name : "";
-          finish(() => resolve({ device: frame.device, name: mac }));
-        } else if (frame.type === "refused") {
-          finish(() => reject(refusalOf(frame)));
-        }
-      };
-      socket.onclose = abort;
-    });
+    if (this.keyValue === null) return Promise.reject(new Refusal("unsent", UNREACHABLE));
+    let socket: Socket;
+    try {
+      socket = this.factory(this.socketUrl);
+    } catch (error) {
+      return Promise.reject(error); // rejects, as every other failure to pair does; never throws
+    }
+    const attempt = pairOver(socket, this.schedule, this.nextReq++, { secret, name, platform }, onCode);
+    this.pairings.add(attempt.abort);
+    const over = (): void => {
+      this.pairings.delete(attempt.abort);
+    };
+    attempt.done.then(over, over);
+    return attempt.done;
   }
 
   /** Connects (foreground). Does nothing when running already, or with no key. */
@@ -411,29 +277,31 @@ export class HubClient {
     this.connect();
   }
 
-  /** Sends a command and resolves with its `ack` (or `recent`, `changes` or `diff`) frame.
-   * Rejects with a `Refusal`: the hub's code and words, `lost` after 45 s, or `unsent` when not
-   * ready. The hub answers a command it gave up on (30 s, swept every second) with its own
-   * `timeout`, so the phone waits longer than that. A request with no answer in 45 s on a link
-   * that has also been silent for 10 s takes the link for dead: the socket is closed and the
-   * client reconnects with its backoff, resuming every session from its cursor. A link that is
-   * still talking is kept. */
-  request(cmd: RequestBody): Promise<Ack> {
+  /** Sends a command and resolves with the frame its command implies: `recent`, `changes` or
+   * `diff` for those three, `ack` for any other (`AnswerOf`, requests.ts). Rejects with a
+   * `Refusal`: the hub's code and words, `invalid` for an answer of another kind, `lost` after
+   * 45 s, or `unsent` when not ready. The hub answers a command it gave up on (30 s, swept every
+   * second) with its own `timeout`, so the phone waits longer than that. A request with no answer
+   * in 45 s on a link that has also been silent for 10 s takes the link for dead: the socket is
+   * closed and the client reconnects with its backoff, resuming every session from its cursor. A
+   * link that is still talking is kept. */
+  request<C extends RequestBody>(cmd: C): Promise<AnswerOf<C>> {
     const socket = this.socket;
     if (this.stateValue !== "ready" || !socket) {
-      return Promise.reject(new Refusal("unsent", "Can't reach your Mac"));
+      return Promise.reject(new Refusal("unsent", UNREACHABLE));
     }
     const req = this.nextReq++;
-    return new Promise<Ack>((resolve, reject) => {
+    return new Promise<AnswerOf<C>>((resolve, reject) => {
       const cancel = this.schedule(() => {
         this.pending.delete(req);
-        reject(new Refusal("lost", "The Mac did not answer in time"));
+        reject(new Refusal("lost", NO_ANSWER));
         // A hub that is up answers in time; a half-open link (Wi-Fi gone, the Mac asleep) only
         // looks open, and is silent. Its late answers die with it. One that spoke lately is alive.
-        if (this.socket === socket && this.now() - this.lastHeard >= QUIET_MS) this.lost();
+        if (this.socket === socket && this.keepalive.quietFor() >= QUIET_MS) this.lost();
       }, REQUEST_TIMEOUT_MS);
-      const words = cmd.type === "commit" ? COMMIT_WORDS_CHARS : SHORT_CHARS;
-      this.pending.set(req, { resolve, reject, cancel, words });
+      // `answered` resolves it only with a frame of the kind `expects`: the kind `AnswerOf<C>` is.
+      const settle = resolve as (answer: Ack) => void;
+      this.pending.set(req, { resolve: settle, reject, cancel, expects: answerType(cmd), words: wordsOf(cmd) });
       try {
         socket.send(frameOf(cmd, req));
       } catch (error) {
@@ -442,7 +310,7 @@ export class HubClient {
         reject(
           error instanceof TooLarge
             ? new Refusal("too_large", "That's too long to send.")
-            : new Refusal("unsent", "Can't reach your Mac"),
+            : new Refusal("unsent", UNREACHABLE),
         );
       }
     });
@@ -453,34 +321,17 @@ export class HubClient {
    * already subscribed on this connection is unsubscribed first, and the new subscribe waits
    * for that ack so that no stale live event lands among the replay. */
   subscribe(session: string, fresh = false): void {
-    if (fresh) {
-      this.cursors.forget(session);
-      this.dirty.add(session);
-    }
-    this.wanted.add(session);
-    if (this.stateValue !== "ready") return;
-    if (this.isSettling(session)) return; // the ack of the unsubscribe sends it
-    this.cancelRetry(session);
-    if (this.live.has(session)) {
-      if (fresh) this.sendUnsubscribe(session);
-      return;
-    }
-    this.sendSubscribe(session);
+    this.subscriptions.want(session, fresh);
   }
 
   /** Stops streaming a session. Its cursor is kept for a later subscribe. */
   unsubscribe(session: string): void {
-    if (!this.wanted.delete(session)) return;
-    this.retries.delete(session);
-    this.cancelRetry(session);
-    if (this.stateValue === "ready" && this.live.has(session)) this.sendUnsubscribe(session);
+    this.subscriptions.drop(session);
   }
 
   /** Unsubscribes and drops the session's cursor, for a session that ended. */
   forget(session: string): void {
-    this.unsubscribe(session);
-    this.cursors.forget(session);
-    this.dirty.add(session);
+    this.subscriptions.forget(session);
   }
 
   /** Called when a subscribe is refused for good: at once for most codes, and for
@@ -520,20 +371,18 @@ export class HubClient {
       if (this.socket !== socket || this.keyValue === null) return;
       this.setState("authenticating");
       // No token: the hub knows the phone by the key its handshake proved.
-      socket.send(
-        JSON.stringify({
-          v: PROTOCOL_VERSION,
-          type: "hello",
-          req: this.nextReq++,
-          ...(this.background ? { background: true } : {}),
-        }),
-      );
+      const hello = { v: PROTOCOL_VERSION, type: "hello", req: this.nextReq++, ...(this.background ? { background: true } : {}) };
+      try {
+        socket.send(JSON.stringify(hello));
+      } catch {
+        this.lost(); // a channel that cannot take its hello is as good as dead
+      }
     };
     socket.onmessage = (text) => {
       if (this.socket === socket) this.handle(text);
     };
     socket.onpong = () => {
-      if (this.socket === socket) this.ponged();
+      if (this.socket === socket) this.keepalive.ponged();
     };
     socket.onclose = () => {
       if (this.socket === socket) this.lost();
@@ -558,9 +407,7 @@ export class HubClient {
   private teardown(): void {
     this.cancelHandshake?.();
     this.cancelHandshake = null;
-    this.cancelPing?.();
-    this.cancelPing = null;
-    this.pinging = false;
+    this.keepalive.stop();
     this.readyAt = null;
     const socket = this.socket;
     this.socket = null;
@@ -574,58 +421,11 @@ export class HubClient {
     }
     for (const [, entry] of this.pending) {
       entry.cancel();
-      entry.reject(new Refusal("lost", "Can't reach your Mac"));
+      entry.reject(new Refusal("lost", UNREACHABLE));
     }
     this.pending.clear();
     // A new connection has no stale frames and no subscriptions.
-    this.subscribeReqs.clear();
-    this.settling.clear();
-    this.live.clear();
-    this.retries.clear();
-    for (const cancel of this.retryTimers.values()) cancel();
-    this.retryTimers.clear();
-  }
-
-  /** Arms the keepalive: a ping when the link has been silent for `delay` (the full interval after
-   * a welcome or a pong). Any inbound frame is proof of life, so a link that spoke since is not
-   * pinged yet, and one that spoke since a ping went out is not dead: a pong queued behind a heavy
-   * replay is no reason to drop the link. A link silent for a whole interval with its last ping
-   * unanswered is dead: the channel sends no second ping before the first's pong. */
-  private armPing(delay = PING_INTERVAL_MS): void {
-    this.cancelPing?.();
-    const socket = this.socket;
-    this.cancelPing = this.schedule(() => {
-      this.cancelPing = null;
-      if (this.socket !== socket || socket === null) return;
-      const quiet = this.now() - this.lastHeard;
-      if (quiet < PING_INTERVAL_MS) {
-        this.armPing(PING_INTERVAL_MS - quiet);
-        return;
-      }
-      const sentAt = this.now();
-      if (!socket.ping()) {
-        this.lost(); // a channel that cannot ping is as good as dead
-        return;
-      }
-      this.pinging = true;
-      this.cancelPing = this.schedule(() => {
-        this.cancelPing = null;
-        if (this.socket !== socket) return;
-        // It spoke since the ping: count the quiet from its last frame, not from now, so that a link
-        // that went silent just after speaking is still found dead within ~25 s of that frame.
-        if (this.lastHeard > sentAt) this.armPing(Math.max(0, PING_INTERVAL_MS - (this.now() - this.lastHeard)));
-        else this.lost();
-      }, PING_TIMEOUT_MS);
-    }, delay);
-  }
-
-  /** The hub answered the channel's ping: the link is alive, and the next ping is armed. A late
-   * pong, after its deadline let the link stay, is still a sign of life. */
-  private ponged(): void {
-    this.lastHeard = this.now();
-    if (!this.pinging) return;
-    this.pinging = false;
-    this.armPing();
+    this.subscriptions.reset();
   }
 
   private unpair(): void {
@@ -653,68 +453,47 @@ export class HubClient {
   // Frames
 
   private handle(text: string): void {
-    this.lastHeard = this.now();
+    this.keepalive.heard();
     const frame = parseFrame(text);
-    if (!frame) {
-      this.garbage += 1;
-      return;
-    }
+    if (!frame) return;
     switch (frame.type) {
-      case "welcome":
+      case "welcome": {
+        const socket = this.socket;
         this.cancelHandshake?.();
         this.cancelHandshake = null;
         this.readyAt = this.now();
         this.setState("ready");
-        this.armPing();
-        for (const session of this.wanted) this.sendSubscribe(session);
+        // A listener may have stopped (and started) the client: the keepalive is this socket's only.
+        if (this.socket === socket) this.keepalive.arm();
+        // It sends on whatever socket is up now, as it always has: after a stop, none, so nothing goes.
+        this.subscriptions.welcomed();
         return;
+      }
       case "paired":
       case "pair_code":
         return; // only answer a pairing, which has its own connection
       case "ack":
       case "recent": {
-        const entry = this.pending.get(frame.req);
-        const subscribed = this.subscribeReqs.get(frame.req);
-        if (entry) {
-          this.pending.delete(frame.req);
-          entry.cancel();
-          entry.resolve(frame);
-        } else if (subscribed !== undefined) {
-          this.subscribeReqs.delete(frame.req);
-          this.retries.delete(subscribed);
-          if (this.wanted.has(subscribed) && !this.isSettling(subscribed)) this.queue({ type: "replayed", session: subscribed });
-        } else {
-          this.settled(frame.req); // else a late answer to a request that timed out: dropped
-        }
+        if (this.answered(frame)) return;
+        this.subscriptions.acked(frame.req); // else a late answer to a request that timed out: dropped
         return;
       }
       case "changes":
-      case "diff": {
+      case "diff":
         // Only ever an answer to a request: a late one (it timed out) is dropped.
-        const entry = this.pending.get(frame.req);
-        if (!entry) return;
-        this.pending.delete(frame.req);
-        entry.cancel();
-        entry.resolve(frame.type === "changes" ? cleanChanges(frame) : cleanDiff(frame));
+        this.answered(frame);
         return;
-      }
       case "refused":
         this.refused(frame);
         return;
       case "event":
-        if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
-        if (this.cursors.accept(frame.session, frame.journal, frame.seq)) {
-          this.dirty.add(frame.session);
-          this.queue(frame);
-        } else {
-          this.duplicates += 1;
-        }
+        if (!this.subscriptions.takes(frame.session)) return;
+        if (this.cursors.accept(frame.session, frame.journal, frame.seq)) this.queue(frame);
         return;
       case "subscribed":
-        if (!this.wanted.has(frame.session) || this.isSettling(frame.session)) return;
-        this.retries.delete(frame.session);
+        if (!this.subscriptions.takes(frame.session)) return;
+        this.subscriptions.replaying(frame.session);
         this.cursors.apply(frame.session, frame.from, frame.journals);
-        this.dirty.add(frame.session);
         this.queue(frame);
         return;
       default:
@@ -722,84 +501,31 @@ export class HubClient {
     }
   }
 
+  /** Settles the request `frame` answers, if one waits: with the frame (`changes` and `diff`
+   * cleaned, answers.ts) when it is of the kind the request expects, else with a refusal. False
+   * when no request waits on its `req`. */
+  private answered(frame: AckFrame | RecentFrame | ChangesFrame | DiffFrame): boolean {
+    const entry = this.pending.get(frame.req);
+    if (!entry) return false;
+    this.pending.delete(frame.req);
+    entry.cancel();
+    if (frame.type !== entry.expects) entry.reject(new Refusal("invalid", WRONG));
+    else if (frame.type === "changes") entry.resolve(cleanChanges(frame));
+    else if (frame.type === "diff") entry.resolve(cleanDiff(frame));
+    else entry.resolve(frame);
+    return true;
+  }
+
   private refused(frame: RefusedFrame): void {
     const entry = this.pending.get(frame.req);
-    const session = this.subscribeReqs.get(frame.req);
     if (entry) {
       this.pending.delete(frame.req);
       entry.cancel();
       entry.reject(refusalOf(frame, entry.words));
-    } else if (session !== undefined) {
-      this.subscribeReqs.delete(frame.req);
-      this.live.delete(session);
-      if (!isUnpaired(frame.code)) this.subscribeRefused(session, frame);
-    } else if (!this.settled(frame.req) && frame.req === 0) {
+    } else if (!this.subscriptions.refused(frame) && frame.req === 0) {
       this.queue(frame); // unsolicited (a revoked phone) or to a frame the hub could not parse
     }
     if (isUnpaired(frame.code)) this.unpair();
-  }
-
-  private subscribeRefused(session: string, frame: RefusedFrame): void {
-    const tries = this.retries.get(session) ?? 0;
-    const transient = frame.code === "rate_limited" || frame.code === "timeout";
-    if (transient && tries < SUBSCRIBE_RETRIES && this.wanted.has(session)) {
-      this.retries.set(session, tries + 1);
-      this.cancelRetry(session);
-      this.retryTimers.set(
-        session,
-        this.schedule(() => {
-          this.retryTimers.delete(session);
-          const idle = !this.live.has(session) && !this.isSettling(session);
-          if (this.stateValue === "ready" && this.wanted.has(session) && idle) this.sendSubscribe(session);
-        }, SUBSCRIBE_RETRY_MS),
-      );
-      return;
-    }
-    this.retries.delete(session);
-    const refusal = refusalOf(frame);
-    for (const fn of [...this.subscribeFailedListeners]) {
-      try {
-        fn(session, refusal);
-      } catch {
-        // One listener's failure is not the connection's.
-      }
-    }
-  }
-
-  private isSettling(session: string): boolean {
-    for (const waiting of this.settling.values()) if (waiting === session) return true;
-    return false;
-  }
-
-  private cancelRetry(session: string): void {
-    this.retryTimers.get(session)?.();
-    this.retryTimers.delete(session);
-  }
-
-  /** An unsubscribe was answered (ack or refusal): subscribe again if the session is wanted. */
-  private settled(req: number): boolean {
-    const session = this.settling.get(req);
-    if (session === undefined) return false;
-    this.settling.delete(req);
-    if (this.stateValue === "ready" && this.wanted.has(session) && !this.isSettling(session)) {
-      this.sendSubscribe(session);
-    }
-    return true;
-  }
-
-  private sendSubscribe(session: string): void {
-    const after = this.cursors.cursor(session);
-    const req = this.send(after ? { type: "subscribe", session, after } : { type: "subscribe", session });
-    if (req === null) return;
-    this.subscribeReqs.set(req, session);
-    this.live.add(session);
-  }
-
-  private sendUnsubscribe(session: string): void {
-    const req = this.send({ type: "unsubscribe", session });
-    this.live.delete(session);
-    if (req !== null) this.settling.set(req, session);
-    else if (this.wanted.has(session)) this.sendSubscribe(session);
   }
 
   /** Sends a command whose answer the caller does not await; returns its req, or null when unsent. */
@@ -827,30 +553,19 @@ export class HubClient {
     }, wait);
   }
 
-  /** Hands the buffered frames to the listeners, then reports the cursors they advanced. */
+  /** Hands the buffered frames to the listeners. */
   private flush(): void {
     this.cancelFlush?.();
     this.cancelFlush = null;
-    if (this.buffer.length === 0 && this.dirty.size === 0) return;
+    if (this.buffer.length === 0) return;
     const frames = this.buffer;
     this.buffer = [];
-    const sessions = [...this.dirty];
-    this.dirty.clear();
     this.lastFlush = this.now();
-    if (frames.length > 0) {
-      for (const fn of [...this.batchListeners]) {
-        try {
-          fn(frames);
-        } catch {
-          // One listener's failure is not the connection's.
-        }
-      }
-    }
-    for (const session of sessions) {
+    for (const fn of [...this.batchListeners]) {
       try {
-        this.onCursor?.(session, this.cursors.cursor(session));
+        fn(frames);
       } catch {
-        // The store's failure to save is not the connection's.
+        // One listener's failure is not the connection's.
       }
     }
   }

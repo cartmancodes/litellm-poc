@@ -34,11 +34,14 @@ jest.mock("@shopify/flash-list/dist/recyclerview/utils/measureLayout", () => ({
   measureItemLayout: jest.fn(() => ({ x: 0, y: 0, width: 400, height: 100 })),
 }));
 
-// Biometrics succeed by default; a test that needs a failure sets it. Haptics do nothing.
+// Biometrics: the phone has Face ID (strong biometrics), it is set up, and it passes, unless a test
+// says otherwise (set before each test, below). Haptics do nothing.
 jest.mock("expo-local-authentication", () => ({
-  hasHardwareAsync: jest.fn(async () => true),
-  isEnrolledAsync: jest.fn(async () => true),
-  authenticateAsync: jest.fn(async (_options?: object) => ({ success: true })),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: jest.fn(),
+  isEnrolledAsync: jest.fn(),
+  getEnrolledLevelAsync: jest.fn(),
+  authenticateAsync: jest.fn(),
 }));
 
 jest.mock("expo-haptics", () => ({
@@ -90,6 +93,9 @@ const animatedHelper = jest.requireActual<{ default: { shouldUseNativeDriver: ()
 animatedHelper.shouldUseNativeDriver = () => false;
 
 beforeEach(() => {
+  // The settings are held in memory once read: each test starts with none held, whatever the last
+  // one left. (A test that writes the settings key itself, after the app has read, calls this too.)
+  jest.requireActual<typeof import("./src/persist")>("./src/persist").forgetSettings();
   // The app is in front, as it is for anyone tapping it. React Native's mock leaves it unset.
   const { AppState } = jest.requireActual<typeof import("react-native")>("react-native");
   (AppState as { currentState: string }).currentState = "active";
@@ -105,6 +111,12 @@ beforeEach(() => {
   n.getLastNotificationResponse!.mockReturnValue(null);
   n.unregisterForNotificationsAsync!.mockResolvedValue(undefined);
   n.dismissAllNotificationsAsync!.mockResolvedValue(undefined);
+  const auth = jest.requireMock("expo-local-authentication") as Record<string, jest.Mock>;
+  for (const mock of Object.values(auth)) if (jest.isMockFunction(mock)) mock.mockReset();
+  auth.hasHardwareAsync!.mockResolvedValue(true);
+  auth.isEnrolledAsync!.mockResolvedValue(true);
+  auth.getEnrolledLevelAsync!.mockResolvedValue(3);
+  auth.authenticateAsync!.mockResolvedValue({ success: true });
   const splash = jest.requireMock("expo-splash-screen") as Record<string, jest.Mock>;
   for (const mock of Object.values(splash)) mock.mockReset();
   splash.preventAutoHideAsync!.mockResolvedValue(true);

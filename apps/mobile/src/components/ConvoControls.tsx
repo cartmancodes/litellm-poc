@@ -3,9 +3,10 @@ import { View, type LayoutChangeEvent } from "react-native";
 
 import type { PendingApproval } from "../model/session";
 import type { Engine, Mode, Phase } from "../protocol";
-import { PermissionCard, usePermission } from "./PermissionCard";
+import { PermissionCard } from "./PermissionCard";
+import { usePermission } from "../permission";
 import { PromptLine } from "./PromptLine";
-import type { Send } from "./send";
+import type { Send } from "../send";
 
 interface ConvoControlsProps {
   session: string;

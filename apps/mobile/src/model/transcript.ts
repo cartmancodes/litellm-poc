@@ -2,7 +2,7 @@
 // `tool`, `add`, `trim`, `calls_over`). Plain TypeScript, pure, with structural sharing: an
 // event yields a new `Transcript` whose unchanged entries are the very same objects.
 import type { HookData, KnownJournalEvent, ToolData, ToolPhase } from "../protocol";
-import { utf8Length } from "../client/frames";
+import { utf8Length } from "../util/utf8";
 import { EARLIER, EARLIER_BYTES, TEXT, clip, fit, sanitize, tailStart, type Clipped, type Esc } from "./text";
 import type { ToolCall } from "./summary";
 
@@ -63,11 +63,6 @@ function rebuild(entries: readonly Entry[], head: number): CallIndex {
   return index;
 }
 
-/** How many call ids the transcript's index holds (for tests: it is bounded by the calls held). */
-export function callIndexSize(t: Transcript): number {
-  return (INDEX.get(t) ?? rebuild(t.entries, 0)).size;
-}
-
 /** A tools entry closes, and a reply is trimmed back to, this many bytes. */
 export const BLOCK_BYTES = 64 * 1024;
 /** How far a streaming reply may outgrow `BLOCK_BYTES` before its start is dropped. */
@@ -100,7 +95,7 @@ export function entrySize(e: Entry): number {
   return n;
 }
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
+const isObjectLike = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
 const PHASES: readonly string[] = ["running", "done", "failed"];
 
 /** A tool record's data with its strings clean and clipped, or null for data that is not one. */
@@ -112,7 +107,7 @@ interface Made {
   detail: Clipped;
 }
 function toCall(data: unknown): Made | null {
-  if (!isObj(data)) return null;
+  if (!isObjectLike(data)) return null;
   const { id, name, target, phase, detail } = data as Partial<Record<keyof ToolData, unknown>>;
   if (typeof id !== "string" || typeof name !== "string" || typeof phase !== "string" || !PHASES.includes(phase)) return null;
   return {
@@ -126,7 +121,7 @@ function toCall(data: unknown): Made | null {
 
 /** The words for a hook the TUI shows, or null for one it does not (it ran). */
 function hookNote(data: unknown): string | null {
-  if (!isObj(data)) return null;
+  if (!isObjectLike(data)) return null;
   const hook = data as Partial<Record<keyof HookData, unknown>>;
   const name = clip(hook.name, NAME_BYTES).text;
   const detail = clip(hook.detail, NOTE_BYTES).text;

@@ -1,8 +1,8 @@
 import { memo, useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { dark, light, radius, spacing, type, useTheme, type Theme } from "../theme";
-import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS } from "./fullAccess";
+import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
+import { FULL_ACCESS_WARNING, FULL_ACCESS_WORDS } from "../fullAccess";
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
@@ -29,7 +29,7 @@ function makeStyles(theme: Theme) {
       borderWidth: 1,
     },
     primary: { backgroundColor: theme.accent, borderColor: theme.accent },
-    off: { opacity: 0.4 },
+    off: { opacity: dim.off },
     label: { ...type.body, color: theme.fg },
     primaryLabel: { ...type.body, color: theme.bg },
     input: {
@@ -45,8 +45,7 @@ function makeStyles(theme: Theme) {
     },
   });
 }
-const DARK = makeStyles(dark);
-const LIGHT = makeStyles(light);
+const useStyles = themed(makeStyles);
 
 interface FullAccessConfirmProps {
   busy: boolean;
@@ -61,7 +60,7 @@ interface FullAccessConfirmProps {
  */
 export const FullAccessConfirm = memo(function FullAccessConfirm({ busy, onTurnOn, onCancel }: FullAccessConfirmProps) {
   const theme = useTheme();
-  const s = theme === light ? LIGHT : DARK;
+  const s = useStyles();
   const [words, setWords] = useState("");
   const exact = words === FULL_ACCESS_WORDS;
   const turnOn = useCallback(() => {

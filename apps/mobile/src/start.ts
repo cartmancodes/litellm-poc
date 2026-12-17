@@ -4,12 +4,15 @@ import { useIsFocused, useNavigationContainerRef, usePathname, useRouter } from 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { RequestBody } from "./client/HubClient";
-import { sendTo, useAction, useAlive, useSendTo, type Action, type Send } from "./components/send";
-import { useLinks } from "./hub";
+import { useAction, type Action } from "./hooks/useAction";
+import { useAlive } from "./hooks/useAlive";
+import { useLatest } from "./hooks/useLatest";
+import { sendTo, useSendTo, type Send } from "./send";
+import { useLinks } from "./fleet";
 import { openSession } from "./navigation";
 import type { RecentInfo } from "./protocol";
 import { recentItems, tmuxOfAck, workspaceChoices } from "./recent";
-import { useHub, useSessions } from "./store";
+import { useLinkState, useSessions } from "./store";
 import { showToast } from "./toast";
 
 export type StartBody = Extract<RequestBody, { type: "start" }>;
@@ -66,7 +69,7 @@ export interface StartSession {
  */
 export function useStartSession(onListed: (sessionId: string) => void, mac?: string): StartSession {
   const links = useLinks();
-  const hub = useHub(mac ?? "");
+  const hub = useLinkState(mac ?? "");
   const sessions = useSessions();
   // The Mac of the start being sent: read by the send below as `run` calls it.
   const target = useRef(mac);
@@ -74,10 +77,7 @@ export function useStartSession(onListed: (sessionId: string) => void, mac?: str
   const { busy, failed, run, fail } = useAction(startSend);
   const [launch, setLaunch] = useState<Launch | null>(null);
   const opened = useRef(false);
-  const listed = useRef(onListed);
-  useEffect(() => {
-    listed.current = onListed;
-  });
+  const listed = useLatest(onListed);
 
   const waiting = launch !== null && !launch.late;
   const locked = busy || (mac !== undefined && hub !== "ready") || waiting;
@@ -118,7 +118,7 @@ export function useStartSession(onListed: (sessionId: string) => void, mac?: str
     // Its watch is done: a start screen still mounted (covered by another) is ready for the next,
     // with no notice that the session hasn't appeared. (After this effect, and only this launch.)
     queueMicrotask(() => setLaunch((l) => (l === launch ? null : l)));
-  }, [launch, tmux, launchMac, sessions]);
+  }, [launch, tmux, launchMac, sessions, listed]);
 
   return { start, busy, failed, fail, waiting, locked, notice: launchNotice(launch) };
 }
@@ -175,7 +175,7 @@ export interface Workspaces {
 export function useWorkspaceChoices(mac: string | undefined): Workspaces {
   const send = useSendTo(mac);
   const alive = useAlive();
-  const hub = useHub(mac ?? "");
+  const hub = useLinkState(mac ?? "");
   const sessions = useSessions();
   // What each Mac answered, kept by Mac: a late answer of a Mac chosen before is that Mac's alone.
   const [answers, setAnswers] = useState<ReadonlyMap<string | undefined, { items: RecentInfo[] }>>(NO_ANSWERS);

@@ -1,5 +1,5 @@
-import { channelOf } from "./client/fakes";
-import { MAC_ID, cleanMacName, isChannelId, keyFor, keyOf, linksOf, machineWords, macOfChannel, newMacId, rawOf, splitKey, tapKey } from "./macs";
+import { channelOf } from "./testing/fakes";
+import { MAC_ID, cleanMacName, isChannelId, keyFor, keyOf, machineWords, macOfChannel, newMacId, rawOf, splitKey, tapKey } from "./macs";
 
 describe("session keys", () => {
   it("round-trip a Mac and a raw id", () => {
@@ -129,18 +129,6 @@ describe("machineWords", () => {
     expect(machineWords("connecting", true)).toBe("asleep");
     expect(machineWords("connecting", false)).toBe("connecting…");
     expect(machineWords("authenticating", false)).toBe("connecting…");
-  });
-});
-
-describe("linksOf", () => {
-  it("names each Mac with a client, in order, and no other", () => {
-    const a = { url: "wss://a/" } as never;
-    const b = { url: "wss://b/" } as never;
-    const links = linksOf(new Map([["m00000001", a], ["m00000002", b]]));
-    expect(links.macs()).toEqual(["m00000001", "m00000002"]);
-    expect(links.client("m00000002")).toBe(b);
-    expect(links.client("m00000003")).toBeNull();
-    expect(linksOf(new Map()).macs()).toEqual([]);
   });
 });
 

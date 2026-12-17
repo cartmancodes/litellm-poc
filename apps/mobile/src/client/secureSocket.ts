@@ -26,7 +26,7 @@ export interface LinkKeys {
 
 /** The close code the secure socket reports when the channel itself failed: a hub key that makes
  * no handshake, a second message that does not finish it, or a message that does not open. */
-export const BROKEN = 1002;
+const BROKEN = 1002;
 
 /**
  * Sockets to the hub whose key is `keys.hubKey`, as `keys.device`, over `raw`'s sockets. Each one

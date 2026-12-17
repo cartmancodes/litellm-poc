@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 
-import { radius, spacing, type, useTheme } from "../theme";
+import { dim, radius, spacing, type, useTheme } from "../theme";
 
 interface ButtonProps {
   label: string;
@@ -11,8 +11,9 @@ interface ButtonProps {
   accessibilityLabel?: string;
   /** `accent`: accent border and text on the selected fill (Allow once); `primary`: the bold
    * accent outline of a screen's main action; `plain`: an edge outline; `bare`: no outline (a
-   * header glyph); `link`: no outline, accent text (a quiet way on, like "Enter code instead"). */
-  variant?: "accent" | "primary" | "plain" | "bare" | "link";
+   * header glyph); `link`: no outline, accent text (a quiet way on, like "Enter code instead");
+   * `outline`: a wider, less round accent outline on no fill (Try again). */
+  variant?: "accent" | "primary" | "plain" | "bare" | "link" | "outline";
   disabled?: boolean;
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -37,6 +38,11 @@ export const Button = memo(function Button({
         return { box: { borderColor: theme.accent, backgroundColor: theme.selected }, text: { color: theme.accent } };
       case "primary":
         return { box: { borderColor: theme.accent }, text: { color: theme.accent, fontWeight: "700" as const } };
+      case "outline":
+        return {
+          box: { borderColor: theme.accent, borderRadius: radius.md, paddingHorizontal: spacing.xl },
+          text: { color: theme.accent },
+        };
       case "link":
         return { box: { borderColor: "transparent" }, text: { color: theme.accent } };
       case "bare":
@@ -72,5 +78,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.card,
   },
-  off: { opacity: 0.4 },
+  off: { opacity: dim.off },
 });

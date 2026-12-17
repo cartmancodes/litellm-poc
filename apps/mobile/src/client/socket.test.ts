@@ -1,4 +1,4 @@
-import { FakeClock, identityOf } from "./fakes";
+import { FakeClock, identityOf } from "../testing/fakes";
 import { HubClient, type HubState } from "./HubClient";
 import { newKeyPair } from "./noise";
 import { secureSocketFactory } from "./secureSocket";
@@ -90,10 +90,10 @@ describe("a relay that turns the upgrade away (503 or 429)", () => {
     const clock = new FakeClock();
     const states: HubState[] = [];
     const hub = newKeyPair(() => new Uint8Array(32).fill(3));
-    const identity = { ...identityOf("mac"), hubKey: hub.publicKey };
+    const identity = identityOf("mac");
     const client = new HubClient({
       ...identity,
-      factory: secureSocketFactory({ hubKey: identity.hubKey, device: identity.key ?? newKeyPair(() => new Uint8Array(32)) }, webSocketFactory),
+      factory: secureSocketFactory({ hubKey: hub.publicKey, device: identity.key ?? newKeyPair(() => new Uint8Array(32)) }, webSocketFactory),
       now: clock.now,
       schedule: clock.schedule,
       random: () => 1,

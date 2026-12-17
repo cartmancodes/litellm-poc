@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { AccessibilityInfo, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { dark, light, radius, type } from "../theme";
+import { dark, light, radius, scrim, type } from "../theme";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
-import { Button, Card, Chip, Label, Segmented, ToastHost as BareToastHost } from "./index";
+import { Button, Card, Chip, Label, ScreenHeader, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 /** The host as the app has it: inside the safe area. */
@@ -15,6 +15,10 @@ const ToastHost = () => (
 );
 
 const style = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+/** The monospace face by its name on this platform: `npm test` runs these tests as iOS and as Android. */
+const MONO_FACE = Platform.OS === "ios" ? "Menlo" : "monospace";
+/** `it` as iOS, `it.skip` as Android: for what only iOS does. */
+const onIOS = Platform.OS === "ios" ? it : it.skip;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -47,16 +51,6 @@ describe("Card", () => {
     expect(screen.getByText("inside")).toBeTruthy();
   });
 
-  it("an amber card has an amber border and title, for approvals", async () => {
-    await render(
-      <Card title="Permission required" tone="amber" testID="card">
-        <Text>x</Text>
-      </Card>,
-    );
-    expect([dark.amber, light.amber]).toContain(style(screen.getByTestId("card")).borderColor);
-    expect([dark.amber, light.amber]).toContain(style(screen.getByText("Permission required")).color);
-  });
-
   it("has no notch without a title", async () => {
     await render(
       <Card testID="card">
@@ -71,15 +65,15 @@ describe("Label", () => {
   it("is 12 / 16 monospace, upper-case and muted", async () => {
     await render(<Label>Tap to change</Label>);
     const s = style(screen.getByText("Tap to change"));
-    expect(s).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: "Menlo", textTransform: "uppercase" });
+    expect(s).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: MONO_FACE, textTransform: "uppercase" });
     expect([dark.muted, light.muted]).toContain(s.color);
   });
 });
 
 describe("type", () => {
   it("body is 14 / 20 and label 12 / 16, both monospace", () => {
-    expect(type.body).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: "Menlo" });
-    expect(type.label).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: "Menlo" });
+    expect(type.body).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: MONO_FACE });
+    expect(type.label).toMatchObject({ fontSize: 12, lineHeight: 16, fontFamily: MONO_FACE });
   });
 });
 
@@ -138,6 +132,158 @@ describe("Button", () => {
     await render(<Button label="Enter code instead" variant="link" onPress={jest.fn()} />);
     expect(style(screen.getByRole("button", { name: "Enter code instead" })).borderColor).toBe("transparent");
     expect([dark.accent, light.accent]).toContain(style(screen.getByText("Enter code instead")).color);
+  });
+});
+
+describe("an outline Button", () => {
+  it("is an accent outline, 10 pt round, with room at its sides, and no fill", async () => {
+    await render(<Button label="Try again" variant="outline" onPress={jest.fn()} />);
+    const button = style(screen.getByRole("button", { name: "Try again" }));
+    expect([dark.accent, light.accent]).toContain(button.borderColor);
+    expect(button).toMatchObject({ borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 24, minHeight: 44, minWidth: 44 });
+    expect(button.backgroundColor).toBeUndefined();
+    const text = style(screen.getByText("Try again"));
+    expect([dark.accent, light.accent]).toContain(text.color);
+    expect(text.fontWeight).toBeUndefined();
+  });
+
+  it("presses, and does nothing while disabled", async () => {
+    const press = jest.fn();
+    await render(<Button label="Try again" variant="outline" disabled onPress={press} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(press).not.toHaveBeenCalled();
+  });
+});
+
+describe("StatusLine", () => {
+  it("is a polite live region with its words as text, in the text colour", async () => {
+    await render(<StatusLine text="<b>Could not save</b>" />);
+    const words = screen.getByText("<b>Could not save</b>");
+    expect(words.parent?.props.accessibilityLiveRegion).toBe("polite");
+    expect(style(words)).toMatchObject({ fontSize: 14, lineHeight: 20, fontFamily: MONO_FACE });
+    expect([dark.fg, light.fg]).toContain(style(words).color);
+  });
+
+  it("on iOS, which has no live regions, announces its words when it appears and when they change; on Android, whose live region speaks them, announces nothing", async () => {
+    const ios = Platform.OS === "ios";
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    announce.mockClear();
+    const view = await render(<StatusLine text="Could not save" />);
+    expect(announce.mock.calls).toEqual(ios ? [["Could not save"]] : []);
+    await view.rerender(<StatusLine text="Could not save" tone="amber" />);
+    expect(announce).toHaveBeenCalledTimes(ios ? 1 : 0);
+    await view.rerender(<StatusLine text="Could not load" tone="amber" />);
+    expect(announce.mock.calls).toEqual(ios ? [["Could not save"], ["Could not load"]] : []);
+  });
+
+  it("is muted or amber by its tone, and smaller as a caption", async () => {
+    await render(
+      <>
+        <StatusLine text="quiet" tone="muted" />
+        <StatusLine text="warning" tone="amber" />
+        <StatusLine text="small" size="caption" />
+      </>,
+    );
+    expect([dark.muted, light.muted]).toContain(style(screen.getByText("quiet")).color);
+    expect([dark.amber, light.amber]).toContain(style(screen.getByText("warning")).color);
+    expect(style(screen.getByText("small"))).toMatchObject({ fontSize: 12, lineHeight: 16 });
+  });
+
+  it("takes the spacing of the screen it is on", async () => {
+    await render(<StatusLine text="x" style={{ paddingHorizontal: 20, paddingBottom: 8 }} />);
+    expect(style(screen.getByText("x").parent as never)).toMatchObject({ paddingHorizontal: 20, paddingBottom: 8 });
+  });
+
+  it("has no button without an action; with one, an outline that runs it and says it", async () => {
+    await render(<StatusLine text="Could not load" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    const again = jest.fn();
+    await render(<StatusLine text="Could not load" action={{ label: "Try again", onPress: again }} />);
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect([dark.accent, light.accent]).toContain(style(button).borderColor);
+    expect(button.parent?.props.accessibilityLiveRegion).toBe("polite");
+    await fireEvent.press(button);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a disabled action at full strength: the screen it is on greys it", async () => {
+    const again = jest.fn();
+    await render(<StatusLine text="Could not load" action={{ label: "Try again", onPress: again, disabled: true }} />);
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(style(button).opacity).toBe(1);
+    await fireEvent.press(button);
+    expect(again).not.toHaveBeenCalled();
+  });
+});
+
+describe("Strip", () => {
+  it("is a muted line on a panel with a hairline edge, said as one thing", async () => {
+    await render(<Strip tone="muted" label="Can't reach your Mac">Can&apos;t reach your Mac</Strip>);
+    const strip = screen.getByLabelText("Can't reach your Mac");
+    expect(strip.props.accessible).toBe(true);
+    expect(style(strip)).toMatchObject({ paddingVertical: 8, paddingHorizontal: 16, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth });
+    expect([dark.panel, light.panel]).toContain(style(strip).backgroundColor);
+    expect([dark.edge, light.edge]).toContain(style(strip).borderColor);
+    expect([dark.muted, light.muted]).toContain(style(screen.getByText("Can't reach your Mac")).color);
+    expect(strip.props.accessibilityRole).toBeUndefined();
+    expect(strip.props.accessibilityLiveRegion).toBeUndefined();
+  });
+
+  it("is an amber, 1 px outline with bold amber words", async () => {
+    await render(<Strip tone="amber" label="Development build">Development build</Strip>);
+    const strip = style(screen.getByLabelText("Development build"));
+    expect(strip.borderWidth).toBe(1);
+    expect([dark.amber, light.amber]).toContain(strip.borderColor);
+    const words = style(screen.getByText("Development build"));
+    expect([dark.amber, light.amber]).toContain(words.color);
+    expect(words.fontWeight).toBe("600");
+  });
+
+  it("keeps clear of the screen's sides only when inset, and is an alert when it is one", async () => {
+    await render(
+      <>
+        <Strip tone="muted" label="flush">flush</Strip>
+        <Strip tone="muted" label="inset" inset alert>inset</Strip>
+      </>,
+    );
+    expect(style(screen.getByLabelText("flush")).marginHorizontal).toBeUndefined();
+    expect(style(screen.getByLabelText("inset"))).toMatchObject({ marginHorizontal: 16, marginBottom: 8 });
+    expect(screen.getByLabelText("inset").props).toMatchObject({ accessibilityRole: "alert", accessibilityLiveRegion: "polite" });
+    expect(screen.getByLabelText("flush").props.accessibilityLiveRegion).toBeUndefined();
+  });
+});
+
+describe("ScreenHeader", () => {
+  it("on a screen with one behind it: Back, the title as a header with its line under it, and room on the right", async () => {
+    const back = jest.fn();
+    await render(<ScreenHeader title="Changes" sub="octet · 3 files" left="back" onLeft={back} />);
+    expect(screen.getByRole("header", { name: "Changes" })).toBeTruthy();
+    const sub = screen.getByText("octet · 3 files");
+    expect(sub.props.numberOfLines).toBe(1);
+    expect([dark.muted, light.muted]).toContain(style(sub).color);
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+    const bar = style(screen.getByRole("header", { name: "Changes" }).parent?.parent as never);
+    expect(bar).toMatchObject({ height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 });
+  });
+
+  it("on a screen of the drawer: Menu, and no line under the title when it has none", async () => {
+    const menu = jest.fn();
+    await render(<ScreenHeader title="Settings" left="menu" onLeft={menu} />);
+    expect(screen.getByRole("header", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Menu" }));
+    expect(menu).toHaveBeenCalledTimes(1);
+    const bar = style(screen.getByRole("header", { name: "Settings" }).parent?.parent as never);
+    expect(bar).toMatchObject({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingBottom: 12 });
+    expect(bar.height).toBeUndefined();
+  });
+
+  it("draws what it is given on the right in place of the room", async () => {
+    await render(<ScreenHeader title="Usage" left="back" onLeft={jest.fn()} right={<Text>more</Text>} />);
+    expect(screen.getByText("more")).toBeTruthy();
   });
 });
 
@@ -266,5 +412,76 @@ describe("Toast", () => {
     const text = screen.getByText("<b>x</b> [y](http://evil)");
     expect(text).toBeTruthy();
     expect(screen.getByTestId("toast").props.accessibilityLiveRegion).toBe("polite");
+  });
+});
+
+describe("Sheet", () => {
+  it("is modal to a screen reader and closes on its escape", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    const body = screen.getByTestId("s-body");
+    expect(body.props.accessibilityViewIsModal).toBe(true);
+    await act(async () => body.props.onAccessibilityEscape());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a transparent Modal that slides up, and Android's back closes it", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    const modal = screen.getByTestId("s");
+    expect(modal.props).toMatchObject({ visible: true, transparent: true, animationType: "slide" });
+    await act(async () => modal.props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows its children in the body, over a scrim that closes it and is hidden from a screen reader", async () => {
+    const onClose = jest.fn();
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={onClose}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(within(screen.getByTestId("s-body")).getByText("hi")).toBeTruthy();
+    const scrimTarget = screen.getByTestId("s-scrim", { includeHiddenElements: true });
+    expect(scrimTarget.props.accessible).toBe(false);
+    await fireEvent.press(scrimTarget);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws its scrim as the scrim token and the body as a panel with rounded top corners", async () => {
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(scrim).toEqual({ backgroundColor: dark.bg, opacity: 0.5 });
+    const body = style(screen.getByTestId("s-body"));
+    expect([dark.panel, light.panel]).toContain(body.backgroundColor);
+    expect(body).toMatchObject({ borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: 20, gap: 12 });
+  });
+
+  // Only iOS lifts a sheet: on Android it has no keyboard behaviour (src/ui/Sheet.tsx).
+  onIOS("with keyboard, lifts the sheet over the keyboard", async () => {
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" keyboard onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    // KeyboardAvoidingView is the one that puts a bottom padding on its view, to make room.
+    expect(style(screen.getByTestId("s-body").parent as never)).toHaveProperty("paddingBottom");
+    await render(
+      <Sheet testID="t" bodyTestID="t-body" onClose={jest.fn()}>
+        <Text>hi</Text>
+      </Sheet>,
+    );
+    expect(style(screen.getByTestId("t-body").parent as never)).not.toHaveProperty("paddingBottom");
   });
 });
