@@ -122,6 +122,9 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
     // Shown once, in the first interface.
     let mut started = started_note(&options, &config);
     let mut bridge = Bridge::start(&directory, options.remote, options.tmux).await;
+    // One key reader for every session: a key read as one session ends,
+    // typed in the same burst as its `/reconnect`, goes to the next.
+    let mut input = Some(terminal::InputReader::new());
     // Shown in a fresh interface, after a switch that drops the transcript.
     let mut opening_notice: Option<String> = bridge.take_note();
     // Shown in the next interface, kept or fresh: full access carried on.
@@ -161,6 +164,7 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
             &mut session,
             &mut signals,
             &mut bridge,
+            &mut input,
         )
         .await;
         let exit = match result {
@@ -209,6 +213,8 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
     }
     bridge.stop().await;
     stopped(stopping).await;
+    // Keys stop being read before the terminal is given back.
+    drop(input);
     drop(terminal);
     drop(guard);
     Ok(())

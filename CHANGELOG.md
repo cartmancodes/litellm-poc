@@ -544,5 +544,8 @@ Claude Code and Codex CLIs.
 - At 80 columns and narrower, the compact header put a long workspace path
   before the engine and model and pushed them off the line. The engine and
   model now always show; the path takes the room left, cut from its front.
+- Keys typed in the same burst as Enter on `/reconnect`, `/new` or any other
+  command that reconnects were lost. One key reader now serves every
+  session, so they reach the prompt box of the next one.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

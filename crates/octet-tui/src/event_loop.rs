@@ -72,8 +72,9 @@ struct Loop<'t> {
     guard: &'t TerminalGuard,
     /// Shares the session with hubs.
     bridge: &'t mut Bridge,
-    /// Keys; `None` while the external editor has the terminal.
-    input: Option<InputReader>,
+    /// Keys; `None` while the external editor has the terminal. It outlives
+    /// the session, so keys read as it ends go to the next one.
+    input: &'t mut Option<InputReader>,
     /// The external editor, while it has the terminal.
     editing: Option<(tokio::process::Child, external::Edit)>,
     dirty: bool,
@@ -82,7 +83,8 @@ struct Loop<'t> {
     events_open: bool,
 }
 
-/// Runs one session until the user quits or asks for a reconnect.
+/// Runs one session until the user quits or asks for a reconnect. Keys come
+/// from `input`, started here if there is none.
 pub(crate) async fn run_session(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     guard: &TerminalGuard,
@@ -90,12 +92,16 @@ pub(crate) async fn run_session(
     session: &mut Session,
     signals: &mut Signals,
     bridge: &mut Bridge,
+    input: &mut Option<InputReader>,
 ) -> io::Result<Exit> {
+    if input.is_none() {
+        *input = Some(InputReader::new());
+    }
     let mut lp = Loop {
         terminal,
         guard,
         bridge,
-        input: Some(InputReader::new()),
+        input,
         editing: None,
         dirty: true,
         last_paint: Instant::now() - Duration::from_secs(1),
@@ -136,7 +142,7 @@ impl Loop<'_> {
         let models = &mut app.models;
         let pairing = &mut app.pairing;
         let editing = &mut self.editing;
-        let input = &mut self.input;
+        let input = &mut *self.input;
         let bridge = &mut *self.bridge;
         tokio::select! {
             () = tokio::time::sleep_until(frame_due), if paint_pending => Wake::Paint,
@@ -335,7 +341,7 @@ impl Loop<'_> {
         };
         // Stop reading keys so the editor gets them all. A waiting approval
         // is hidden behind it, and must be seen again before a key answers.
-        self.input = None;
+        *self.input = None;
         app.overlay.approval_hidden();
         TerminalGuard::restore();
         let (program, args) = edit.command();
@@ -346,7 +352,7 @@ impl Loop<'_> {
         {
             Ok(child) => self.editing = Some((child, edit)),
             Err(error) => {
-                regain_terminal(self.guard, self.terminal, &mut self.input)?;
+                regain_terminal(self.guard, self.terminal, self.input)?;
                 app.note(format!("Cannot start {}: {error}", edit.editor));
             }
         }
@@ -361,7 +367,7 @@ impl Loop<'_> {
         // The editor may have changed the terminal behind crossterm's record
         // of it; clear the record first.
         let _ = crossterm::terminal::disable_raw_mode();
-        regain_terminal(self.guard, self.terminal, &mut self.input)?;
+        regain_terminal(self.guard, self.terminal, self.input)?;
         let code = status.as_ref().ok().and_then(ExitStatus::code);
         match edit.finish(code) {
             Ok(text) => app.composer.editor.set(text),

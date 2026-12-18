@@ -828,6 +828,21 @@ fn reconnect_keeps_the_visible_conversation() {
 }
 
 #[test]
+fn keys_typed_with_a_reconnect_reach_the_next_session() {
+    for command in ["/reconnect", "/new"] {
+        let mut p = Pty::spawn();
+        p.wait(|p| p.count("ready") == 1);
+        // One burst, as a fast typist or a paste gives it.
+        p.send(format!("{command}\rabcdef").as_bytes());
+        p.wait(|p| p.count("ready") == 2);
+        p.settle();
+        let screen = p.screen().join("\n");
+        assert!(p.screen_shows("abcdef"), "{command}:\n{screen}");
+        p.quit();
+        p.finish();
+    }
+}
+#[test]
 fn ctrl_c_twice_quits_and_the_first_press_only_warns() {
     let mut p = Pty::spawn();
     p.wait(|p| p.shows("● ready"));

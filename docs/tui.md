@@ -245,6 +245,8 @@ full text a model would receive. `/approval-demo` exercises
 the dialog in offline demo mode. Unknown preview commands return a visible error and leave the draft in place. A
 prompt may start with a path such as `/usr/lib`; it is sent, not treated as a command.
 `/reconnect` keeps the visible conversation and prompt history; `/new` clears them.
+Keys typed right after either, even in the same burst as its Enter, reach the
+prompt box of the session that follows.
 
 ## During and between turns
 
