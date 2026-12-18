@@ -541,5 +541,8 @@ Claude Code and Codex CLIs.
 - PTY acceptance tests stop sending Ctrl+C after terminal restoration and
   capture trailing shutdown output, avoiding false cleanup failures with live
   providers.
+- At 80 columns and narrower, the compact header put a long workspace path
+  before the engine and model and pushed them off the line. The engine and
+  model now always show; the path takes the room left, cut from its front.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

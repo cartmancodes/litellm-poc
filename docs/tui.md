@@ -108,8 +108,9 @@ The warm charcoal background, muted crimson accents and amber approval state ada
 to narrow terminals; a Task sidebar (goal, what the agent is doing now, the
 queue) appears from 112 columns, and F2 hides it. Engine, model and session are
 in the header and `/session`. Under 30 rows the layout turns compact: a one-row
-header (`◆ Octet · mode · engine / model  workspace   ● status · usage`), no
-vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
+header (`◆ Octet · mode · engine / model  workspace   ● status · usage`, where
+the workspace path takes the room left and is cut from its front, so the engine
+and model always show), no vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
 respected. The minimum usable size is 38 columns by 12 rows.
 
 | Key | Action |
@@ -1069,7 +1070,9 @@ three lines:
 - the activity name, then the workspace path.
 
 Under 30 rows the banner gives way to a one-row header with the same facts:
-`◆ Octet · mode · engine / model  workspace   ● status · usage`.
+`◆ Octet · mode · engine / model  workspace   ● status · usage`. A long
+workspace path is cut from its front (`…/repo`) so the engine and model stay
+in view at any width.
 
 Status and usage stay at the right edge, sized to their text so a narrow
 terminal never cuts them. The usage is what the provider reports: Claude's
