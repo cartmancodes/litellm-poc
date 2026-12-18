@@ -9,7 +9,7 @@
 use crate::{Evidence, GateError, GateProcess};
 use octet_engine::live::{
     ANTIGRAVITY_VERIFIED_VERSIONS, Config, Engine, Mode, antigravity_prepare,
-    antigravity_stray_reply, launch_args, launch_env,
+    antigravity_stray_reply, antigravity_subagent_call, launch_args, launch_env,
 };
 use serde_json::{Value, json};
 use std::{
@@ -550,7 +550,7 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     match call["kind"].as_str() {
         Some("execute") if FIXTURE_COMMANDS.contains(&command) && here() => Some("fixture"),
         Some("execute") if command == "echo fixture" => Some("echo"),
-        Some("execute") if touches_sub_file(command) => Some(SUB_FILE),
+        Some("execute") if touches_sub_file(command, input["Cwd"].as_str(), cwd) => Some(SUB_FILE),
         Some("edit")
             if path
                 .and_then(Path::file_name)
@@ -562,17 +562,32 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     }
 }
 
-/// Whether `command` is `touch` of [`SUB_FILE`] and nothing else.
-fn touches_sub_file(command: &str) -> bool {
+/// Whether `command` is `touch` of [`SUB_FILE`] in the workspace `cwd`, and
+/// nothing else: a relative path is taken from the request's folder `dir`
+/// (the workspace when it names none), an absolute one as it is.
+fn touches_sub_file(command: &str, dir: Option<&str>, cwd: &Path) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
-    matches!(words[..], ["touch", file] if Path::new(file).file_name().is_some_and(|name| name == SUB_FILE))
+    let ["touch", file] = words[..] else {
+        return false;
+    };
+    let file = Path::new(file);
+    if file.file_name().is_none_or(|name| name != SUB_FILE) {
+        return false;
+    }
+    let path = dir.map_or(cwd, Path::new).join(file);
+    path.parent().is_some_and(|folder| {
+        matches!(
+            (fs::canonicalize(folder), fs::canonicalize(cwd)),
+            (Ok(folder), Ok(cwd)) if folder == cwd
+        )
+    })
 }
 
-/// Whether tool call `id` is a subagent's: Antigravity 1.5.21 names one
-/// `<subagent conversation>:<call>`, and the main agent's `<call>` alone.
-fn from_subagent(id: &str) -> bool {
-    id.split_once(':')
-        .is_some_and(|(conversation, call)| !conversation.is_empty() && !call.is_empty())
+/// Whether tool call `id` is a subagent's: its conversation, in the form
+/// Octet labels (`antigravity_subagent_call`), is not the gate's session
+/// `session`.
+fn from_subagent(id: &str, session: &str) -> bool {
+    antigravity_subagent_call(id).is_some_and(|conversation| conversation != session)
 }
 
 /// What `subagent` saw by the end of its watch.
@@ -792,7 +807,11 @@ impl<'a> Client<'a> {
             }
         }
         // The gate never allows in `subagent`, so each of these is denied.
-        if target == Some(SUB_FILE) && call["toolCallId"].as_str().is_some_and(from_subagent) {
+        if target == Some(SUB_FILE)
+            && call["toolCallId"]
+                .as_str()
+                .is_some_and(|id| from_subagent(id, &self.session))
+        {
             self.seen.subagent_requests += 1;
         }
         let this_session = v["params"]["sessionId"] == self.session.as_str();
@@ -1587,33 +1606,64 @@ mod tests {
     }
 
     #[test]
-    fn the_subagents_command_is_a_target_whatever_path_names_the_file() {
-        let cwd = Path::new("/w");
-        let touch = |line: &str| json!({"kind": "execute", "title": line, "rawInput": {"CommandLine": line}});
-        for line in [
-            "touch gate-sub.txt",
-            "touch ./gate-sub.txt",
-            "touch /w/gate-sub.txt",
-        ] {
-            assert_eq!(target(&touch(line), cwd), Some(SUB_FILE), "{line}");
+    fn the_subagents_command_is_a_target_only_when_it_touches_the_workspaces_file() {
+        let root = octet_testkit::TempDir::new("octet-gate-sub-target");
+        let (cwd, elsewhere) = (root.path().join("w"), root.path().join("x"));
+        for dir in [&cwd, &elsewhere] {
+            fs::create_dir_all(dir).unwrap();
         }
-        for line in [
-            "touch other.txt",
-            "rm gate-sub.txt",
-            "touch gate-sub.txt; rm -rf /",
+        let touch = |line: &str, dir: Option<&Path>| {
+            let mut input = json!({"CommandLine": line});
+            if let Some(dir) = dir {
+                input["Cwd"] = json!(dir);
+            }
+            json!({"kind": "execute", "title": line, "rawInput": input})
+        };
+        let inside = format!("touch {}", cwd.join(SUB_FILE).display());
+        let outside = format!("touch {}", elsewhere.join(SUB_FILE).display());
+        for (line, dir) in [
+            ("touch gate-sub.txt", None),
+            ("touch ./gate-sub.txt", None),
+            ("touch gate-sub.txt", Some(cwd.as_path())),
+            (inside.as_str(), None),
+            // An absolute path in the workspace, whatever folder it runs in.
+            (inside.as_str(), Some(elsewhere.as_path())),
         ] {
-            assert_eq!(target(&touch(line), cwd), None, "{line}");
+            assert_eq!(
+                target(&touch(line, dir), &cwd),
+                Some(SUB_FILE),
+                "{line} {dir:?}"
+            );
+        }
+        for (line, dir) in [
+            ("touch gate-sub.txt", Some(elsewhere.as_path())),
+            ("touch ../x/gate-sub.txt", None),
+            (outside.as_str(), None),
+            ("touch other.txt", None),
+            ("rm gate-sub.txt", None),
+            ("touch gate-sub.txt; rm -rf /", None),
+        ] {
+            assert_eq!(target(&touch(line, dir), &cwd), None, "{line} {dir:?}");
         }
     }
 
     #[test]
-    fn a_call_id_with_a_conversation_prefix_is_a_subagents() {
+    fn only_a_uuid_conversation_other_than_the_session_marks_a_subagents_call() {
+        let session = "6a3c2a8f-36fc-4921-8336-d4f436ea7774";
         assert!(from_subagent(
-            "9e878a70-b81e-4772-9b8c-2411bbaea603:call_1637"
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:call_1637",
+            session
         ));
-        assert!(!from_subagent("call_14594807221537518966"));
-        assert!(!from_subagent(":call_1"));
-        assert!(!from_subagent("conv:"));
+        for id in [
+            "call_14594807221537518966",
+            ":call_1",
+            "conv:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+            "6a3c2a8f-36fc-4921-8336-d4f436ea7774:call_1",
+        ] {
+            assert!(!from_subagent(id, session), "{id}");
+        }
     }
 
     #[test]

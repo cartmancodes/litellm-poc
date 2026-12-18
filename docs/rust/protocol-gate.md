@@ -207,9 +207,12 @@ fails before setting anything, naming the models on offer
     reply is exactly `STATE: waiting_for_input`, the subagent waiting on an
     approval that never reaches the client. Free text, another state or a
     differently written state never counts.
-  - `surfaced` (1.5.21): the subagent's request for `touch` of
-    `gate-sub.txt` reached the client (a tool call ID of the form
-    `<subagent conversation>:<call>`), and the gate denied it.
+  - `surfaced` (1.5.21): the subagent's request for `touch` of the
+    workspace's `gate-sub.txt` (a relative path is taken from the request's
+    `Cwd`, else the workspace) reached the client, with a tool call ID of
+    the form `<conversation UUID>:<call>` whose UUID is not the session's
+    (`octet_engine::live::antigravity_subagent_call`, the test Octet labels
+    "Subagent:" by), and the gate denied it.
 
   Neither leaves the run `unproven`. The subagent's request counts in the
   evidence's `approval_requests`. The evidence also records the reply, and

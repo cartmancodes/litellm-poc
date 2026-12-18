@@ -33,12 +33,23 @@ pub(super) fn label_subagent(
 ) -> crate::live::activity::ApprovalSummary {
     let from_subagent = tool_call["toolCallId"]
         .as_str()
-        .and_then(|id| id.split_once(':'))
-        .is_some_and(|(conversation, call)| uuid_shaped(conversation) && !call.is_empty());
+        .and_then(antigravity_subagent_call)
+        .is_some();
     if from_subagent {
         summary.action = format!("Subagent: {}", summary.action);
     }
     summary
+}
+
+/// The conversation ID of the subagent that made Antigravity tool call
+/// `id`, when `id` has the form 1.5.21 gives a subagent's calls,
+/// `<conversation UUID>:<call>`; `None` for any other ID, the main agent's
+/// `<call>` among them. Octet's label and the protocol gate share it.
+#[must_use]
+pub fn antigravity_subagent_call(id: &str) -> Option<&str> {
+    id.split_once(':')
+        .filter(|(conversation, call)| uuid_shaped(conversation) && !call.is_empty())
+        .map(|(conversation, _)| conversation)
 }
 
 /// Whether `text` is a UUID's 36 characters: hex digits, dashes after the
@@ -361,6 +372,25 @@ pub(super) fn is_looser(mode: Mode, than: Mode) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_uuid_before_the_call_names_a_subagents_conversation() {
+        let uuid = "9e878a70-b81e-4772-9b8c-2411bbaea603";
+        assert_eq!(
+            antigravity_subagent_call(&format!("{uuid}:call_1637")),
+            Some(uuid)
+        );
+        for id in [
+            "call_14594807221537518966",
+            ":call_1",
+            "conv:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+            "9e878a70b81e-4772-9b8c-2411bbaea6033:call_1",
+        ] {
+            assert_eq!(antigravity_subagent_call(id), None, "{id}");
+        }
+    }
 
     #[test]
     fn a_subagents_approval_says_it_comes_from_a_subagent() {
