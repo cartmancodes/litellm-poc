@@ -22,6 +22,9 @@ pub const FILE_APPROVAL: &str = "file-approval";
 pub const APPROVAL_CANCEL: &str = "approval-cancel";
 /// Codex: a tool with large output.
 pub const BIGTOOL: &str = "bigtool";
+/// Codex: a tool with large output in lines, some quoted, as real command
+/// output is: escaped in the frame.
+pub const BIGTOOL_ESCAPED: &str = "bigtool-escaped";
 /// Codex: output for another thread that must not show, and no turn end.
 /// opencode: the same, for another session.
 pub const CHATTER: &str = "chatter";

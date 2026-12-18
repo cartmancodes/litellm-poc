@@ -281,9 +281,14 @@ impl CodexFixture {
                     &json!({"id":"permission","method":"item/fileChange/requestApproval","params":{"threadId":"fixture-thread","turnId":active,"itemId":"fc-1"}}),
                 );
             }
-            scenario::BIGTOOL => {
+            scenario::BIGTOOL | scenario::BIGTOOL_ESCAPED => {
                 // One completed command whose output is far larger than the event queue.
-                let output = "x".repeat(6 * 1024 * 1024);
+                let output = if text == scenario::BIGTOOL {
+                    "x".repeat(6 * 1024 * 1024)
+                } else {
+                    // 32 bytes a line, 35 once escaped: about 6.6 MiB in the frame.
+                    "a line of \"quoted\" output here.\n".repeat(6 * 1024 * 1024 / 32)
+                };
                 emit(
                     &json!({"method":"item/completed","params":{"threadId":"fixture-thread","turnId":active,"item":{"id":"cmd","type":"commandExecution","command":"cat big","status":"completed","exitCode":0,"aggregatedOutput":output}}}),
                 );

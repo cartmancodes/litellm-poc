@@ -405,8 +405,9 @@ Claude Code and Codex CLIs.
   `error` line.
 - Each vendor frame of more than about 4 MB (a Codex command with a big
   output) left about 6 MB behind on macOS, up to about 400 MB a session, held
-  even while idle. Octet now keeps one frame buffer for the session, so 100
-  such outputs hold about 25 MB, the same as one.
+  even while idle. Octet now keeps one frame buffer and one parser for the
+  session, so 100 such outputs, lines and quotes included, hold about 33 MB,
+  the same as one.
 - A turn Claude starts of its own was lost. When a background task (a
   backgrounded shell, a wait loop) ends after Claude's turn did, Claude
   starts a new turn with no prompt; Octet ignored its frames, and `--print`

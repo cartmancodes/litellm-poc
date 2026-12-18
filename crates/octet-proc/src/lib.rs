@@ -99,6 +99,69 @@ enum FrameEvent {
     Error(ProcessError),
 }
 
+/// The frame a [`FrameParser`] is reading, and how far it has read.
+#[derive(Clone, Default)]
+struct FrameSource(Arc<Mutex<(Box<[u8]>, usize)>>);
+
+impl io::Read for FrameSource {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut frame = self.0.lock().expect("frame source lock");
+        let (bytes, at) = &mut *frame;
+        let rest = &bytes[*at..];
+        let n = rest.len().min(buf.len());
+        buf[..n].copy_from_slice(&rest[..n]);
+        *at += n;
+        Ok(n)
+    }
+}
+
+/// How much of a frame the parser reads at a time.
+const PARSE_CHUNK: usize = 64 * 1024;
+
+/// Parses frames with one parser for the session, so the buffer it decodes
+/// strings into is grown once and kept. A parser made for each frame grows a
+/// new one: for a 6 MiB command output with newlines or quotes in it, that is
+/// an 8 MiB block a frame, which macOS keeps cached and dirty once freed
+/// rather than reuse (about 400 MB after 64 such outputs). Kept, the buffer
+/// holds at most `max.next_power_of_two()` bytes, `max` being the frame
+/// limit.
+struct FrameParser {
+    source: FrameSource,
+    values: serde_json::StreamDeserializer<
+        'static,
+        serde_json::de::IoRead<io::BufReader<FrameSource>>,
+        Value,
+    >,
+}
+
+impl FrameParser {
+    fn new() -> Self {
+        let source = FrameSource::default();
+        let reader = io::BufReader::with_capacity(PARSE_CHUNK, source.clone());
+        Self {
+            source,
+            values: serde_json::StreamDeserializer::new(serde_json::de::IoRead::new(reader)),
+        }
+    }
+
+    /// Parses one frame, which must hold exactly one JSON value.
+    fn parse(&mut self, bytes: Box<[u8]>) -> Result<Value, serde_json::Error> {
+        *self.source.0.lock().expect("frame source lock") = (bytes, 0);
+        let value = match (self.values.next(), self.values.next()) {
+            (Some(Ok(value)), None) => Some(value),
+            _ => None,
+        };
+        let (bytes, _) = std::mem::take(&mut *self.source.0.lock().expect("frame source lock"));
+        if let Some(value) = value {
+            return Ok(value);
+        }
+        // A bad frame ends the stream. Parsed again alone, its error gives
+        // the place in this frame, not in the session's stream.
+        *self = Self::new();
+        serde_json::from_slice(&bytes)
+    }
+}
+
 /// How long shutdown waits for the stderr reader to reach EOF once the child
 /// is gone: a vendor's last words (why it rejected its arguments) may still
 /// be in the pipe. A descendant that left the group may hold the pipe open,
@@ -207,6 +270,7 @@ pub struct Process {
     term_grace: Duration,
     shutdown_report: Option<ShutdownReport>,
     receive_failed: bool,
+    parser: FrameParser,
     /// The child's process group, which it leads.
     group: libc::pid_t,
 }
@@ -305,6 +369,7 @@ impl Process {
             term_grace: config.term_grace,
             shutdown_report: None,
             receive_failed: false,
+            parser: FrameParser::new(),
             group: process_group,
         })
     }
@@ -325,7 +390,7 @@ impl Process {
             return Ok(None);
         }
         match self.frame_rx.recv().await {
-            Some(FrameEvent::Data(bytes, _permit)) => match serde_json::from_slice(&bytes) {
+            Some(FrameEvent::Data(bytes, _permit)) => match self.parser.parse(bytes) {
                 Ok(value) => Ok(Some(value)),
                 Err(error) => {
                     self.receive_failed = true;
@@ -547,7 +612,8 @@ async fn read_frames<R: AsyncRead + Unpin>(
                     // cached and dirty rather than reuse it, so a buffer grown
                     // afresh for each large frame held one such block per
                     // frame (about 400 MB after 64 big tool outputs). Kept, it
-                    // holds at most `max` bytes for the session.
+                    // holds at most `max.next_power_of_two()` bytes for the
+                    // session: it starts at a power of two and doubles.
                     let complete: Box<[u8]> = frame.as_slice().into();
                     frame.clear();
                     if tx.send(FrameEvent::Data(complete, permit)).await.is_err() {
@@ -581,5 +647,40 @@ async fn read_stderr<R: AsyncRead + Unpin>(
                 ring.extend(keep);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FrameParser;
+    use serde_json::json;
+
+    fn frame(text: &str) -> Box<[u8]> {
+        text.as_bytes().into()
+    }
+
+    #[test]
+    fn one_parser_reads_frame_after_frame() {
+        let mut parser = FrameParser::new();
+        for (text, value) in [
+            (r#"{"a":"x\ny \"z\""}"#, json!({"a": "x\ny \"z\""})),
+            ("12", json!(12)),
+            (" [true, null] ", json!([true, null])),
+            (r#""\u00e9""#, json!("é")),
+        ] {
+            assert_eq!(parser.parse(frame(text)).unwrap(), value, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_frame_holds_exactly_one_value_and_errors_name_its_own_place() {
+        let mut parser = FrameParser::new();
+        assert!(parser.parse(frame(r#"{"a":1}"#)).is_ok());
+        for text in [r#"{"a":1} {"b":2}"#, "1 2", r#"{"a":"#, "nul", r#""\q""#] {
+            let error = parser.parse(frame(text)).unwrap_err();
+            assert_eq!(error.line(), 1, "{text}");
+            assert!(error.column() <= text.len(), "{text}: {error}");
+        }
+        assert_eq!(parser.parse(frame("[1]")).unwrap(), json!([1]));
     }
 }
