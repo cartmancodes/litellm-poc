@@ -964,7 +964,9 @@ detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
 and end share an `id`. An `approval` record carries `id`, `detail` and a
 `summary`, `{action, command, files, cwd, scope}`, the same facts the dialog
 leads with. Claude ends a call when its tool result arrives, so a failure
-shows as soon as the vendor reports it.
+shows as soon as the vendor reports it. A `skills` record is written only when
+the list differs from the last one the session journaled: vendors list their
+skills again on every mode change and reconnect.
 
 Preview journals are separate append-only JSONL files under
 `$XDG_DATA_HOME/octet/rust-preview`, or `~/.local/share/octet/rust-preview`

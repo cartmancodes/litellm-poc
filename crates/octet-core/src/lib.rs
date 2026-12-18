@@ -135,6 +135,9 @@ async fn pump(
     // Refusals re-send the current mode so the UI can clear its pending
     // state; the journal only records actual changes.
     let mut journaled_mode = None;
+    // Vendors list their skills again on every mode change and reconnect;
+    // the journal records a list only when it differs from the last one.
+    let mut journaled_skills = None;
     while let Some(event) = engine_events.recv().await {
         if let Event::ModeChanged(mode) = event {
             if journaled_mode == Some(mode) {
@@ -146,6 +149,15 @@ async fn pump(
             journaled_mode = Some(mode);
         }
         let (kind, data) = record(&event);
+        if let Event::Skills(_) = event {
+            if journaled_skills.as_ref() == Some(&data) {
+                if !deliver(&tx, event).await {
+                    break;
+                }
+                continue;
+            }
+            journaled_skills = Some(data.clone());
+        }
         let durable = matches!(event, Event::Finished { .. } | Event::Stopped);
         let written = timeout(JOURNAL_WRITE, journal.append(kind, data, durable)).await;
         if !matches!(written, Ok(Ok(()))) {
@@ -459,6 +471,47 @@ mod tests {
             "{}",
             tail[1]["data"]
         );
+    }
+    #[tokio::test]
+    async fn a_skills_list_is_journaled_only_when_it_changes() {
+        let temp = octet_testkit::TempDir::new("octet-core-skills");
+        let journal = Journal::create(temp.path()).await.unwrap();
+        let path = journal.path().to_path_buf();
+        let config = Config::new(Engine::DEMO, "demo", temp.path());
+        let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+        let (engine_tx, engine_rx) = mpsc::channel(8);
+        let (tx, mut rx) = mpsc::channel(16);
+        let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        let skill = |name: &str| SkillInfo {
+            name: name.into(),
+            description: "a skill".into(),
+            aliases: Vec::new(),
+            argument_hint: String::new(),
+            path: None,
+        };
+        // A mode change and a reconnect each list the same skills again.
+        for skills in [
+            vec![skill("a")],
+            vec![skill("a")],
+            vec![skill("a"), skill("b")],
+            vec![skill("a"), skill("b")],
+        ] {
+            engine_tx.send(Event::Skills(skills)).await.unwrap();
+        }
+        drop(engine_tx);
+        let mut delivered = 0;
+        while let Some(event) = rx.recv().await {
+            delivered += usize::from(matches!(event, Event::Skills(_)));
+        }
+        pump.await.unwrap();
+        // The interface still gets every list.
+        assert_eq!(delivered, 4);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let journaled = text
+            .lines()
+            .filter(|line| line.contains(r#""type":"skills""#))
+            .count();
+        assert_eq!(journaled, 2, "{text}");
     }
     #[tokio::test]
     async fn a_closed_receiver_is_not_a_delivery() {
