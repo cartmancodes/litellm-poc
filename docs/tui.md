@@ -519,10 +519,11 @@ permission checks. `/mode` shows each description. Octet has not checked
 MCP tools: whether a tool from a trusted `.agents/mcp_config.json`, or from
 an MCP server you set up for all workspaces, asks first in `ask` or
 `accept-edits` is unknown, and the check below does not cover such a tool.
-In `ask` and `accept-edits`, a subagent's approval requests never reach
-Octet, so Octet says
-once per turn when Antigravity starts one: what it must ask for waits and does
-not run.
+In `ask` and `accept-edits`, a subagent's commands and edits still ask.
+Depending on the Antigravity version, its request either comes to Octet as an
+approval (1.5.21) or waits unseen and does not run (1.5.5). Either way nothing
+it must ask for runs unasked. Octet says so once per turn when Antigravity
+starts a subagent.
 
 Octet checks that Antigravity asks, and the check comes after the fact: once
 a call has run without asking, Octet cancels the turn. This applies to a

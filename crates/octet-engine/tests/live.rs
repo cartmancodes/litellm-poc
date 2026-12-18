@@ -7572,8 +7572,9 @@ async fn antigravity_a_permission_asked_while_cancelling_does_not_trip() {
 }
 /// What Octet says when Antigravity starts a subagent in an asking mode.
 const AGY_SUBAGENT_NOTICE: &str = concat!(
-    "Antigravity started a subagent. Its approval requests never reach Octet, so what it must ask for ",
-    "waits and does not run. In auto, Antigravity's own checker decides"
+    "Antigravity started a subagent. Its commands and edits still ask: depending on the Antigravity ",
+    "version, a request comes here as an approval or waits unseen and does not run. In auto, ",
+    "Antigravity's own checker decides"
 );
 #[tokio::test]
 async fn antigravity_a_subagent_is_reported_once_in_the_asking_modes() {

@@ -17,8 +17,9 @@ const SUBAGENT_TOOL: &str = "invoke_subagent";
 
 /// What Octet says when Antigravity starts a subagent while the mode asks.
 pub(super) const SUBAGENT_NOTICE: &str = concat!(
-    "Antigravity started a subagent. Its approval requests never reach Octet, so what it must ask for ",
-    "waits and does not run. In auto, Antigravity's own checker decides"
+    "Antigravity started a subagent. Its commands and edits still ask: depending on the Antigravity ",
+    "version, a request comes here as an approval or waits unseen and does not run. In auto, ",
+    "Antigravity's own checker decides"
 );
 
 /// A tool call of the running turn, as its first frame named it.

@@ -349,6 +349,10 @@ Claude Code and Codex CLIs.
 - A `!` command stopped by its time limit names that limit.
 - Release builds are about 40% smaller (thin LTO, stripped symbols).
 - The protocol gate moved to its own `octet-gate` crate.
+- What Octet says about an Antigravity subagent (its notice, and the `ask` and
+  `accept-edits` descriptions) is true on every checked version: its
+  requests come to Octet as approvals (1.5.21) or wait unseen and do not run
+  (1.5.5).
 - Octet says once per process, not on every connection, that it has not been
   checked against the running Antigravity version; one TUI run showed it 7
   times.

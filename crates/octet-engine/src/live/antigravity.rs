@@ -44,10 +44,12 @@ pub(super) const PROVIDER: Provider = Provider {
     modes: [
         concat!(
             "Antigravity asks before commands and edits; reads inside the workspace never ask; ",
-            "a subagent's requests never reach Octet; Octet has not checked MCP tools (mode default)"
+            "a subagent's requests reach Octet or, by Antigravity version, wait unseen and do not run; ",
+            "Octet has not checked MCP tools (mode default)"
         ),
         concat!(
-            "Edits proceed; commands and other actions ask; a subagent's requests never reach Octet; ",
+            "Edits proceed; commands and other actions ask; a subagent's requests reach Octet or, ",
+            "by Antigravity version, wait unseen and do not run; ",
             "Octet has not checked MCP tools (mode accept-edits)"
         ),
         concat!(
@@ -1246,8 +1248,10 @@ mod tests {
             PROVIDER.modes,
             [
                 "Antigravity asks before commands and edits; reads inside the workspace never ask; \
-                 a subagent's requests never reach Octet; Octet has not checked MCP tools (mode default)",
-                "Edits proceed; commands and other actions ask; a subagent's requests never reach Octet; \
+                 a subagent's requests reach Octet or, by Antigravity version, wait unseen and do not run; \
+                 Octet has not checked MCP tools (mode default)",
+                "Edits proceed; commands and other actions ask; a subagent's requests reach Octet or, \
+                 by Antigravity version, wait unseen and do not run; \
                  Octet has not checked MCP tools (mode accept-edits)",
                 "Antigravity's own checker and sandbox decide; it asks rarely \
                  (network and delete commands ran unasked when tested) (mode auto)",
