@@ -1369,6 +1369,27 @@ async fn export_after_a_reconnect_holds_the_whole_conversation_shown() {
     assert_eq!(read(&workspace.path().join("fresh.jsonl")), read(&second));
 }
 #[tokio::test]
+async fn a_torn_journal_tail_never_runs_into_the_next_journal() {
+    let workspace = octet_testkit::TempDir::new("octet-export-torn");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let torn = workspace.path().join("session-1.jsonl");
+    let next = workspace.path().join("session-2.jsonl");
+    // A journal cut off mid-record, as a crash can leave it.
+    std::fs::write(&torn, "{\"type\":\"session\",\"seq\":0}\n{\"type\":\"te").unwrap();
+    std::fs::write(&next, "{\"type\":\"session\",\"seq\":0}\n").unwrap();
+    let config = Config::new(Engine::CODEX, "codex", workspace.path());
+    let mut app = App::new(&config, torn);
+    app.composer.root = workspace.path().to_path_buf();
+    app.connection(&config, next);
+    let action = command(&mut app, "/export saved.jsonl").await;
+    run_job(&mut app, action).await;
+    let saved = std::fs::read_to_string(workspace.path().join("saved.jsonl")).unwrap();
+    assert_eq!(
+        saved,
+        "{\"type\":\"session\",\"seq\":0}\n{\"type\":\"te\n{\"type\":\"session\",\"seq\":0}\n"
+    );
+}
+#[tokio::test]
 async fn reconnecting_commands_share_one_guard() {
     for line in ["/model other", "/effort high", "/mode full-access"] {
         let mut busy = app();

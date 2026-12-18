@@ -132,46 +132,85 @@ impl Job {
     }
 }
 
-/// Writes `journals` to a new file at `path`, one after another: the first
-/// as `octet_core::export_journal` copies it, then each later one appended
-/// as it is now. A failure leaves no file.
+/// Writes `journals` to a new owner-only file at `path` (never an existing
+/// one, nor through a link), one after another through that one handle. Each
+/// is copied as far as it reached when the export began, and a part whose last
+/// record was cut short gets a newline, so the next part's records start on
+/// their own lines. A failure leaves no file.
 async fn export_all(journals: &[PathBuf], path: &Path) -> Result<(), ExportError> {
-    let Some((first, later)) = journals.split_first() else {
-        return Ok(());
-    };
-    octet_core::export_journal(first, path).await?;
-    for journal in later {
-        if let Err(error) = append(journal, path).await {
-            let _ = tokio::fs::remove_file(path).await;
-            return Err(error);
+    let read = |source: &Path| {
+        let source = source.to_owned();
+        move |error| ExportError::Read {
+            path: source,
+            error,
         }
+    };
+    // The snapshot: every journal's size, before any copying.
+    let mut parts = Vec::with_capacity(journals.len());
+    for journal in journals {
+        let input = tokio::fs::File::open(journal)
+            .await
+            .map_err(read(journal))?;
+        let size = input.metadata().await.map_err(read(journal))?.len();
+        parts.push((journal, input, size));
     }
-    Ok(())
+    let mut output =
+        octet_store::create_private(path)
+            .await
+            .map_err(|error| ExportError::Create {
+                path: path.to_owned(),
+                error,
+            })?;
+    let copied = copy_parts(parts, &mut output).await;
+    if copied.is_err() {
+        // A partial copy would look like a real export, and a retry to the
+        // same path would then fail.
+        drop(output);
+        let _ = tokio::fs::remove_file(path).await;
+    }
+    copied.map_err(|(source, error)| match source {
+        Some(source) => ExportError::Read {
+            path: source.to_owned(),
+            error,
+        },
+        None => ExportError::Write {
+            path: path.to_owned(),
+            error,
+        },
+    })
 }
 
-/// Appends `source`, as it is now, to `target`.
-async fn append(source: &Path, target: &Path) -> Result<(), ExportError> {
+/// Copies each part to `output`, a newline first where the part before it did
+/// not end with one. An error names the journal it came from, or none for a
+/// write.
+async fn copy_parts<'a>(
+    parts: Vec<(&'a PathBuf, tokio::fs::File, u64)>,
+    output: &mut tokio::fs::File,
+) -> Result<(), (Option<&'a Path>, std::io::Error)> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let read = |error| ExportError::Read {
-        path: source.to_owned(),
-        error,
-    };
-    let write = |error| ExportError::Write {
-        path: target.to_owned(),
-        error,
-    };
-    let input = tokio::fs::File::open(source).await.map_err(read)?;
-    let size = input.metadata().await.map_err(read)?.len();
-    let mut output = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(target)
-        .await
-        .map_err(write)?;
-    tokio::io::copy(&mut input.take(size), &mut output)
-        .await
-        .map_err(write)?;
-    output.flush().await.map_err(write)?;
-    output.sync_data().await.map_err(write)
+    let written = |error| (None, error);
+    let mut last = None;
+    let mut buffer = vec![0; 64 * 1024];
+    for (journal, input, size) in parts {
+        if last.is_some_and(|byte| byte != b'\n') {
+            output.write_all(b"\n").await.map_err(written)?;
+            last = Some(b'\n');
+        }
+        let mut input = input.take(size);
+        loop {
+            let n = input
+                .read(&mut buffer)
+                .await
+                .map_err(|error| (Some(journal.as_path()), error))?;
+            if n == 0 {
+                break;
+            }
+            output.write_all(&buffer[..n]).await.map_err(written)?;
+            last = Some(buffer[n - 1]);
+        }
+    }
+    output.flush().await.map_err(written)?;
+    output.sync_data().await.map_err(written)
 }
 
 /// The job running off the loop.
