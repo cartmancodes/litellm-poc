@@ -857,7 +857,7 @@ fn agy_script_logging(frames: &[Value], log: bool) -> String {
 
 /// The options Antigravity reports: the gate's model, level and `default`.
 fn agy_options() -> Value {
-    json!([{"id":"model","currentValue":"gemini-3.8-flash"},
+    json!([{"id":"model","currentValue":"gemini-helium"},
         {"id":"thought_level","currentValue":"low"},{"id":"mode","currentValue":"default"}])
 }
 
@@ -942,6 +942,29 @@ fn the_gate_launches_antigravity_as_octet_does_in_a_scratch_home_it_removes() {
         "no account details: {text}"
     );
     assert_eq!(gate_folders_left(root.path()), Vec::<String>::new());
+}
+
+#[test]
+fn antigravity_refuses_a_model_the_session_does_not_offer_naming_those_it_does() {
+    let root = octet_testkit::TempDir::new("octet-gate-agy-model");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let options = json!([{"id":"model","currentValue":"gemini-a","options":[
+        {"value":"gemini-a","name":"A"},{"value":"gemini-b","name":"B"}]}]);
+    let frames = [
+        json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,
+            "agentInfo":{"name":"Antigravity ACP Server","version":"1.5.21"}}}),
+        json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":options}}),
+    ];
+    let (code, evidence) = probe_in(root.path(), "antigravity", "simple", &agy_script(&frames));
+    let evidence = evidence.unwrap();
+    assert_eq!(code, Some(1), "{evidence}");
+    assert_eq!(
+        evidence["status"],
+        "failed: Antigravity does not offer the model gemini-helium; it offers \
+         gemini-a, gemini-b (choose one with --model)"
+    );
+    let sent = std::fs::read_to_string(root.path().join("stdin")).unwrap();
+    assert!(!sent.contains("set_config_option"), "{sent}");
 }
 
 #[test]

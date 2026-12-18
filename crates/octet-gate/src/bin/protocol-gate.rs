@@ -44,8 +44,9 @@ const SCENARIOS: [&str; 17] = [
     "subagent",
     "command-expansion",
 ];
-/// The scenarios Antigravity runs, on `gemini-3.8-flash` at thinking level
-/// `low` (see `octet_gate::antigravity`).
+/// The scenarios Antigravity runs, on `--model` or
+/// `antigravity::DEFAULT_MODEL`, at thinking level `low` where the model
+/// offers it (see `octet_gate::antigravity`).
 const ANTIGRAVITY_SCENARIOS: [&str; 10] = [
     "initialize",
     "simple",
@@ -86,6 +87,9 @@ struct Opt {
     workdir: Option<PathBuf>,
     output: Option<PathBuf>,
     timeout: Duration,
+    /// The model the scenario runs on: `--model`, or the engine's own
+    /// default for the gate; `None` takes the vendor's default.
+    model: Option<String>,
 }
 /// The gate's options, from the process's arguments.
 fn options() -> Result<Opt, &'static str> {
@@ -100,6 +104,7 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
     let mut workdir = None;
     let mut output = None;
     let mut seconds = None;
+    let mut model = None;
     let mut words = args.into_iter();
     while let Some(flag) = words.next() {
         let val = words.next().ok_or("flag requires value")?;
@@ -110,6 +115,8 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
             "--workdir" => workdir = Some(PathBuf::from(val)),
             "--output" => output = Some(PathBuf::from(val)),
             "--timeout" => seconds = Some(val.parse().map_err(|_| "invalid timeout")?),
+            "--model" if model_id(&val) => model = Some(val),
+            "--model" => return Err("--model needs a model ID"),
             _ => return Err("unknown flag"),
         }
     }
@@ -151,6 +158,13 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
     if !supported {
         return Err("scenario is unsupported by selected engine");
     }
+    let model = if engine == Engine::ANTIGRAVITY {
+        Some(model.unwrap_or_else(|| antigravity::DEFAULT_MODEL.to_owned()))
+    } else if model.is_some() {
+        return Err("--model applies to antigravity only");
+    } else {
+        None
+    };
     let binary = binary.unwrap_or_else(|| PathBuf::from(engine.provider().default_binary));
     Ok(Opt {
         engine,
@@ -159,7 +173,16 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
         workdir,
         output,
         timeout: Duration::from_secs(seconds),
+        model,
     })
+}
+
+/// Whether `id` can name a model: 1 to 256 characters, none of them white
+/// space or a control character, not starting with `-`.
+fn model_id(id: &str) -> bool {
+    (1..=256).contains(&id.len())
+        && !id.starts_with('-')
+        && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// The scenario's workspace. A temporary one is removed when this drops, on
@@ -1662,7 +1685,8 @@ async fn run_antigravity(
     cwd: &Path,
     deadline: Instant,
 ) -> (String, Evidence, bool, Value) {
-    let run = antigravity::run(&opt.binary, &opt.scenario, cwd, deadline).await;
+    let model = opt.model.as_deref().unwrap_or(antigravity::DEFAULT_MODEL);
+    let run = antigravity::run(&opt.binary, (&opt.scenario, model), cwd, deadline).await;
     (run.status, run.evidence, run.cleaned, run.extra)
 }
 
@@ -1871,6 +1895,37 @@ mod tests {
         assert_eq!(antigravity.binary, PathBuf::from("agy"));
         let claude = parsed("--engine claude --scenario initialize").unwrap();
         assert_eq!(claude.binary, PathBuf::from("claude"));
+    }
+
+    #[test]
+    fn antigravity_runs_on_the_model_flag_or_one_it_offers_today() {
+        let model = |line: &str| parsed(line).unwrap().model;
+        assert_eq!(
+            model("--engine antigravity --scenario simple").as_deref(),
+            Some(antigravity::DEFAULT_MODEL)
+        );
+        assert_eq!(
+            model("--engine antigravity --scenario simple --model gemini-4-hydrogen").as_deref(),
+            Some("gemini-4-hydrogen")
+        );
+        let words = |model: &str| {
+            [
+                "--engine",
+                "antigravity",
+                "--scenario",
+                "simple",
+                "--model",
+                model,
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        };
+        assert_eq!(parse(words("")).err(), Some("--model needs a model ID"));
+        assert_eq!(parse(words("-x")).err(), Some("--model needs a model ID"));
+        assert_eq!(
+            parse(words("gemini helium")).err(),
+            Some("--model needs a model ID")
+        );
     }
 
     #[test]

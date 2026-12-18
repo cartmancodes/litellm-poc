@@ -22,9 +22,11 @@ use std::{
 };
 use tokio::time::Instant;
 
-/// The model every scenario runs on.
-const MODEL: &str = "gemini-3.8-flash";
-/// The thinking level every scenario runs at.
+/// The model every scenario runs on unless `--model` names another: one
+/// `agy` 1.5.21 offers, its default and the quicker of its two at a turn
+/// that asks for a command.
+pub const DEFAULT_MODEL: &str = "gemini-helium";
+/// The thinking level every scenario runs at, where the model offers it.
 const LEVEL: &str = "low";
 /// Antigravity's mode for Octet's `ask`, the mode every scenario runs in.
 const MODE: &str = "default";
@@ -567,6 +569,8 @@ struct Turn {
 struct Client<'a> {
     gate: &'a mut GateProcess,
     scenario: &'a str,
+    /// The model the scenario runs on.
+    model: &'a str,
     cwd: &'a Path,
     /// Octet's settings folder for the modes that ask.
     review: &'a Path,
@@ -581,7 +585,7 @@ impl<'a> Client<'a> {
     /// A connection on `gate` with no session yet.
     fn new(
         gate: &'a mut GateProcess,
-        scenario: &'a str,
+        (scenario, model): (&'a str, &'a str),
         cwd: &'a Path,
         review: &'a Path,
         seen: &'a mut Seen,
@@ -589,6 +593,7 @@ impl<'a> Client<'a> {
         Self {
             gate,
             scenario,
+            model,
             cwd,
             review,
             seen,
@@ -827,11 +832,17 @@ impl<'a> Client<'a> {
         Ok(options)
     }
 
-    /// Sets the model and the thinking level, and the mode unless the
-    /// options already report it.
-    async fn configure(&mut self) -> Result<(), Stop> {
-        self.set("model", MODEL).await?;
-        let mut options = self.set("thought_level", LEVEL).await?;
+    /// Sets the model, which the session's `options` must offer when they
+    /// list models, then the thinking level where the model offers it, and
+    /// the mode unless the options already report it.
+    async fn configure(&mut self, options: &Value) -> Result<(), Stop> {
+        if let Some(why) = unoffered_model(options, self.model) {
+            return Err(Stop::Failed(why));
+        }
+        let mut options = self.set("model", self.model).await?;
+        if level_offered(&options, LEVEL) {
+            options = self.set("thought_level", LEVEL).await?;
+        }
         if current(&options, "mode") != MODE {
             options = self.set("mode", MODE).await?;
         }
@@ -901,8 +912,8 @@ impl<'a> Client<'a> {
         if self.scenario == "initialize" {
             return Ok(());
         }
-        self.open(None).await?;
-        self.configure().await?;
+        let options = self.open(None).await?;
+        self.configure(&options).await?;
         match self.scenario {
             "simple" => {
                 let reply = self
@@ -1088,7 +1099,7 @@ impl<'a> Client<'a> {
             "thought_level": current(&options, "thought_level"),
             "mode": current(&options, "mode"),
         });
-        self.configure().await?;
+        self.configure(&options).await?;
         self.recall().await
     }
 }
@@ -1109,6 +1120,47 @@ fn subagent_waiting(reply: &str) -> bool {
     reported_state(reply) == Some("waiting_for_input")
 }
 
+/// The values `options` list for option `id`; empty when it lists none.
+fn offered<'v>(options: &'v Value, id: &str) -> Vec<&'v str> {
+    options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["id"] == id)
+        .and_then(|option| option["options"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|choice| choice["value"].as_str())
+        .collect()
+}
+
+/// Why `model` cannot run when the session's `options` list the models it
+/// offers and `model` is not one, naming those it offers; `None` when it is,
+/// or when the options list none.
+fn unoffered_model(options: &Value, model: &str) -> Option<String> {
+    let models = offered(options, "model");
+    (!models.is_empty() && !models.contains(&model)).then(|| {
+        let listed: Vec<String> = models.iter().take(32).map(|m| scrub(m, 64)).collect();
+        format!(
+            "Antigravity does not offer the model {}; it offers {} (choose one with --model)",
+            scrub(model, 64),
+            listed.join(", ")
+        )
+    })
+}
+
+/// Whether the model `options` report has thinking level `level`: it has
+/// a `thought_level` option that lists `level`, or lists no values.
+fn level_offered(options: &Value, level: &str) -> bool {
+    let has_option = options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|option| option["id"] == "thought_level");
+    let levels = offered(options, "thought_level");
+    has_option && (levels.is_empty() || levels.contains(&level))
+}
+
 /// The `currentValue` `options` report for option `id`; empty when absent.
 fn current<'v>(options: &'v Value, id: &str) -> &'v str {
     options
@@ -1123,7 +1175,12 @@ fn current<'v>(options: &'v Value, id: &str) -> &'v str {
 /// Runs `scenario` against `binary` in `cwd`, by `deadline`: one process,
 /// and for `resume` a second. The scratch folder is removed before this
 /// returns, whatever the outcome.
-pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -> Run {
+pub async fn run(
+    binary: &Path,
+    (scenario, model): (&str, &str),
+    cwd: &Path,
+    deadline: Instant,
+) -> Run {
     let scratch = match Scratch::create() {
         Ok(scratch) => scratch,
         Err(why) => {
@@ -1138,7 +1195,13 @@ pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -
     let mut seen = Seen::default();
     let mut extra = json!({});
     let (result, evidence, cleaned) = run_in(
-        &scratch, binary, scenario, cwd, deadline, &mut seen, &mut extra,
+        &scratch,
+        binary,
+        (scenario, model),
+        cwd,
+        deadline,
+        &mut seen,
+        &mut extra,
     )
     .await;
     let mut seen_json = seen.to_json();
@@ -1165,7 +1228,7 @@ pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -
 async fn run_in(
     scratch: &Scratch,
     binary: &Path,
-    scenario: &str,
+    (scenario, model): (&str, &str),
     cwd: &Path,
     deadline: Instant,
     seen: &mut Seen,
@@ -1226,7 +1289,7 @@ async fn run_in(
         Err(error) => return failed(error.to_string()),
     };
     let settings_folder = review(scratch);
-    let mut result = Client::new(&mut gate, scenario, cwd, &settings_folder, seen)
+    let mut result = Client::new(&mut gate, (scenario, model), cwd, &settings_folder, seen)
         .first()
         .await;
     let mut evidence = gate.evidence().clone();
@@ -1253,7 +1316,7 @@ async fn run_in(
         Ok(second) => second,
         Err(error) => return (Err(Stop::Failed(error.to_string())), evidence, cleaned),
     };
-    let mut result = Client::new(&mut second, scenario, cwd, &settings_folder, seen)
+    let mut result = Client::new(&mut second, (scenario, model), cwd, &settings_folder, seen)
         .reopen(&first)
         .await;
     evidence.add_resumed(second.evidence());
@@ -1474,6 +1537,52 @@ mod tests {
         ] {
             assert!(!subagent_waiting(reply), "{reply:?}");
         }
+    }
+
+    /// Options whose `id` lists `values`, at the first.
+    fn listing(id: &str, values: &[&str]) -> Value {
+        let choices: Vec<Value> = values
+            .iter()
+            .map(|value| json!({"value": value, "name": value}))
+            .collect();
+        json!([{"id": id, "currentValue": values.first(), "options": choices}])
+    }
+
+    #[test]
+    fn a_model_the_session_does_not_offer_is_refused_with_the_ones_it_does() {
+        let options = listing("model", &["gemini-helium", "gemini-4-hydrogen"]);
+        assert_eq!(unoffered_model(&options, "gemini-helium"), None);
+        assert_eq!(
+            unoffered_model(&options, "gemini-3.8-flash").as_deref(),
+            Some(
+                "Antigravity does not offer the model gemini-3.8-flash; it offers \
+                 gemini-helium, gemini-4-hydrogen (choose one with --model)"
+            )
+        );
+        // Without a list there is nothing to check against: setting the
+        // model is what tells.
+        let unlisted = json!([{"id": "model", "currentValue": "gemini-helium"}]);
+        assert_eq!(unoffered_model(&unlisted, "anything"), None);
+        assert_eq!(unoffered_model(&json!([]), "anything"), None);
+    }
+
+    #[test]
+    fn the_default_model_is_one_antigravity_offers_today() {
+        assert_eq!(DEFAULT_MODEL, "gemini-helium");
+    }
+
+    #[test]
+    fn the_thinking_level_is_set_only_where_the_model_offers_it() {
+        assert!(level_offered(
+            &listing("thought_level", &["low", "high"]),
+            LEVEL
+        ));
+        assert!(!level_offered(&listing("thought_level", &["high"]), LEVEL));
+        // Listed without its values: set it, and the reply says.
+        let unlisted = json!([{"id": "thought_level", "currentValue": "high"}]);
+        assert!(level_offered(&unlisted, LEVEL));
+        // A model without levels.
+        assert!(!level_offered(&listing("model", &["m"]), LEVEL));
     }
 
     #[test]

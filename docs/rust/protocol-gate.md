@@ -17,8 +17,11 @@ opencode session a run opens is deleted afterwards
 (`opencode session delete`), whatever the outcome, so your opencode history
 keeps none of them.
 
-Antigravity scenarios run on `gemini-3.8-flash` at thinking level `low`, in
-Antigravity's mode `default` (Octet's `ask`). Each run makes a second
+Antigravity scenarios run on `gemini-helium` (or the model `--model` names)
+at thinking level `low` where the model offers it, in Antigravity's mode
+`default` (Octet's `ask`). `gemini-helium` is one of the two models `agy`
+1.5.21 offers, its default, and the quicker of the two at a turn that asks
+for a command. Each run makes a second
 temporary folder, owner-only, beside the workspace: `octet-data/` (Octet's
 data directory) and `gemini-home/`. The gate prepares the launch as Octet
 does (`antigravity_prepare`, reading "the user's" settings from
@@ -48,7 +51,8 @@ or directly, with every option:
 ```sh
 scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   --engine claude --scenario simple \
-  [--binary PATH] [--workdir NEW_DIR] [--output FILE] [--timeout SECONDS]
+  [--binary PATH] [--workdir NEW_DIR] [--output FILE] [--timeout SECONDS] \
+  [--model ID]
 ```
 
 - **`--binary`:** the CLI to run; by default the provider's own command on
@@ -58,6 +62,9 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   temporary one, removed when the run ends, whatever its outcome. It must
   not exist yet.
 - **`--output`:** also write the evidence to this file.
+- **`--model`:** the model the scenarios run on (Antigravity only; by
+  default `gemini-helium`). A vendor retires models, so when a pinned one
+  goes, name one it offers today.
 - **`--timeout`:** 1–300 seconds for the scenario; 90 by default, except
   Antigravity's `lockdown`, `resume` and `compact` (180) and `subagent`
   (240).
@@ -139,9 +146,13 @@ something (kind `execute`, `edit`, `delete` or `move`) and completes without
 a permission request fails the run, and any request the scenario does not
 handle gets Octet's own reply (`antigravity_stray_reply`: a permission
 request is rejected). Every scenario but `initialize` (which opens no
-session) sets the model and the thinking level right after opening the
-session, and the mode to `default` unless the session already reports it; a refusal, or a reply that does not confirm the
-value, fails the run with what Antigravity said.
+session) sets the model right after opening the session, then the
+thinking level `low` if the model offers it, and the mode to `default`
+unless the session already reports it; a refusal, or a reply that does not
+confirm the value, fails the run with what Antigravity said. When the
+session lists the models it offers and the gate's model is not one, the run
+fails before setting anything, naming the models on offer
+(`failed: Antigravity does not offer the model …; it offers …`).
 
 - **`simple`** asks for `READY` and passes if the reply is that word and the
   prompt ends `end_turn`.
