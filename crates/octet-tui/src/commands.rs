@@ -219,6 +219,14 @@ fn effort_command(app: &mut App, vendor: &dyn Vendor, argument: &str) -> Action 
         let provider = app.conn.engine.provider();
         if provider.effort_live && !provider.offline && vendor.send(Command::DescribeEffort).is_ok()
         {
+            // The session holds commands behind a pending switch: its answer
+            // comes once the switch resolves.
+            if let Some(target) = app.conn.mode_pending {
+                app.note(format!(
+                    "The switch to {} is pending: /effort will answer once it completes",
+                    target.label()
+                ));
+            }
             return Action::Continue;
         }
         let current = app.conn.effort.as_deref().unwrap_or("vendor default");

@@ -815,6 +815,23 @@ async fn slash_queue_lists_and_clears() {
     assert!(app.composer.queue.is_empty());
 }
 #[tokio::test]
+async fn effort_alone_says_it_waits_while_a_mode_switch_is_pending() {
+    let mut app = app();
+    // The session holds commands behind a pending mode switch: it will answer
+    // once the switch resolves, and the line must not just vanish.
+    app.conn.mode_pending = Some(octet_core::Mode::Ask);
+    assert_eq!(sends(&mut app, "/effort").await, [Command::DescribeEffort]);
+    let shown = app.entries_text();
+    assert!(
+        shown.contains("switch to ask is pending") && shown.contains("answer once it completes"),
+        "{shown}"
+    );
+    // With no switch pending, the session answers at once: nothing is said.
+    let mut idle = crate::test_support::app_for(octet_core::Engine::CODEX);
+    assert_eq!(sends(&mut idle, "/effort").await, [Command::DescribeEffort]);
+    assert!(!idle.entries_text().contains("is pending"));
+}
+#[tokio::test]
 async fn effort_command_shows_and_sets() {
     let mut app = app();
     // A provider that takes effort live is asked what is in force and on offer.
