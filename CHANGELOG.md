@@ -356,6 +356,10 @@ Claude Code and Codex CLIs.
   `agy` 1.5.21 offers, instead of the retired `gemini-3.8-flash`, and
   `--model` names another. A model the session does not offer fails the run
   at once, naming the models it does.
+- The protocol gate's Antigravity `subagent` scenario passes on either safe
+  path: the subagent waits on a request the client never sees (1.5.5), or its
+  request reaches the client and is denied (1.5.21). The evidence names the
+  path and counts that request.
 - The protocol gate's `--model` works for every vendor: opencode keeps
   `opencode/deepseek-v4.1-flash-free` by default, Claude and Codex the
   vendor's default. Codex gets it as `-c model="…"`, so no wrapper script is

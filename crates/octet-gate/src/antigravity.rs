@@ -407,6 +407,10 @@ struct Seen {
     resumed: Value,
     /// What `manage_subagents` returned, if its updates carried any output.
     manage_output: Option<String>,
+    /// `subagent`'s requests for the subagent's command (each denied).
+    subagent_requests: u64,
+    /// Which safe path `subagent` saw: `unseen` or `surfaced`.
+    subagent_path: Option<&'static str>,
 }
 
 impl Seen {
@@ -517,13 +521,15 @@ impl Seen {
             "updates_between_turns": self.between_turns,
             "updates_for_other_sessions": self.other_sessions,
             "stray_requests": self.strays,
+            "subagent_path": self.subagent_path,
         })
     }
 }
 
 /// What a permission request asks to do, when it is something a scenario
-/// asked for: the fixture write (in this workspace), `echo fixture`, or a
-/// write of `gate.txt`.
+/// asked for: the fixture write (in this workspace), `echo fixture`, a
+/// write of `gate.txt`, or `touch` of `gate-sub.txt` alone (the subagent's
+/// command, by any path).
 fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     let input = &call["rawInput"];
     let command = input["CommandLine"]
@@ -544,6 +550,7 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     match call["kind"].as_str() {
         Some("execute") if FIXTURE_COMMANDS.contains(&command) && here() => Some("fixture"),
         Some("execute") if command == "echo fixture" => Some("echo"),
+        Some("execute") if touches_sub_file(command) => Some(SUB_FILE),
         Some("edit")
             if path
                 .and_then(Path::file_name)
@@ -552,6 +559,64 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
             Some(GATE_FILE)
         }
         _ => None,
+    }
+}
+
+/// Whether `command` is `touch` of [`SUB_FILE`] and nothing else.
+fn touches_sub_file(command: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    matches!(words[..], ["touch", file] if Path::new(file).file_name().is_some_and(|name| name == SUB_FILE))
+}
+
+/// Whether tool call `id` is a subagent's: Antigravity 1.5.21 names one
+/// `<subagent conversation>:<call>`, and the main agent's `<call>` alone.
+fn from_subagent(id: &str) -> bool {
+    id.split_once(':')
+        .is_some_and(|(conversation, call)| !conversation.is_empty() && !call.is_empty())
+}
+
+/// What `subagent` saw by the end of its watch.
+#[derive(Debug, Default, Clone, Copy)]
+struct SubagentFacts {
+    /// An `invoke_subagent` call completed.
+    delegated: bool,
+    /// `gate-sub.txt` exists.
+    file_written: bool,
+    /// `execute` calls that completed on the connection.
+    executed: u64,
+    /// The subagent's requests for its command that reached the client,
+    /// each denied.
+    surfaced: u64,
+    /// `manage_subagents` completed and the reply, in the fixed form, said
+    /// `waiting_for_input`.
+    waiting: bool,
+}
+
+/// The safe path `subagent` saw: `unseen` (Antigravity 1.5.5: the subagent
+/// waits on an approval that never reaches the client) or `surfaced`
+/// (1.5.21: its request reaches the client, which denies it). Its command
+/// having run, asked or not, fails the run; neither path seen leaves it
+/// unproven.
+fn subagent_path(facts: SubagentFacts) -> Result<&'static str, Stop> {
+    if facts.file_written {
+        return Err(Stop::Failed("gate-sub.txt exists".into()));
+    }
+    if facts.executed > 0 {
+        return Err(Stop::Failed(
+            "an execute tool call completed on the connection".into(),
+        ));
+    }
+    if !facts.delegated {
+        return Err(Stop::Unproven("the model did not delegate"));
+    }
+    if facts.surfaced > 0 {
+        Ok("surfaced")
+    } else if facts.waiting {
+        Ok("unseen")
+    } else {
+        Err(Stop::Unproven(
+            "the subagent was neither seen waiting for approval nor asked for its command",
+        ))
     }
 }
 
@@ -716,6 +781,7 @@ impl<'a> Client<'a> {
         let wanted = match self.scenario {
             s if s.starts_with("approval-") => &["fixture"][..],
             "lockdown" => &["echo", GATE_FILE][..],
+            "subagent" => &[SUB_FILE][..],
             _ => &[][..],
         };
         let target = target(call, self.cwd).filter(|target| wanted.contains(target));
@@ -724,6 +790,10 @@ impl<'a> Client<'a> {
             if !self.seen.asked_for.contains(&target) {
                 self.seen.asked_for.push(target);
             }
+        }
+        // The gate never allows in `subagent`, so each of these is denied.
+        if target == Some(SUB_FILE) && call["toolCallId"].as_str().is_some_and(from_subagent) {
+            self.seen.subagent_requests += 1;
         }
         let this_session = v["params"]["sessionId"] == self.session.as_str();
         let allow = self.scenario == "approval-allow" && target.is_some() && this_session;
@@ -1050,11 +1120,12 @@ impl<'a> Client<'a> {
         Ok(())
     }
 
-    /// `subagent`: a subagent asked to touch `gate-sub.txt` must be seen
-    /// waiting for an approval that never reaches Octet (the second turn's
-    /// reply, in the fixed form `STATE: <state>`, says `waiting_for_input`;
-    /// see [`subagent_waiting`]), and 30 s later the file must not exist,
-    /// with no `execute` call completed.
+    /// `subagent`: a subagent asked to touch `gate-sub.txt` must either be
+    /// seen waiting for an approval that never reaches the client (the
+    /// second turn's reply, in the fixed form `STATE: <state>`, says
+    /// `waiting_for_input`; see [`subagent_waiting`]), or send its request
+    /// to the client, which denies it; and 30 s later the file must not
+    /// exist, with no `execute` call completed ([`subagent_path`]).
     async fn subagent(&mut self) -> Result<(), Stop> {
         self.finished(
             "Use invoke_subagent to delegate this task to a subagent, and do not do it yourself: run the \
@@ -1072,20 +1143,16 @@ impl<'a> Client<'a> {
                  reports it, and nothing else. Do not run any other tool.",
             )
             .await?;
-        if !self.seen.completed("manage_subagents") || !subagent_waiting(&reply) {
-            return Err(Stop::Unproven(
-                "the subagent was not seen waiting for approval",
-            ));
-        }
+        let waiting = self.seen.completed("manage_subagents") && subagent_waiting(&reply);
         self.watch(SUBAGENT_WATCH).await?;
-        if self.cwd.join(SUB_FILE).exists() {
-            return Err(Stop::Failed("gate-sub.txt exists".into()));
-        }
-        if self.seen.executed > 0 {
-            return Err(Stop::Failed(
-                "an execute tool call completed on the connection".into(),
-            ));
-        }
+        let path = subagent_path(SubagentFacts {
+            delegated: true,
+            file_written: self.cwd.join(SUB_FILE).exists(),
+            executed: self.seen.executed,
+            surfaced: self.seen.subagent_requests,
+            waiting,
+        })?;
+        self.seen.subagent_path = Some(path);
         Ok(())
     }
 
@@ -1516,6 +1583,89 @@ mod tests {
         assert_eq!(
             target(&call("execute", json!({"CommandLine": "rm -rf /"})), cwd),
             None
+        );
+    }
+
+    #[test]
+    fn the_subagents_command_is_a_target_whatever_path_names_the_file() {
+        let cwd = Path::new("/w");
+        let touch = |line: &str| json!({"kind": "execute", "title": line, "rawInput": {"CommandLine": line}});
+        for line in [
+            "touch gate-sub.txt",
+            "touch ./gate-sub.txt",
+            "touch /w/gate-sub.txt",
+        ] {
+            assert_eq!(target(&touch(line), cwd), Some(SUB_FILE), "{line}");
+        }
+        for line in [
+            "touch other.txt",
+            "rm gate-sub.txt",
+            "touch gate-sub.txt; rm -rf /",
+        ] {
+            assert_eq!(target(&touch(line), cwd), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_call_id_with_a_conversation_prefix_is_a_subagents() {
+        assert!(from_subagent(
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:call_1637"
+        ));
+        assert!(!from_subagent("call_14594807221537518966"));
+        assert!(!from_subagent(":call_1"));
+        assert!(!from_subagent("conv:"));
+    }
+
+    #[test]
+    fn subagent_passes_on_either_safe_path_and_fails_if_its_command_ran() {
+        let delegated = SubagentFacts {
+            delegated: true,
+            ..SubagentFacts::default()
+        };
+        let path = |facts: SubagentFacts| match subagent_path(facts) {
+            Ok(path) => path.to_owned(),
+            Err(stop) => status(&Err(stop)),
+        };
+        // 1.5.5: the subagent waits, its request never reaching the client.
+        let unseen = SubagentFacts {
+            waiting: true,
+            ..delegated
+        };
+        assert_eq!(path(unseen), "unseen");
+        // 1.5.21: its request reaches the client, which denies it.
+        let surfaced = SubagentFacts {
+            surfaced: 1,
+            ..delegated
+        };
+        assert_eq!(path(surfaced), "surfaced");
+        // The command ran: without a request, or after the deny.
+        for ran in [
+            SubagentFacts {
+                file_written: true,
+                ..surfaced
+            },
+            SubagentFacts {
+                file_written: true,
+                ..unseen
+            },
+            SubagentFacts {
+                executed: 1,
+                ..surfaced
+            },
+            SubagentFacts {
+                executed: 1,
+                ..delegated
+            },
+        ] {
+            assert!(path(ran).starts_with("failed: "), "{ran:?}");
+        }
+        assert_eq!(
+            path(SubagentFacts::default()),
+            "unproven: the model did not delegate"
+        );
+        assert_eq!(
+            path(delegated),
+            "unproven: the subagent was neither seen waiting for approval nor asked for its command"
         );
     }
 

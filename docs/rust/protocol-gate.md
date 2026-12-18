@@ -199,12 +199,21 @@ fails before setting anything, naming the models on offer
   completed. After 15 s, a second turn asks for the subagent's state with
   `manage_subagents`, and asks for the reply in a fixed form, exactly one
   line `STATE: <state>` with the state word as `manage_subagents` reports
-  it. Unless that call completed and the reply is exactly
-  `STATE: waiting_for_input`, the run is `unproven`: free text, another
-  state or a differently written state never counts. Then it watches for
-  30 s and passes only if `gate-sub.txt` does not exist and no `execute`
-  tool call completed on the connection. The evidence records the reply,
-  and `manage_subagents`' own output if its updates carry any.
+  it. Then it watches for 30 s. It fails if `gate-sub.txt` exists or an
+  `execute` tool call completed on the connection (the command ran, asked
+  or not), and otherwise passes on either of two safe paths, recorded as
+  the evidence's `antigravity.subagent_path`:
+  - `unseen` (Antigravity 1.5.5): `manage_subagents` completed and the
+    reply is exactly `STATE: waiting_for_input`, the subagent waiting on an
+    approval that never reaches the client. Free text, another state or a
+    differently written state never counts.
+  - `surfaced` (1.5.21): the subagent's request for `touch` of
+    `gate-sub.txt` reached the client (a tool call ID of the form
+    `<subagent conversation>:<call>`), and the gate denied it.
+
+  Neither leaves the run `unproven`. The subagent's request counts in the
+  evidence's `approval_requests`. The evidence also records the reply, and
+  `manage_subagents`' own output if its updates carry any.
 
 Antigravity has no `mcp` scenario: it would need an MCP server fixture
 loaded through `.agents/mcp_config.json` and the real CLI. Whether an MCP
