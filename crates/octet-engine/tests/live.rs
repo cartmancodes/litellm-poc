@@ -6508,6 +6508,36 @@ async fn antigravity_a_turn_that_ends_with_an_approval_waiting_denies_it() {
     stop(&handle, task).await;
 }
 #[tokio::test]
+async fn antigravity_a_subagents_approval_says_it_comes_from_a_subagent() {
+    // Antigravity 1.5.21 sends a subagent's request on the parent session,
+    // its call ID prefixed with the subagent's conversation ID.
+    let (_dir, mut c) = antigravity(serde_json::Value::Null);
+    let request = agy_permission("s1", "1").replace(
+        r#""toolCallId":"call-1""#,
+        r#""toolCallId":"9e878a70-b81e-4772-9b8c-2411bbaea603:call-1""#,
+    );
+    assert!(request.contains("9e878a70"), "{request}");
+    let mut steps = agy_handshake();
+    steps.push(format!(
+        "{request}\n{}",
+        agy_reply(4, &serde_json::json!({"stopReason": "end_turn"}))
+    ));
+    steps.push(":".to_owned());
+    let (_script, _) = agy_script(&mut c, &steps);
+    let (handle, mut events, task) = spawn(c.clone());
+    wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    let Event::Approval { summary, .. } =
+        wait_for(&mut events, |e| matches!(e, Event::Approval { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(summary.action, "Subagent: Run a shell command");
+    assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+    wait_for(&mut events, |e| matches!(e, Event::Finished { .. })).await;
+    stop(&handle, task).await;
+}
+#[tokio::test]
 async fn antigravity_an_allow_a_request_cannot_take_is_refused_with_a_notice() {
     let (_dir, mut c) = antigravity(serde_json::Value::Null);
     let request = serde_json::json!({"jsonrpc": "2.0", "id": "1", "method": "session/request_permission",

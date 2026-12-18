@@ -22,6 +22,34 @@ pub(super) const SUBAGENT_NOTICE: &str = concat!(
     "Antigravity's own checker decides"
 );
 
+/// `summary` for the approval of `tool_call`, its action starting
+/// "Subagent: " when a subagent asks: Antigravity 1.5.21 names a subagent's
+/// call `<its conversation ID>:<call>`, the conversation ID a UUID, and the
+/// main agent's `<call>` alone.
+pub(super) fn label_subagent(
+    tool_call: &Value,
+    mut summary: crate::live::activity::ApprovalSummary,
+) -> crate::live::activity::ApprovalSummary {
+    let from_subagent = tool_call["toolCallId"]
+        .as_str()
+        .and_then(|id| id.split_once(':'))
+        .is_some_and(|(conversation, call)| uuid_shaped(conversation) && !call.is_empty());
+    if from_subagent {
+        summary.action = format!("Subagent: {}", summary.action);
+    }
+    summary
+}
+
+/// Whether `text` is a UUID's 36 characters: hex digits, dashes after the
+/// 8th, 12th, 16th and 20th.
+fn uuid_shaped(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
+
 /// A tool call of the running turn, as its first frame named it.
 struct Tool {
     /// The tool's name, else its title.
@@ -331,6 +359,34 @@ pub(super) fn is_looser(mode: Mode, than: Mode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_subagents_approval_says_it_comes_from_a_subagent() {
+        use crate::live::activity::ApprovalSummary;
+        let labelled = |id: &str| {
+            let call = serde_json::json!({"toolCallId": id, "kind": "execute"});
+            label_subagent(&call, ApprovalSummary::new("Run a shell command")).action
+        };
+        // Antigravity 1.5.21 names a subagent's call `<its conversation>:<call>`.
+        assert_eq!(
+            labelled("9e878a70-b81e-4772-9b8c-2411bbaea603:call_16379215277493629958"),
+            "Subagent: Run a shell command"
+        );
+        for main in [
+            "call_14594807221537518966",
+            ":call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "not-a-conversation:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+        ] {
+            assert_eq!(labelled(main), "Run a shell command", "{main}");
+        }
+        let unnamed = label_subagent(
+            &serde_json::json!({"kind": "execute"}),
+            ApprovalSummary::new("Run a shell command"),
+        );
+        assert_eq!(unnamed.action, "Run a shell command");
+    }
     use serde_json::json;
 
     #[test]

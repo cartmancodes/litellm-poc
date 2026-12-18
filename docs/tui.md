@@ -521,8 +521,9 @@ an MCP server you set up for all workspaces, asks first in `ask` or
 `accept-edits` is unknown, and the check below does not cover such a tool.
 In `ask` and `accept-edits`, a subagent's commands and edits still ask.
 Depending on the Antigravity version, its request either comes to Octet as an
-approval (1.5.21) or waits unseen and does not run (1.5.5). Either way nothing
-it must ask for runs unasked. Octet says so once per turn when Antigravity
+approval (1.5.21), whose action starts "Subagent:" ("Subagent: Run a shell
+command"), or waits unseen and does not run (1.5.5). Either way nothing it
+must ask for runs unasked. Octet says so once per turn when Antigravity
 starts a subagent.
 
 Octet checks that Antigravity asks, and the check comes after the fact: once
