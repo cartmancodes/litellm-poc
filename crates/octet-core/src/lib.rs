@@ -158,8 +158,13 @@ async fn pump(
             }
             journaled_skills = Some(data.clone());
         }
-        let durable = matches!(event, Event::Finished { .. } | Event::Stopped);
-        let written = timeout(JOURNAL_WRITE, journal.append(kind, data, durable)).await;
+        // A turn's end and the session's are the records that end a session
+        // normally: they may use the room the journal keeps for that.
+        let written = if matches!(event, Event::Finished { .. } | Event::Stopped) {
+            timeout(JOURNAL_WRITE, journal.append_closing(kind, data)).await
+        } else {
+            timeout(JOURNAL_WRITE, journal.append(kind, data, false)).await
+        };
         if !matches!(written, Ok(Ok(()))) {
             let reason = match written {
                 Ok(Err(e)) => e.to_string(),
@@ -471,6 +476,67 @@ mod tests {
             "{}",
             tail[1]["data"]
         );
+    }
+    /// A journal filled to `room` bytes short of the room kept for the
+    /// records that end a session, and its path.
+    async fn nearly_full_journal(dir: &Path, room: u64) -> (Journal, PathBuf) {
+        const LIMIT: u64 = 64 * 1024 * 1024;
+        const CLOSING_ROOM: u64 = 16 * 1024;
+        let mut journal = Journal::create(dir).await.unwrap();
+        let path = journal.path().to_path_buf();
+        let size = || std::fs::metadata(&path).unwrap().len();
+        let chunk = "x".repeat(1024 * 1024);
+        while size() + 2 * 1024 * 1024 < LIMIT {
+            journal.append("text", json!(chunk), false).await.unwrap();
+        }
+        // A record's frame around its text: write one and measure it.
+        let before = size();
+        journal.append("text", json!(""), false).await.unwrap();
+        let frame = size() - before;
+        let fill = LIMIT - CLOSING_ROOM - room - size() - frame;
+        let text = "x".repeat(usize::try_from(fill).unwrap());
+        journal.append("text", json!(text), false).await.unwrap();
+        assert_eq!(size(), LIMIT - CLOSING_ROOM - room);
+        (journal, path)
+    }
+    #[tokio::test]
+    async fn a_session_that_ends_in_the_journals_last_room_ends_normally() {
+        let temp = octet_testkit::TempDir::new("octet-core-last-room");
+        // Too little room left under the kept room for a `finished` record.
+        let (journal, path) = nearly_full_journal(temp.path(), 8).await;
+        let config = Config::new(Engine::DEMO, "demo", temp.path());
+        let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+        let (engine_tx, engine_rx) = mpsc::channel(8);
+        let (tx, mut rx) = mpsc::channel(8);
+        let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        engine_tx
+            .send(Event::Finished {
+                outcome: octet_engine::live::Outcome::Completed,
+            })
+            .await
+            .unwrap();
+        engine_tx.send(Event::Stopped).await.unwrap();
+        drop(engine_tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        tokio::time::timeout(Duration::from_secs(10), pump)
+            .await
+            .expect("the pump stopped")
+            .unwrap();
+        assert!(
+            matches!(events.as_slice(), [Event::Finished { .. }, Event::Stopped]),
+            "{events:?}"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let kinds: Vec<String> = text
+            .lines()
+            .rev()
+            .take(2)
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["type"].to_string())
+            .collect();
+        assert_eq!(kinds, [r#""stopped""#, r#""finished""#]);
     }
     #[tokio::test]
     async fn a_skills_list_is_journaled_only_when_it_changes() {

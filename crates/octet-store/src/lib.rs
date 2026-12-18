@@ -10,9 +10,9 @@ use tokio::{
     io::AsyncWriteExt,
 };
 const LIMIT: u64 = 64 * 1024 * 1024;
-/// The end of the journal that only the records ending a session may use
-/// ([`Journal::append_closing`]), so a journal stopped by its limit still
-/// says why.
+/// The end of the journal that only the records ending a turn or a session
+/// may use ([`Journal::append_closing`]), so a session that ends there ends
+/// normally, and a journal stopped by its limit still says why.
 const CLOSING_ROOM: u64 = 16 * 1024;
 /// The journal record format, written in every record.
 pub const FORMAT: &str = "octet-preview-1";
@@ -103,9 +103,9 @@ impl Journal {
     ) -> io::Result<()> {
         self.write(kind, data, durable, LIMIT - CLOSING_ROOM).await
     }
-    /// Appends, durably, one of the records that end a session (why it
-    /// stopped), which may use the room [`Journal::append`] leaves under the
-    /// limit.
+    /// Appends, durably, one of the records that end a turn or a session
+    /// (`finished`, `stopped`, or why it stopped), which may use the room
+    /// [`Journal::append`] leaves under the limit.
     ///
     /// # Errors
     ///
