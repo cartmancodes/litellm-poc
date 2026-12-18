@@ -1194,13 +1194,16 @@ async fn agy_subagent_asking(id: &str) -> (String, u64, Value) {
         "status":"failed"}));
     // The second prompt's reply waits for the second prompt: the gate reads
     // what arrives during the settle wait, and would take it for nothing.
-    // (`<&0`: a background list's input is otherwise `/dev/null`.)
+    // (Stdin is saved on descriptor 3 first: a background list's stdin is
+    // `/dev/null` in dash, set before the list's own redirections, so `<&0`
+    // inside it would copy `/dev/null`.)
     let frames = agy_frames(vec![delegated, agy_ask("1", &call), refused], 1);
     let second = json!({"jsonrpc":"2.0","id":6,"result":{"stopReason":"end_turn"}});
     let script = agy_script(&frames).replace(
         "cat > \"$dir/stdin\"",
         &format!(
-            "cat <&0 > \"$dir/stdin\" &\n\
+            "exec 3<&0\n\
+             cat <&3 > \"$dir/stdin\" &\n\
              while ! grep -q '\"id\":6,' \"$dir/stdin\" 2>/dev/null; do sleep 0.05; done\n\
              echo '{second}'\nwait"
         ),
