@@ -961,7 +961,9 @@ Reconnection does not load the earlier local transcript into the viewport yet.
 
 Tool activity is journaled as `tool` records, `{id, name, target, phase,
 detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
-and end share an `id`. An `approval` record carries `id`, `detail` and a
+and end share an `id`; a vendor frame that changes nothing a call shows (Antigravity
+repeats a call's running state up to three times) is neither shown nor journaled
+again. An `approval` record carries `id`, `detail` and a
 `summary`, `{action, command, files, cwd, scope}`, the same facts the dialog
 leads with. Claude ends a call when its tool result arrives, so a failure
 shows as soon as the vendor reports it. A `skills` record is written only when

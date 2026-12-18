@@ -372,6 +372,9 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- Each Antigravity tool call produced three identical `tool` running events
+  (announced, waiting for permission, started). Antigravity and opencode now
+  show and journal a call again only when what it shows changes.
 - Identical `skills` lists were journaled again on every mode change and
   reconnect, up to 79% of a short session's journal. A list is now journaled
   only when it differs from the last one the session journaled; the

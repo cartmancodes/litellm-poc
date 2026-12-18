@@ -6260,6 +6260,15 @@ async fn antigravity_approval_allowed_sends_allow() {
     );
 }
 #[tokio::test]
+async fn antigravity_shows_each_change_of_a_tool_call_once() {
+    // Antigravity sends a call's running state again (announced, pending,
+    // in progress) though nothing shown changes.
+    let (_dir, c) = antigravity(serde_json::Value::Null);
+    let (_, tools, _) = agy_answered(c, Some(true)).await;
+    let phases: Vec<ToolPhase> = tools.iter().map(|t| t.phase).collect();
+    assert_eq!(phases, [ToolPhase::Running, ToolPhase::Done], "{tools:?}");
+}
+#[tokio::test]
 async fn antigravity_approval_denied_sends_deny() {
     let (_dir, c) = antigravity(serde_json::Value::Null);
     let (text, tools, _) = agy_answered(c, Some(false)).await;

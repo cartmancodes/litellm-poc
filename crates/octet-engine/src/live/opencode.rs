@@ -150,6 +150,8 @@ pub(super) struct OpencodeProtocol {
     effort: Efforts,
     /// Each tool call's name and target from its first frame, this turn.
     tools: HashMap<String, (String, String)>,
+    /// What each of this turn's tool calls last showed.
+    shown: acp::Shown,
     /// A probe's session is open and its commands are awaited until this
     /// moment; `None` once the probe has been answered.
     probe_wait: Option<Instant>,
@@ -289,6 +291,7 @@ impl Protocol for OpencodeProtocol {
     fn turn_started(&mut self) {
         self.cancel_sent = false;
         self.tools.clear();
+        self.shown.clear();
         self.turn_mode = None;
         self.subtask_stopped = None;
         self.subagent_quiet = None;
@@ -1066,6 +1069,7 @@ impl OpencodeProtocol {
             return Ok(());
         }
         self.tools.clear();
+        self.shown.clear();
         self.subagent_quiet = None;
         if let Some(refusal) = self.subtask_stopped.take() {
             return core.finish_turn(Outcome::Failed, Some(refusal));
@@ -1097,13 +1101,17 @@ impl OpencodeProtocol {
             }
             (name, target)
         };
-        core.emit(Event::Tool(ToolCall {
+        let call = ToolCall {
             id,
             name,
             target,
             phase: acp::tool_phase(&update["status"]),
             detail: acp::content_text(&update["content"]),
-        }))
+        };
+        if self.shown.changed(&call) {
+            core.emit(Event::Tool(call))?;
+        }
+        Ok(())
     }
 }
 

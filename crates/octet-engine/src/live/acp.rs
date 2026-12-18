@@ -5,7 +5,7 @@
 //! prompt.
 use super::{
     ApprovalSummary, DriverError, Event, ImageAttachment, Mode, ModelInfo, Outcome, SkillInfo,
-    ToolPhase,
+    ToolCall, ToolPhase,
     activity::one_line,
     check_inline, limited,
     protocol::{Core, Phase},
@@ -106,6 +106,49 @@ pub(super) fn for_session(frame: &Value, session: &str) -> bool {
 pub(super) fn names_session(frame: &Value, session: &str) -> bool {
     !session.is_empty()
         && frame.pointer("/params/sessionId").and_then(Value::as_str) == Some(session)
+}
+
+/// The most tool calls a turn's [`Shown`] remembers; past it, a call not
+/// remembered is shown whatever it repeats.
+const MAX_SHOWN: usize = 256;
+
+/// What each tool call of the turn last showed, so a frame that changes
+/// nothing shown is not shown again: Antigravity repeats a call's running
+/// state when it is announced, when it waits for permission and when it
+/// starts. Only a digest of each call is kept.
+#[derive(Default)]
+pub(super) struct Shown(HashMap<String, u64>);
+
+impl Shown {
+    /// Whether `call` shows something its ID's last call did not (always,
+    /// for a call without an ID); it is then remembered as shown.
+    pub(super) fn changed(&mut self, call: &ToolCall) -> bool {
+        use std::hash::{Hash, Hasher};
+        if call.id.is_empty() {
+            return true;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&call.name, &call.target, call.phase.as_str(), &call.detail).hash(&mut hasher);
+        let digest = hasher.finish();
+        match self.0.get_mut(&call.id) {
+            Some(last) if *last == digest => false,
+            Some(last) => {
+                *last = digest;
+                true
+            }
+            None => {
+                if self.0.len() < MAX_SHOWN {
+                    self.0.insert(call.id.clone(), digest);
+                }
+                true
+            }
+        }
+    }
+
+    /// Forgets every call: a turn starts or ends.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// A tool call's `status` as its phase: `completed` is done, `failed`
@@ -680,6 +723,29 @@ pub(super) async fn image_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_call_is_shown_again_only_when_it_changes() {
+        let call = |id: &str, phase, detail: &str| ToolCall {
+            id: id.into(),
+            name: "run_command".into(),
+            target: "ls".into(),
+            phase,
+            detail: detail.into(),
+        };
+        let mut shown = Shown::default();
+        assert!(shown.changed(&call("a", ToolPhase::Running, "")));
+        assert!(!shown.changed(&call("a", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("b", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("a", ToolPhase::Running, "output")));
+        assert!(shown.changed(&call("a", ToolPhase::Done, "output")));
+        assert!(!shown.changed(&call("a", ToolPhase::Done, "output")));
+        // A call without an ID cannot be told from another.
+        assert!(shown.changed(&call("", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("", ToolPhase::Running, "")));
+        shown.clear();
+        assert!(shown.changed(&call("a", ToolPhase::Done, "output")));
+    }
 
     /// `configOptions` whose `model` option offers `choices`.
     fn model_options(choices: &Value) -> Value {
