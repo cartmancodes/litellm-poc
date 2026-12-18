@@ -429,10 +429,10 @@ Claude Code and Codex CLIs.
   refused at connect does, and `--print` exits 1. A refusal stops the session
   only before the model has answered on the connection (for Claude a reply, a
   streamed event or a tool's result; for Codex a completed turn on the
-  thread); after that, it fails that turn alone. Claude's refusal was also printed as the reply and again on
-  stderr, and `model_selected` repeated
-  the refused name as if Claude had confirmed it; the refusal is now only
-  the error, and the model is confirmed once Claude answers with it.
+  thread); after that, it fails that turn alone. Claude's refusal was also
+  printed as the reply and again on stderr, and `model_selected` repeated the
+  refused name as if Claude had confirmed it; the refusal is now only the
+  error, and the model is confirmed once Claude answers with it.
 - `--rpc` could not compact: a `/compact` prompt reached Codex as a message,
   and no client saw that a compaction happened. The new RPC command
   `{"type":"compact"}` runs the same compaction as `/compact` and ends with
