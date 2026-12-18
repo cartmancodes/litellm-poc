@@ -6626,6 +6626,7 @@ async fn antigravity_a_subagents_approval_says_it_comes_from_a_subagent() {
     ));
     steps.push(":".to_owned());
     let (_script, _) = agy_script(&mut c, &steps);
+    let cwd = c.cwd.display().to_string();
     let (handle, mut events, task) = spawn(c.clone());
     wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
     handle.send(Command::Prompt("hello".into())).unwrap();
@@ -6634,8 +6635,11 @@ async fn antigravity_a_subagents_approval_says_it_comes_from_a_subagent() {
     else {
         unreachable!()
     };
+    // One approval carries both: the "Subagent:" label and the session's
+    // folder, which Antigravity does not name.
     assert_eq!(summary.action, "Subagent: Run a shell command");
     assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+    assert_eq!(summary.cwd, Some(cwd));
     wait_for(&mut events, |e| matches!(e, Event::Finished { .. })).await;
     stop(&handle, task).await;
 }
