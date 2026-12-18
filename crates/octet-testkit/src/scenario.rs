@@ -20,8 +20,13 @@ pub const APPROVALS_9: &str = "approvals-9";
 pub const FILE_APPROVAL: &str = "file-approval";
 /// Claude: ask for an approval, then cancel the request.
 pub const APPROVAL_CANCEL: &str = "approval-cancel";
+/// Codex: a failed turn that says the thread's model is not supported.
+pub const MODEL_REFUSED: &str = "model-refused";
 /// Codex: a tool with large output.
 pub const BIGTOOL: &str = "bigtool";
+/// Codex: a tool with large output in lines, some quoted, as real command
+/// output is: escaped in the frame.
+pub const BIGTOOL_ESCAPED: &str = "bigtool-escaped";
 /// Codex: output for another thread that must not show, and no turn end.
 /// opencode: the same, for another session.
 pub const CHATTER: &str = "chatter";
@@ -73,7 +78,11 @@ pub const DELTA_FLOOD: &str = "delta-flood";
 pub const SUBAGENT: &str = "subagent";
 /// Claude: a result whose session ID holds an escape sequence.
 pub const ODD_SESSION: &str = "odd-session";
-/// Claude: a local command's reply, whose model is the placeholder `<synthetic>`.
+/// Claude: a reply tagged with an API error other than a refused model, in
+/// a turn that succeeds.
+pub const API_ERROR_REPLY: &str = "api-error-reply";
+/// Claude: a local command's output, then its reply, whose model is the
+/// placeholder `<synthetic>`.
 pub const SYNTHETIC: &str = "synthetic";
 /// Claude: show every inherited variable whose name starts with
 /// `ANTHROPIC_` or `CLAUDE_CODE_`, as `NAME=value` lines in name order: in
@@ -106,6 +115,15 @@ pub const START_HOOK: &str = "start-hook";
 /// Claude launch argument: run a slow `SessionStart` hook whose frames, which
 /// name the session, come after the handshake's reply and before any turn.
 pub const SLOW_START_HOOK: &str = "slow-start-hook";
+
+/// Claude `--model`: a model Claude does not know. Like Claude Code 2.1, it
+/// names it in `init` and refuses it with the turn's first reply, an API
+/// error message (`error: "model_not_found"`), then a failed result.
+pub const CLAUDE_UNKNOWN_MODEL: &str = "claude-unknown-fixture";
+/// Codex `--model`: a model this account cannot use. Like Codex, it opens
+/// the thread on it and fails each turn, saying the model "is not
+/// supported" for the account.
+pub const CODEX_UNSUPPORTED_MODEL: &str = "gpt-unsupported-fixture";
 
 /// Codex `--model`: refuse to open the thread.
 pub const REFUSE_THREAD: &str = "refuse-thread";

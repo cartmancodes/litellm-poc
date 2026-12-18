@@ -193,6 +193,8 @@ pub(super) struct AntigravityProtocol {
     commands: Vec<String>,
     /// This turn's tool calls.
     tools: tools::Tools,
+    /// What each of this turn's tool calls last showed.
+    shown: acp::Shown,
     /// A probe's session is open and its commands are awaited until this
     /// moment; `None` once the probe has been answered.
     probe_wait: Option<Instant>,
@@ -297,6 +299,7 @@ impl Protocol for AntigravityProtocol {
         self.stop_trip = false;
         self.stop_deadline = None;
         self.tools.clear();
+        self.shown.clear();
     }
 
     /// Sends `initialize`, offering no client capabilities.
@@ -923,7 +926,12 @@ impl AntigravityProtocol {
             let known = self.tools.known_target(tool_call);
             self.tools.mark_asked(tool_call, core.mode);
             if core.phase == Phase::InTurn {
-                let (detail, summary) = acp::approval(tool_call, known.as_deref(), PROVIDER.title);
+                let (detail, summary) = acp::approval(
+                    tool_call,
+                    known.as_deref(),
+                    PROVIDER.title,
+                    &core.config.cwd,
+                );
                 let summary = tools::label_subagent(tool_call, summary);
                 return core.queue_approval(v, detail, summary).await;
             }
@@ -989,6 +997,7 @@ impl AntigravityProtocol {
             return Ok(());
         }
         self.tools.clear();
+        self.shown.clear();
         self.stop_deadline = None;
         self.stop_trip = false;
         if let Some(reason) = self.stop_reason.take() {
@@ -1007,7 +1016,10 @@ impl AntigravityProtocol {
     async fn tool(&mut self, core: &mut Core, update: &Value) -> Result<(), DriverError> {
         let (call, stop) = self.tools.frame(update, core.mode);
         let subagent = self.tools.subagent_started(&call.name, core.mode);
-        core.emit(Event::Tool(call))?;
+        // A frame is still judged above when it changes nothing shown.
+        if self.shown.changed(&call) {
+            core.emit(Event::Tool(call))?;
+        }
         if subagent {
             core.emit(Event::Notice(tools::SUBAGENT_NOTICE.to_owned()))?;
         }

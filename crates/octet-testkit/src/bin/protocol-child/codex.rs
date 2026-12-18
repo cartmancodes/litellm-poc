@@ -60,11 +60,14 @@ pub(crate) fn run() {
 /// The `model_reasoning_effort` of the fake's config: the text of
 /// `config-effort` in the working directory `cwd`, or none.
 fn configured_effort(cwd: &Value) -> Value {
-    cwd.as_str()
-        .and_then(|cwd| {
-            std::fs::read_to_string(std::path::Path::new(cwd).join("config-effort")).ok()
-        })
-        .map_or(Value::Null, |effort| json!(effort.trim()))
+    workspace_file(cwd, "config-effort").map_or(Value::Null, |effort| json!(effort))
+}
+
+/// The trimmed text of the file `name` in the working directory `cwd`.
+fn workspace_file(cwd: &Value, name: &str) -> Option<String> {
+    let cwd = cwd.as_str()?;
+    let text = std::fs::read_to_string(std::path::Path::new(cwd).join(name)).ok()?;
+    Some(text.trim().to_owned())
 }
 
 /// Whether the working directory `cwd` holds a file `name`.
@@ -125,8 +128,20 @@ impl CodexFixture {
         };
         // A new thread takes the configured effort, and Codex reports it.
         let effort = configured_effort(&p["cwd"]);
+        // Codex opens a thread on a model it cannot use, and names it.
+        // With no model asked for, a `config-model` file in the workspace is
+        // the model Codex's config names.
+        let configured = p["model"]
+            .is_null()
+            .then(|| workspace_file(&p["cwd"], "config-model"))
+            .flatten();
+        let model = if p["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
+            scenario::CODEX_UNSUPPORTED_MODEL.to_owned()
+        } else {
+            configured.unwrap_or_else(|| "fixture".to_owned())
+        };
         emit(
-            &json!({"id":v["id"],"result":{"thread":{"id":thread},"model":"fixture","sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer,"reasoningEffort":effort}}),
+            &json!({"id":v["id"],"result":{"thread":{"id":thread},"model":model,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer,"reasoningEffort":effort}}),
         );
     }
 
@@ -173,6 +188,10 @@ impl CodexFixture {
         emit(
             &json!({"method":"turn/started","params":{"threadId":"fixture-thread","turn":{"id":self.active}}}),
         );
+        if self.thread_params["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
+            refuse_model(&self.active, scenario::CODEX_UNSUPPORTED_MODEL);
+            return;
+        }
         if !self.fleet_turn(text) {
             self.turn_script(text, v);
         }
@@ -256,9 +275,9 @@ impl CodexFixture {
                     &json!({"id":"permission","method":"item/fileChange/requestApproval","params":{"threadId":"fixture-thread","turnId":active,"itemId":"fc-1"}}),
                 );
             }
-            scenario::BIGTOOL => {
+            scenario::BIGTOOL | scenario::BIGTOOL_ESCAPED => {
                 // One completed command whose output is far larger than the event queue.
-                let output = "x".repeat(6 * 1024 * 1024);
+                let output = big_output(text == scenario::BIGTOOL_ESCAPED);
                 emit(
                     &json!({"method":"item/completed","params":{"threadId":"fixture-thread","turnId":active,"item":{"id":"cmd","type":"commandExecution","command":"cat big","status":"completed","exitCode":0,"aggregatedOutput":output}}}),
                 );
@@ -272,6 +291,10 @@ impl CodexFixture {
                 }
             }
             scenario::FAIL => fail(&active),
+            scenario::MODEL_REFUSED => refuse_model(
+                &active,
+                self.thread_params["model"].as_str().unwrap_or("fixture"),
+            ),
             _ if scenario::is_goal_prompt(text, scenario::GOAL_FAIL) => fail(&active),
             scenario::FAIL_NESTED => emit(
                 &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":active,"status":"failed","error":{"codexErrorInfo":"other","message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The model is not supported.\"}}"}}}}),
@@ -351,6 +374,26 @@ impl CodexFixture {
             _ => {}
         }
     }
+}
+
+/// About 6 MiB of command output: one run of letters, or lines with quotes
+/// in them, which the frame carries escaped.
+fn big_output(lines: bool) -> String {
+    if lines {
+        // 32 bytes a line, 35 once escaped: about 6.6 MiB in the frame.
+        "a line of \"quoted\" output here.\n".repeat(6 * 1024 * 1024 / 32)
+    } else {
+        "x".repeat(6 * 1024 * 1024)
+    }
+}
+
+/// A failed turn: Codex cannot use `model`.
+fn refuse_model(active: &str, model: &str) {
+    let message =
+        format!("The '{model}' model is not supported when using Codex with a ChatGPT account.");
+    emit(
+        &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":active,"status":"failed","error":{"additionalDetails":null,"codexErrorInfo":"other","message":message}}}}),
+    );
 }
 
 /// A failed turn: the usage limit.

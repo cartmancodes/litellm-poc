@@ -216,13 +216,20 @@ async fn drive_print(
 /// the end of stdin if every turn completed, and 1 otherwise or if the
 /// vendor stops.
 pub(crate) async fn rpc(config: Config, directory: PathBuf) -> Result<i32, String> {
+    // The offline demo has no context: `compact` is refused before it
+    // would queue as a turn that never starts.
+    let compacts = config.engine != octet_core::Engine::DEMO;
     let (mut session, mut signals) = open_headless(config, directory).await?;
-    let result = drive_rpc(&mut session, &mut signals).await;
+    let result = drive_rpc(&mut session, &mut signals, compacts).await;
     session.shutdown().await;
     result
 }
 
-async fn drive_rpc(session: &mut Session, signals: &mut Signals) -> Result<i32, String> {
+async fn drive_rpc(
+    session: &mut Session,
+    signals: &mut Signals,
+    compacts: bool,
+) -> Result<i32, String> {
     let mut requests = read_lines(BufReader::new(stdin_on_a_thread()));
     let mut state = RpcState::default();
     let mut background = Background::default();
@@ -251,6 +258,9 @@ async fn drive_rpc(session: &mut Session, signals: &mut Signals) -> Result<i32, 
                     // queue behind a prompt for the next turn.
                     Ok(Request::Send(answer @ Command::Answer { .. })) if state.ready => {
                         send_or_report(session, answer).await?;
+                    }
+                    Ok(Request::Send(Command::Compact)) if !compacts => {
+                        write_line(&event_json(&Event::Error(NO_COMPACT.into()))).await?;
                     }
                     Ok(Request::Send(_)) if state.waiting.len() >= RPC_WAITING => {
                         let message = format!("Too many commands waiting ({RPC_WAITING})");
@@ -289,6 +299,9 @@ async fn drive_rpc(session: &mut Session, signals: &mut Signals) -> Result<i32, 
     };
     Ok(code)
 }
+
+/// Why RPC refuses `compact` on the offline demo.
+const NO_COMPACT: &str = "The offline demo has no context to compact";
 
 /// Why a headless run ends when its session stops without saying so.
 const UNFINISHED: &str = "The session ended without finishing the turn; see its journal";
@@ -441,8 +454,8 @@ enum Request {
     Quit,
 }
 
-/// Parses `{"type": …}` commands: prompt, answer, interrupt, mode, effort
-/// and quit.
+/// Parses `{"type": …}` commands: prompt, answer, interrupt, mode, effort,
+/// compact and quit.
 fn parse(line: &str) -> Result<Request, String> {
     let v: Value = serde_json::from_str(line).map_err(|e| format!("Invalid JSON: {e}"))?;
     let send = |command| Ok(Request::Send(command));
@@ -467,9 +480,11 @@ fn parse(line: &str) -> Result<Request, String> {
             }
             _ => Err(r#"effort needs "level": one word, or null for the vendor default"#.into()),
         },
+        "compact" => send(Command::Compact),
         "quit" => Ok(Request::Quit),
         other => Err(format!(
-            "Unknown command type {other:?}; use prompt, answer, interrupt, mode, effort or quit"
+            "Unknown command type {other:?}; use prompt, answer, interrupt, mode, effort, \
+             compact or quit"
         )),
     }
 }
@@ -613,6 +628,10 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"effort","level":null}"#),
             Ok(Request::Send(Command::SetEffort(None)))
+        );
+        assert_eq!(
+            parse(r#"{"type":"compact"}"#),
+            Ok(Request::Send(Command::Compact))
         );
         assert_eq!(parse(r#"{"type":"interrupt"}"#), Ok(Request::Interrupt));
         assert_eq!(parse(r#"{"type":"quit"}"#), Ok(Request::Quit));

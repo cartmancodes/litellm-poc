@@ -1549,6 +1549,29 @@ async fn claude_takes_a_prompt_sent_at_ready_after_a_start_hook() {
     stop(&handle, task).await;
 }
 #[tokio::test]
+async fn claude_shows_the_text_of_an_api_error_reply_that_is_no_refused_model() {
+    let (handle, mut events, task) = spawn(claude());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    handle
+        .send(Command::Prompt(scenario::API_ERROR_REPLY.into()))
+        .unwrap();
+    let mut text = String::new();
+    loop {
+        match next(&mut events).await {
+            Event::Text(part) => text.push_str(&part),
+            Event::Finished { outcome } => {
+                assert_eq!(outcome, Outcome::Completed);
+                break;
+            }
+            Event::Error(error) | Event::Notice(error) => panic!("{error}"),
+            _ => {}
+        }
+    }
+    // Only a refused model's reply is held back, as the error it is.
+    assert_eq!(text, "API Error: slow down");
+    stop(&handle, task).await;
+}
+#[tokio::test]
 async fn claude_local_command_keeps_the_session_model() {
     let (handle, mut events, task) = spawn(claude());
     wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
@@ -1563,7 +1586,18 @@ async fn claude_local_command_keeps_the_session_model() {
             _ => {}
         }
     }
-    // `<synthetic>` marks a reply no model wrote; it names no model.
+    // `<synthetic>` marks a reply no model wrote; it names no model. No
+    // model answered either, so the one `init` named is not confirmed yet.
+    assert!(models.is_empty(), "{models:?}");
+    // The first turn a model answers confirms it.
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    loop {
+        match next(&mut events).await {
+            Event::ModelSelected(model) => models.push(model),
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
     assert_eq!(models, ["claude-fixture-full-id"]);
     stop(&handle, task).await;
 }
@@ -2902,6 +2936,9 @@ async fn opencode_approval_allowed_sends_allow_once() {
     assert!(detail.contains("\"command\": \"echo fixture\""), "{detail}");
     assert_eq!(summary.action, "Run a shell command");
     assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+    // opencode names no folder: the command runs in the session's.
+    let cwd = opencode().cwd.display().to_string();
+    assert_eq!(summary.cwd.as_deref(), Some(cwd.as_str()));
     handle.send(Command::Answer { id, allow: true }).unwrap();
     let text = turn_text(&mut events).await;
     assert!(text.contains("once"), "{text}");
@@ -6288,6 +6325,7 @@ async fn antigravity_a_session_reply_without_options_still_gets_the_level_asked_
 /// from a session of `c`; its approval is answered with `answer`, or left
 /// for its window to close when that is `None`.
 async fn agy_answered(c: Config, answer: Option<bool>) -> (String, Vec<ToolCall>, Vec<String>) {
+    let cwd = c.cwd.display().to_string();
     let (handle, mut events, task) = spawn(c);
     wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
     handle
@@ -6299,6 +6337,8 @@ async fn agy_answered(c: Config, answer: Option<bool>) -> (String, Vec<ToolCall>
             Event::Approval { id, summary, .. } => {
                 assert_eq!(summary.action, "Run a shell command");
                 assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+                // Antigravity names no folder: the command runs in the session's.
+                assert_eq!(summary.cwd, Some(cwd.clone()));
                 if let Some(allow) = answer {
                     handle.send(Command::Answer { id, allow }).unwrap();
                 }
@@ -6327,6 +6367,15 @@ async fn antigravity_approval_allowed_sends_allow() {
         Some(ToolPhase::Done),
         "{tools:?}"
     );
+}
+#[tokio::test]
+async fn antigravity_shows_each_change_of_a_tool_call_once() {
+    // Antigravity sends a call's running state again (announced, pending,
+    // in progress) though nothing shown changes.
+    let (_dir, c) = antigravity(serde_json::Value::Null);
+    let (_, tools, _) = agy_answered(c, Some(true)).await;
+    let phases: Vec<ToolPhase> = tools.iter().map(|t| t.phase).collect();
+    assert_eq!(phases, [ToolPhase::Running, ToolPhase::Done], "{tools:?}");
 }
 #[tokio::test]
 async fn antigravity_approval_denied_sends_deny() {
@@ -7861,4 +7910,217 @@ async fn antigravity_the_reason_octet_cancelled_for_is_shown_when_the_cancel_goe
     assert!(matches!(next(&mut events).await, Event::Stopped));
     ended(task).await;
     drop(handle);
+}
+
+/// The events of one prompt to a session on `config` whose provider refuses
+/// its model, up to the session's end.
+async fn refused_model_run(config: Config) -> Vec<Event> {
+    let (handle, mut events, task) = spawn(config);
+    let mut seen = Vec::new();
+    loop {
+        let Ok(Some(event)) = timeout(Duration::from_secs(5), events.recv()).await else {
+            panic!("the session did not stop: {seen:?}");
+        };
+        if matches!(event, Event::Ready { .. })
+            && !seen.iter().any(|e| matches!(e, Event::Ready { .. }))
+        {
+            handle.send(Command::Prompt("hello".into())).unwrap();
+        }
+        if matches!(event, Event::Stopped) {
+            break;
+        }
+        seen.push(event);
+    }
+    ended(task).await;
+    seen
+}
+
+#[tokio::test]
+async fn claude_a_refused_model_stops_the_session_with_one_error() {
+    let mut c = claude();
+    c.model = Some(scenario::CLAUDE_UNKNOWN_MODEL.into());
+    let seen = refused_model_run(c).await;
+    // Claude names the model it was asked for before it tries it: that is no
+    // confirmation, and its refusal is no reply.
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, Event::ModelSelected(_) | Event::Text(_))),
+        "{seen:?}"
+    );
+    let errors: Vec<&String> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Error(error) => Some(error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors.len(), 1, "{seen:?}");
+    assert!(
+        errors[0].contains(scenario::CLAUDE_UNKNOWN_MODEL)
+            && errors[0].contains("issue with the selected model"),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_refused_model_stops_the_session_with_one_error() {
+    let mut c = config();
+    c.model = Some(scenario::CODEX_UNSUPPORTED_MODEL.into());
+    let seen = refused_model_run(c).await;
+    let errors: Vec<&String> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Error(error) => Some(error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors.len(), 1, "{seen:?}");
+    assert!(
+        errors[0].contains(scenario::CODEX_UNSUPPORTED_MODEL)
+            && errors[0].contains("not supported"),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_model_refused_after_a_turn_it_answered_fails_only_that_turn() {
+    let (handle, mut events, task) = spawn(config());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    let mut outcomes = Vec::new();
+    let mut errors = Vec::new();
+    for prompt in ["hello", scenario::MODEL_REFUSED, "hello"] {
+        handle.send(Command::Prompt(prompt.into())).unwrap();
+        loop {
+            match next(&mut events).await {
+                Event::Finished { outcome } => {
+                    outcomes.push(outcome);
+                    break;
+                }
+                Event::Error(error) => errors.push(error),
+                Event::Stopped => panic!("the session stopped: {errors:?}"),
+                _ => {}
+            }
+        }
+    }
+    // The model answered a turn: a later refusal is that turn's error.
+    assert_eq!(
+        outcomes,
+        [Outcome::Completed, Outcome::Failed, Outcome::Completed]
+    );
+    assert!(
+        matches!(errors.as_slice(), [error] if error.contains("not supported")),
+        "{errors:?}"
+    );
+    stop(&handle, task).await;
+}
+
+#[tokio::test]
+async fn claude_confirms_the_model_init_names_once_the_reply_comes() {
+    let (handle, mut events, task) = spawn(claude());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    let mut order = Vec::new();
+    loop {
+        match next(&mut events).await {
+            Event::ModelSelected(model) => order.push(format!("model {model}")),
+            Event::Text(_) => order.push("text".to_owned()),
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        order.first().map(String::as_str),
+        Some("model claude-fixture-full-id"),
+        "{order:?}"
+    );
+    stop(&handle, task).await;
+}
+
+/// The notices of a Codex session in `cwd`, up to its first turn's end;
+/// `model` is the model asked for, `resume` the thread resumed.
+async fn codex_notices(
+    cwd: &std::path::Path,
+    model: Option<&str>,
+    resume: Option<&str>,
+) -> Vec<String> {
+    let mut c = config();
+    c.cwd = cwd.to_path_buf();
+    c.model = model.map(str::to_owned);
+    c.resume = resume.map(str::to_owned);
+    let (handle, mut events, task) = spawn(c);
+    let mut notices = Vec::new();
+    let mut sent = false;
+    loop {
+        match next(&mut events).await {
+            Event::Notice(notice) => notices.push(notice),
+            // The whole catalog is in: the turn after it shows no new notice.
+            Event::Models(models) if models.len() == 2 && !sent => {
+                sent = true;
+                handle.send(Command::Prompt("hello".into())).unwrap();
+            }
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
+    stop(&handle, task).await;
+    notices
+}
+
+#[tokio::test]
+async fn codex_a_configured_model_its_catalog_does_not_list_is_noted_once() {
+    let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    std::fs::write(dir.path().join("config-model"), "gpt-unlisted-fixture").unwrap();
+    let notices = codex_notices(dir.path(), None, None).await;
+    let unlisted: Vec<&String> = notices
+        .iter()
+        .filter(|n| n.contains("gpt-unlisted-fixture"))
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{notices:?}");
+    assert!(
+        unlisted[0].contains("not in Codex's model list") && unlisted[0].contains("config"),
+        "{unlisted:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_resumed_threads_model_its_catalog_does_not_list_is_noted_as_the_threads() {
+    let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted-resumed");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    // The model Codex resumes the thread on (the one it recorded, or its
+    // config's), which it names as it opens it.
+    std::fs::write(dir.path().join("config-model"), "gpt-unlisted-fixture").unwrap();
+    let notices = codex_notices(dir.path(), None, Some("fixture-thread")).await;
+    let unlisted: Vec<&String> = notices
+        .iter()
+        .filter(|n| n.contains("gpt-unlisted-fixture"))
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{notices:?}");
+    assert!(
+        unlisted[0].contains("the model Codex resumed the thread on, as no --model was given")
+            && !unlisted[0].contains("config"),
+        "{unlisted:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_requested_model_its_catalog_does_not_list_is_noted() {
+    let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted-asked");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let notices = codex_notices(dir.path(), Some("other-full-id"), None).await;
+    assert!(
+        !notices.iter().any(|n| n.contains("model list")),
+        "a listed model: {notices:?}"
+    );
+    let notices = codex_notices(dir.path(), Some("gpt-asked-fixture"), None).await;
+    let unlisted: Vec<&String> = notices
+        .iter()
+        .filter(|n| n.contains("gpt-asked-fixture"))
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{notices:?}");
+    assert!(
+        unlisted[0].contains("not in Codex's model list") && unlisted[0].contains("--model"),
+        "{unlisted:?}"
+    );
 }

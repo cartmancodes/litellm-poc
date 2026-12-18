@@ -83,7 +83,15 @@ octet --rpc                                              # JSON-line commands on
   lines. Commands: `{"type":"prompt","text":…}`,
   `{"type":"answer","id":N,"allow":true|false}`, `{"type":"interrupt"}`,
   `{"type":"mode","mode":"auto"}`, `{"type":"effort","level":"high"}` (or
-  `null` for the vendor default) and `{"type":"quit"}`. An approval arrives
+  `null` for the vendor default), `{"type":"compact"}` and `{"type":"quit"}`.
+  `compact` runs the same compaction as `/compact`, as a turn of its own
+  (journaled as the prompt `/compact`); a completed one ends with the event
+  `{"type":"notice","data":"Context compacted"}` before `finished`. A
+  provider that cannot compact refuses it with an `error` line: the offline
+  demo at once, Antigravity in a session that lists no `compact` command as
+  a failed turn. A `/compact` sent as a prompt's text is only text: Claude
+  and Antigravity may run it as their own command, Codex reads it as a
+  message, and none of them gets the notice. An approval arrives
   as an `approval` event with its `id`; unanswered, it is denied when the
   approval window ends. A command that cannot be read gets an `error` line.
   Commands sent before the `ready` event, and prompts sent while a turn
@@ -364,7 +372,10 @@ or otherwise) is marked `· stopped`. Ctrl+O shows or hides the detail of every 
 
 **Approvals.** The dialog leads with what is being asked: the action (for
 example `Edit 2 files`), the command as `$ command`, the files (five at most,
-then `+N more`), `in {cwd}`, and `Allows: This request only, once`. Below
+then `+N more`), `in {cwd}` (for Antigravity and opencode, the folder the
+request's input names, as opencode's `workdir` or Antigravity's `Cwd`, taken
+from the session's workspace when relative; else the session's workspace),
+and `Allows: This request only, once`. Below
 that, under the heading "Full request · PgUp/PgDn", is the complete request as
 the vendor sent it, then the keys row. Headless, the denial warning names the
 action and the command's first line.
@@ -686,7 +697,20 @@ provider's, and the explicit forms (`/model codex X`, `claude/X`) work as
 before. A model the provider refuses when the session connects (a typo, or
 one opencode does not list) stops the session with an error naming the model
 and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
-1): Octet never runs your prompts on the provider's default instead.
+1): Octet never runs your prompts on the provider's default instead. Claude
+and Codex take any model at connect and refuse it only with the first
+turn ("There's an issue with the selected model …", "The '…' model is not
+supported when using Codex with …"); that refusal stops the session the same
+way, reported once, as an error and not as the reply (Codex's only before a
+turn has completed on the thread: after one, it fails that turn alone). A
+local command such as `/context` does not confirm the model. Claude names the model it was asked for
+before it tries it, so its `model_selected` event comes once Claude has
+answered with that model, not before. When Codex's full model list (the one
+it lists for the picker) does not hold the session's model, Octet says so
+once at connect, naming the model and where it came from (`--model` or
+`/model`, the model Codex resumed a thread on, or Codex's own config default
+when none was given); the model is
+still used, since the list leaves out hidden models.
 
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
@@ -983,10 +1007,14 @@ Reconnection does not load the earlier local transcript into the viewport yet.
 
 Tool activity is journaled as `tool` records, `{id, name, target, phase,
 detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
-and end share an `id`. An `approval` record carries `id`, `detail` and a
+and end share an `id`; a vendor frame that changes nothing a call shows (Antigravity
+repeats a call's running state up to three times) is neither shown nor journaled
+again. An `approval` record carries `id`, `detail` and a
 `summary`, `{action, command, files, cwd, scope}`, the same facts the dialog
 leads with. Claude ends a call when its tool result arrives, so a failure
-shows as soon as the vendor reports it.
+shows as soon as the vendor reports it. A `skills` record is written only when
+the list differs from the last one the session journaled: vendors list their
+skills again on every mode change and reconnect.
 
 Preview journals are separate append-only JSONL files under
 `$XDG_DATA_HOME/octet/rust-preview`, or `~/.local/share/octet/rust-preview`
@@ -1001,7 +1029,10 @@ The viewport retains at most 160 blocks / 512 KiB of text, with 64 KiB per block
 earlier content remains in the journal. Wrapping is cached by block and width.
 Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer.
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
-and each session journal to 64 MiB. Tool activity is a preview: each tool entry is
+and each session journal to 64 MiB. A session that reaches the journal limit stops
+with an error, and its journal still ends with that `error` record and `stopped`
+(the last 16 KiB are kept for them, and for `finished`, `stopped` and an `error` of
+up to 3 KiB, so a session that ends there is journaled, and shown, as it ended). Tool activity is a preview: each tool entry is
 cut at 32 KiB, in the journal as well, and the vendor keeps the full output. A Codex
 command shows what ran, its status and exit code, then the end of its output. Bounded
 event queues never silently discard output. While the interface is briefly behind, Octet

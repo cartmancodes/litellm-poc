@@ -395,6 +395,52 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- Antigravity and opencode approvals carried no working directory, so the
+  dialog had no `in {cwd}` line and the `approval` record's `summary.cwd`
+  was `null`. It is now the folder the request's input names (opencode's
+  `workdir`, Antigravity's `Cwd`), relative ones taken from the session's
+  workspace, or else the session's workspace.
+- Each Antigravity tool call produced three identical `tool` running events
+  (announced, waiting for permission, started). Antigravity and opencode now
+  show and journal a call again only when what it shows changes.
+- Identical `skills` lists were journaled again on every mode change and
+  reconnect, up to 79% of a short session's journal. A list is now journaled
+  only when it differs from the last one the session journaled; the
+  interface still receives each one.
+- A session stopped by the 64 MiB journal limit left a journal that ended on
+  a plain `text` record, so "see its journal" led nowhere. The journal now
+  keeps its last 16 KiB for the records that end a turn or a session, and
+  ends with the `error` that says why and `stopped`; a session that ends
+  in that room, normally or with an error of up to 3 KiB, is journaled and
+  shown as it ended. The error says the journal may have an incomplete tail
+  only when those records could not be written,
+  and a journal write that hangs still stops the session within 3 seconds.
+  Part of a record left by a failed write is cut away before the next
+  record, so the closing records are whole lines.
+- A Codex model its model list does not hold (a `config.toml` default such as
+  a retired model) showed as ready and failed only on the first turn. Octet
+  now says once at connect that the model is not in Codex's list, naming it
+  and where it came from (`--model`, the model Codex resumed the thread on,
+  or Codex's config); it still uses it.
+- A model Claude or Codex refuses on the first turn (a typo, or one the
+  account cannot use) left the session open: `--rpc` failed every later
+  prompt the same way. It now stops the session with one error, as a model
+  refused at connect does, and `--print` exits 1. Codex's refusal stops it
+  only before a turn has completed on the thread; after one, it fails that
+  turn alone. Claude's refusal was also printed as the reply and again on
+  stderr, and `model_selected` repeated
+  the refused name as if Claude had confirmed it; the refusal is now only
+  the error, and the model is confirmed once Claude answers with it.
+- `--rpc` could not compact: a `/compact` prompt reached Codex as a message,
+  and no client saw that a compaction happened. The new RPC command
+  `{"type":"compact"}` runs the same compaction as `/compact` and ends with
+  the `Context compacted` notice; the offline demo refuses it with an
+  `error` line.
+- Each vendor frame of more than about 4 MB (a Codex command with a big
+  output) left about 6 MB behind on macOS, up to about 400 MB a session, held
+  even while idle. Octet now keeps one frame buffer and one parser for the
+  session, so 100 such outputs, lines and quotes included, hold about 33 MB,
+  the same as one.
 - A turn Claude starts of its own was lost. When a background task (a
   backgrounded shell, a wait loop) ends after Claude's turn did, Claude
   starts a new turn with no prompt; Octet ignored its frames, and `--print`
