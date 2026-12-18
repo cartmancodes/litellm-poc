@@ -16,10 +16,11 @@ const MAX_ID: usize = 256;
 const SUBAGENT_TOOL: &str = "invoke_subagent";
 
 /// What Octet says when Antigravity starts a subagent while the mode asks.
+/// A subagent asks for what the mode asks for: on 1.5.21 its request comes
+/// to Octet (labelled by [`label_subagent`]); on 1.5.5 it waits unseen.
 pub(super) const SUBAGENT_NOTICE: &str = concat!(
-    "Antigravity started a subagent. Its commands and edits still ask: depending on the Antigravity ",
-    "version, a request comes here as an approval or waits unseen and does not run. In auto, ",
-    "Antigravity's own checker decides"
+    "Antigravity started a subagent. What it must ask for in this mode either comes to Octet as an ",
+    "approval marked \"Subagent:\", or waits unseen and does not run, depending on the Antigravity version"
 );
 
 /// `summary` for the approval of `tool_call`, its action starting
@@ -359,6 +360,7 @@ pub(super) fn is_looser(mode: Mode, than: Mode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_subagents_approval_says_it_comes_from_a_subagent() {
@@ -387,7 +389,6 @@ mod tests {
         );
         assert_eq!(unnamed.action, "Run a shell command");
     }
-    use serde_json::json;
 
     #[test]
     fn a_tool_is_named_by_its_name_then_its_title() {

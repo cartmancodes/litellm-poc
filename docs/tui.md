@@ -519,12 +519,18 @@ permission checks. `/mode` shows each description. Octet has not checked
 MCP tools: whether a tool from a trusted `.agents/mcp_config.json`, or from
 an MCP server you set up for all workspaces, asks first in `ask` or
 `accept-edits` is unknown, and the check below does not cover such a tool.
-In `ask` and `accept-edits`, a subagent's commands and edits still ask.
-Depending on the Antigravity version, its request either comes to Octet as an
-approval (1.5.21), whose action starts "Subagent:" ("Subagent: Run a shell
-command"), or waits unseen and does not run (1.5.5). Either way nothing it
-must ask for runs unasked. Octet says so once per turn when Antigravity
-starts a subagent.
+In `ask` and `accept-edits`, a subagent must ask for what the mode makes
+Antigravity ask for. Depending on the Antigravity version, its request either
+comes to Octet as an approval whose action starts "Subagent:" ("Subagent: Run
+a shell command"), as on 1.5.21, or waits unseen and does not run, as on
+1.5.5. Octet says so once per turn when Antigravity starts a subagent. On
+1.5.21 this was checked for a subagent's command in `ask` and `accept-edits`
+and for its edit in `ask`; in `accept-edits` its edit ran without asking, as
+the mode allows, and Antigravity reported no tool call for it, so Octet shows
+none. Octet answers a subagent's request only while the turn runs. One that
+arrives after the turn has ended is rejected, with a notice that Antigravity
+asked for a permission outside the running turn; in every run checked, the
+turn waited for its subagent.
 
 Octet checks that Antigravity asks, and the check comes after the fact: once
 a call has run without asking, Octet cancels the turn. This applies to a

@@ -350,9 +350,9 @@ Claude Code and Codex CLIs.
 - Release builds are about 40% smaller (thin LTO, stripped symbols).
 - The protocol gate moved to its own `octet-gate` crate.
 - What Octet says about an Antigravity subagent (its notice, and the `ask` and
-  `accept-edits` descriptions) is true on every checked version: its
-  requests come to Octet as approvals (1.5.21) or wait unseen and do not run
-  (1.5.5).
+  `accept-edits` descriptions) is true on every checked version: what it
+  must ask for in the mode comes to Octet as an approval marked "Subagent:"
+  (1.5.21) or waits unseen and does not run (1.5.5).
 - Octet is checked against Antigravity 1.5.21 as well as 1.5.5, so 1.5.21
   shows no "not checked" notice.
 - An Antigravity subagent's approval says it comes from a subagent: its
