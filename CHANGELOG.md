@@ -349,6 +349,9 @@ Claude Code and Codex CLIs.
 - A `!` command stopped by its time limit names that limit.
 - Release builds are about 40% smaller (thin LTO, stripped symbols).
 - The protocol gate moved to its own `octet-gate` crate.
+- Octet says once per process, not on every connection, that it has not been
+  checked against the running Antigravity version; one TUI run showed it 7
+  times.
 - The protocol gate's Antigravity scenarios run on `gemini-helium`, which
   `agy` 1.5.21 offers, instead of the retired `gemini-3.8-flash`, and
   `--model` names another. A model the session does not offer fails the run

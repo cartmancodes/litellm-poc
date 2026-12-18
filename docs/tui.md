@@ -533,8 +533,10 @@ that session: later prompts fail unsent and say to start a new session. What
 ran cannot be undone. A call is judged by the loosest mode in force while it
 ran, and a turn with more tool calls than Octet can track (1024) is stopped in
 those modes. The check was made against `agy` 1.5.5; for another version Octet
-shows one notice at connect, saying so and that it will still cancel the turn
-if a command or an edit runs unasked.
+shows one notice the first time it connects to that version, saying so and
+that it will still cancel the turn if a command or an edit runs unasked. A
+reconnect, `/new`, `/model`, `/trust` or `/resume` in the same Octet process
+does not repeat it.
 
 Antigravity has a `plan` mode of its own that Octet never selects. If
 Antigravity moves itself to a mode other than Octet's, Octet says so ("Antigravity

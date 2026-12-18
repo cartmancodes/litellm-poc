@@ -529,8 +529,8 @@ impl AntigravityProtocol {
         let version = v
             .pointer("/result/agentInfo/version")
             .and_then(Value::as_str);
-        if let Some(notice) = version_notice(version)
-            && !core.config.catalog_only
+        if !core.config.catalog_only
+            && let Some(notice) = first_version_notice(version)
         {
             core.emit(Event::Notice(notice))?;
         }
@@ -1087,6 +1087,26 @@ fn version_notice(version: Option<&str>) -> Option<String> {
     })
 }
 
+/// [`version_notice`] the first time this process meets `version`; `None`
+/// after, so a reconnect, `/new` or `/model` does not repeat it.
+fn first_version_notice(version: Option<&str>) -> Option<String> {
+    static NOTICED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let notice = version_notice(version)?;
+    let version = version.unwrap_or("unknown");
+    let mut noticed = NOTICED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if noticed.iter().any(|seen| seen == version) {
+        return None;
+    }
+    // Bounded: a CLI that reports a new version on each connection still
+    // gets one notice for each of the first 16.
+    if noticed.len() < 16 {
+        noticed.push(version.to_owned());
+    }
+    Some(notice)
+}
+
 /// Why the session could not be opened: [`SIGN_IN`] when Antigravity looks
 /// signed out (code `-32000`, or a message about signing in), then its own
 /// message, which may say otherwise (the signed-out reply of the real CLI
@@ -1245,6 +1265,14 @@ mod tests {
             skill_text("review", " a b ", Some("earlier")),
             "earlier\n\n/review  a b"
         );
+    }
+
+    #[test]
+    fn an_unchecked_version_is_noticed_once_per_process() {
+        assert!(first_version_notice(Some("0.0.1-once")).is_some());
+        assert_eq!(first_version_notice(Some("0.0.1-once")), None);
+        assert!(first_version_notice(Some("0.0.2-once")).is_some());
+        assert_eq!(first_version_notice(Some("1.5.5")), None);
     }
 
     #[test]

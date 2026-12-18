@@ -5756,6 +5756,22 @@ async fn antigravity_an_unverified_version_is_noticed_once() {
     assert!(unverified(&agy_two_turns(c).await).is_empty());
 }
 #[tokio::test]
+async fn antigravity_an_unverified_version_is_noticed_once_per_process() {
+    let unverified = |seen: &[Event]| {
+        seen.iter()
+            .filter(|event| {
+                matches!(event, Event::Notice(n)
+                    if n.starts_with("Octet has not been checked against Antigravity 9.9.8 "))
+            })
+            .count()
+    };
+    // A reconnect, `/new` or `/model` is a new session in the same process.
+    let (_dir, c) = antigravity(serde_json::json!({"version": "9.9.8"}));
+    assert_eq!(unverified(&agy_two_turns(c).await), 1);
+    let (_dir, c) = antigravity(serde_json::json!({"version": "9.9.8"}));
+    assert_eq!(unverified(&agy_two_turns(c).await), 0);
+}
+#[tokio::test]
 async fn antigravity_fork_is_refused_before_launch() {
     let (dir, mut c) = antigravity(serde_json::Value::Null);
     c.resume = Some("ses-old".into());
