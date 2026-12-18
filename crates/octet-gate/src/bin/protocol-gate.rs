@@ -327,10 +327,14 @@ async fn codex(
     if let Some(requested) = requested
         && model != requested
     {
-        return Err(GateError::Mismatch(format!(
-            "Codex ran the thread on {}, not the requested {requested}",
-            model.chars().take(128).collect::<String>()
-        )));
+        return Err(GateError::Mismatch(if model.is_empty() {
+            format!("Codex reported no model for the thread, not the requested {requested}")
+        } else {
+            format!(
+                "Codex ran the thread on {}, not the requested {requested}",
+                model.chars().take(128).collect::<String>()
+            )
+        }));
     }
     let ended = codex_run_turn(gate, scenario, cwd, &thread_id, &model).await?;
     if ended && matches!(scenario, "resume" | "fork" | "compact") {
@@ -689,7 +693,15 @@ async fn codex_session_op(
     }
 }
 
-async fn claude(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs a Claude scenario; with `requested` (`--model`), the model its
+/// `system/init` reports must be that one, or the one an alias names
+/// ([`claude_model_matches`]).
+async fn claude(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    requested: Option<&str>,
+) -> Result<(), GateError> {
     claude_handshake(gate, scenario).await?;
     if scenario == "initialize" {
         return Ok(());
@@ -698,7 +710,36 @@ async fn claude(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<()
     if scenario == "interrupt" {
         gate.send(&json!({"type":"control_request","request_id":"interrupt-2","request":{"subtype":"interrupt"}})).await?;
     }
-    claude_turn(gate, scenario, cwd).await
+    let mut reported = None;
+    claude_turn(gate, scenario, cwd, &mut reported).await?;
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    match reported {
+        Some(model) if claude_model_matches(requested, &model) => Ok(()),
+        Some(model) => Err(GateError::Mismatch(format!(
+            "Claude ran on {}, not the requested {requested}",
+            model.chars().take(128).collect::<String>()
+        ))),
+        None => Err(GateError::Mismatch(format!(
+            "Claude reported no model, not the requested {requested}"
+        ))),
+    }
+}
+
+/// Whether Claude, asked for `requested`, ran on it when it reports
+/// `reported`: the same ID, or a family alias, a word of letters other than
+/// `claude`, that is one of the ID's words (`sonnet` runs as
+/// `claude-sonnet-5-5`); either side may carry a `[…]` suffix. Lenient on
+/// purpose: Claude resolves an alias itself, and reports the full ID.
+fn claude_model_matches(requested: &str, reported: &str) -> bool {
+    let bare = |model: &str| model.split('[').next().unwrap_or_default().to_owned();
+    let (requested, reported) = (bare(requested), bare(reported));
+    let alias = !requested.is_empty()
+        && requested != "claude"
+        && requested.chars().all(|c| c.is_ascii_alphabetic());
+    !requested.is_empty()
+        && (requested == reported || alias && reported.split('-').any(|word| word == requested))
 }
 
 async fn claude_handshake(gate: &mut GateProcess, scenario: &str) -> Result<(), GateError> {
@@ -744,13 +785,27 @@ fn claude_prompt(scenario: &str) -> &'static str {
     }
 }
 
-async fn claude_turn(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs the turn to its result; the model the session's `system/init`
+/// reports goes in `reported`.
+async fn claude_turn(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    reported: &mut Option<String>,
+) -> Result<(), GateError> {
     let interrupting = scenario == "interrupt" || scenario == "approval-interrupt";
     let mut interrupt_acked = false;
     let mut compact_requested = false;
     let mut pending_result = None;
     loop {
         let mut v = gate.receive().await?;
+        if v.get("type").and_then(Value::as_str) == Some("system")
+            && v.get("subtype").and_then(Value::as_str) == Some("init")
+            && v.get("parent_tool_use_id").is_none_or(Value::is_null)
+            && let Some(model) = v.get("model").and_then(Value::as_str)
+        {
+            *reported = Some(model.to_owned());
+        }
         if interrupting
             && v.get("type").and_then(Value::as_str) == Some("control_response")
             && v.pointer("/response/request_id").and_then(Value::as_str) == Some("interrupt-2")
@@ -1737,7 +1792,7 @@ async fn run_scenario(opt: &Opt, cwd: &Path, deadline: Instant) -> (String, Evid
         Err(error) => return (format!("failed: {error}"), Evidence::default(), false),
     };
     let result = if opt.engine == Engine::CLAUDE {
-        claude(&mut gate, &opt.scenario, cwd).await
+        claude(&mut gate, &opt.scenario, cwd, opt.model.as_deref()).await
     } else {
         codex(&mut gate, &opt.scenario, cwd, opt.model.as_deref()).await
     };
@@ -1770,7 +1825,7 @@ async fn run_scenario(opt: &Opt, cwd: &Path, deadline: Instant) -> (String, Evid
         Ok(second) => second,
         Err(error) => return (format!("failed: {error}"), evidence, cleaned),
     };
-    let second_result = claude(&mut second, "simple", cwd).await;
+    let second_result = claude(&mut second, "simple", cwd, opt.model.as_deref()).await;
     evidence.add_resumed(second.evidence());
     let resumed = second.evidence().session_id.clone();
     let second_report = second.shutdown().await;
@@ -1957,6 +2012,34 @@ mod tests {
             parse(words("gemini helium")).err(),
             Some("--model needs a model ID")
         );
+    }
+
+    #[test]
+    fn claude_runs_on_the_model_asked_for_or_the_one_its_alias_names() {
+        for (requested, reported) in [
+            ("claude-opus-5-5", "claude-opus-5-5"),
+            ("sonnet", "claude-sonnet-5-5"),
+            ("opus", "claude-opus-5-5"),
+            ("claude-opus-5-5[1m]", "claude-opus-5-5"),
+            ("claude-opus-5-5", "claude-opus-5-5[1m]"),
+        ] {
+            assert!(
+                claude_model_matches(requested, reported),
+                "{requested} {reported}"
+            );
+        }
+        for (requested, reported) in [
+            ("claude-opus-5-5", "claude-sonnet-5-5"),
+            ("opus", "claude-sonnet-5-5"),
+            ("claude-opus-5", "claude-opus-5-5"),
+            ("5", "claude-opus-5-5"),
+            ("", "claude-opus-5-5"),
+        ] {
+            assert!(
+                !claude_model_matches(requested, reported),
+                "{requested} {reported}"
+            );
+        }
     }
 
     #[test]

@@ -129,6 +129,47 @@ fn codex_must_run_the_thread_on_the_requested_model() {
         status("gpt-5.6-luna"),
         "failed: Codex ran the thread on fixture, not the requested gpt-5.6-luna"
     );
+    // A thread that names no model cannot show it ran on the one asked for.
+    let mut unnamed = frames.clone();
+    unnamed[1] = json!({"id":2,"result":{"thread":{"id":"t"}}});
+    assert_eq!(
+        probe_engine_with(
+            "codex",
+            "simple",
+            &unnamed,
+            20,
+            &["--model", "gpt-5.6-luna"]
+        )["status"],
+        "failed: Codex reported no model for the thread, not the requested gpt-5.6-luna"
+    );
+}
+
+#[test]
+fn claude_must_run_on_the_requested_model_or_the_one_its_alias_names() {
+    let init =
+        json!({"type":"control_response","response":{"request_id":"init-1","subtype":"success"}});
+    let system = json!({"type":"system","subtype":"init","model":"claude-sonnet-5-5",
+        "parent_tool_use_id":null});
+    let done = json!({"type":"result","is_error":false,"result":"READY"});
+    let frames = [init.clone(), system, done.clone()];
+    let status = |frames: &[Value], model: &str| {
+        probe_engine_with("claude", "simple", frames, 20, &["--model", model])["status"].clone()
+    };
+    assert_eq!(status(&frames, "claude-sonnet-5-5"), "passed");
+    // Claude resolves an alias: `sonnet` ran as `claude-sonnet-5-5`.
+    assert_eq!(status(&frames, "sonnet"), "passed");
+    assert_eq!(
+        status(&frames, "claude-opus-5-5"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested claude-opus-5-5"
+    );
+    assert_eq!(
+        status(&frames, "opus"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested opus"
+    );
+    assert_eq!(
+        status(&[init, done], "sonnet"),
+        "failed: Claude reported no model, not the requested sonnet"
+    );
 }
 
 #[test]
