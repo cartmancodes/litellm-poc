@@ -693,8 +693,8 @@ async fn codex_session_op(
     }
 }
 
-/// Runs a Claude scenario; with `requested` (`--model`), the model its
-/// `system/init` reports must be that one, or the one an alias names
+/// Runs a Claude scenario; with `requested` (`--model`), the model that
+/// answers must be that one, or the one an alias names
 /// ([`claude_model_matches`]).
 async fn claude(
     gate: &mut GateProcess,
@@ -710,12 +710,12 @@ async fn claude(
     if scenario == "interrupt" {
         gate.send(&json!({"type":"control_request","request_id":"interrupt-2","request":{"subtype":"interrupt"}})).await?;
     }
-    let mut reported = None;
+    let mut reported = ClaudeModel::default();
     claude_turn(gate, scenario, cwd, &mut reported).await?;
     let Some(requested) = requested else {
         return Ok(());
     };
-    match reported {
+    match reported.model() {
         Some(model) if claude_model_matches(requested, &model) => Ok(()),
         Some(model) => Err(GateError::Mismatch(format!(
             "Claude ran on {}, not the requested {requested}",
@@ -724,6 +724,53 @@ async fn claude(
         None => Err(GateError::Mismatch(format!(
             "Claude reported no model, not the requested {requested}"
         ))),
+    }
+}
+
+/// The model a Claude session reports. `system/init` names the model Claude
+/// was asked for before it has tried it, so the model that answers counts
+/// first: the first reply (or `message_start`) of the main agent that names
+/// one. `init`'s is all there is only when nothing answered.
+#[derive(Default)]
+struct ClaudeModel {
+    init: Option<String>,
+    answered: Option<String>,
+}
+
+impl ClaudeModel {
+    /// Takes in a frame.
+    fn see(&mut self, v: &Value) {
+        if !v.get("parent_tool_use_id").is_none_or(Value::is_null) {
+            return;
+        }
+        let named = |model: Option<&str>| {
+            // Claude marks a reply no model wrote with `<synthetic>`.
+            model
+                .filter(|model| *model != "<synthetic>")
+                .map(str::to_owned)
+        };
+        match v.get("type").and_then(Value::as_str) {
+            Some("system") if v.get("subtype").and_then(Value::as_str) == Some("init") => {
+                if let Some(model) = named(v.get("model").and_then(Value::as_str)) {
+                    self.init = Some(model);
+                }
+            }
+            Some("assistant") if v.get("error").is_none_or(Value::is_null) => {
+                let model = named(v.pointer("/message/model").and_then(Value::as_str));
+                self.answered = self.answered.take().or(model);
+            }
+            Some("stream_event")
+                if v.pointer("/event/type").and_then(Value::as_str) == Some("message_start") =>
+            {
+                let model = named(v.pointer("/event/message/model").and_then(Value::as_str));
+                self.answered = self.answered.take().or(model);
+            }
+            _ => {}
+        }
+    }
+    /// The model that answered, or the one `init` named if none did.
+    fn model(self) -> Option<String> {
+        self.answered.or(self.init)
     }
 }
 
@@ -785,13 +832,13 @@ fn claude_prompt(scenario: &str) -> &'static str {
     }
 }
 
-/// Runs the turn to its result; the model the session's `system/init`
-/// reports goes in `reported`.
+/// Runs the turn to its result; the model the session reports goes in
+/// `reported`.
 async fn claude_turn(
     gate: &mut GateProcess,
     scenario: &str,
     cwd: &Path,
-    reported: &mut Option<String>,
+    reported: &mut ClaudeModel,
 ) -> Result<(), GateError> {
     let interrupting = scenario == "interrupt" || scenario == "approval-interrupt";
     let mut interrupt_acked = false;
@@ -799,13 +846,7 @@ async fn claude_turn(
     let mut pending_result = None;
     loop {
         let mut v = gate.receive().await?;
-        if v.get("type").and_then(Value::as_str) == Some("system")
-            && v.get("subtype").and_then(Value::as_str) == Some("init")
-            && v.get("parent_tool_use_id").is_none_or(Value::is_null)
-            && let Some(model) = v.get("model").and_then(Value::as_str)
-        {
-            *reported = Some(model.to_owned());
-        }
+        reported.see(&v);
         if interrupting
             && v.get("type").and_then(Value::as_str) == Some("control_response")
             && v.pointer("/response/request_id").and_then(Value::as_str) == Some("interrupt-2")

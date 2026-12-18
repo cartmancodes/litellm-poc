@@ -148,10 +148,20 @@ fn codex_must_run_the_thread_on_the_requested_model() {
 fn claude_must_run_on_the_requested_model_or_the_one_its_alias_names() {
     let init =
         json!({"type":"control_response","response":{"request_id":"init-1","subtype":"success"}});
-    let system = json!({"type":"system","subtype":"init","model":"claude-sonnet-5-5",
-        "parent_tool_use_id":null});
+    // `system/init` names the model Claude was asked for, before it has tried
+    // it; the reply names the one that answered.
+    let system = |model: &str| json!({"type":"system","subtype":"init","model":model,"parent_tool_use_id":null});
+    let reply = |model: &str| {
+        json!({"type":"assistant","parent_tool_use_id":null,
+            "message":{"model":model,"content":[{"type":"text","text":"READY"}]}})
+    };
     let done = json!({"type":"result","is_error":false,"result":"READY"});
-    let frames = [init.clone(), system, done.clone()];
+    let frames = [
+        init.clone(),
+        system("claude-sonnet-5-5"),
+        reply("claude-sonnet-5-5"),
+        done.clone(),
+    ];
     let status = |frames: &[Value], model: &str| {
         probe_engine_with("claude", "simple", frames, 20, &["--model", model])["status"].clone()
     };
@@ -165,6 +175,50 @@ fn claude_must_run_on_the_requested_model_or_the_one_its_alias_names() {
     assert_eq!(
         status(&frames, "opus"),
         "failed: Claude ran on claude-sonnet-5-5, not the requested opus"
+    );
+    // `init` echoes the model asked for; the reply says another answered
+    // (a fallback, say): the run fails on the one that answered.
+    let fallen_back = [
+        init.clone(),
+        system("claude-opus-5-5"),
+        reply("claude-sonnet-5-5"),
+        done.clone(),
+    ];
+    assert_eq!(
+        status(&fallen_back, "claude-opus-5-5"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested claude-opus-5-5"
+    );
+    // A streamed reply names its model in `message_start`.
+    let streamed = [
+        init.clone(),
+        system("claude-opus-5-5"),
+        json!({"type":"stream_event","parent_tool_use_id":null,
+            "event":{"type":"message_start","message":{"model":"claude-sonnet-5-5"}}}),
+        done.clone(),
+    ];
+    assert_eq!(
+        status(&streamed, "claude-opus-5-5"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested claude-opus-5-5"
+    );
+    assert_eq!(status(&streamed, "sonnet"), "passed");
+    // A local reply (`<synthetic>`) and a subagent's name no answering model.
+    let others = [
+        init.clone(),
+        system("claude-opus-5-5"),
+        reply("<synthetic>"),
+        json!({"type":"assistant","parent_tool_use_id":"toolu_1",
+            "message":{"model":"claude-haiku-5-5","content":[]}}),
+        reply("claude-opus-5-5"),
+        done.clone(),
+    ];
+    assert_eq!(status(&others, "claude-opus-5-5"), "passed");
+    // With no reply at all, `init` is all there is.
+    assert_eq!(
+        status(
+            &[init.clone(), system("claude-sonnet-5-5"), done.clone()],
+            "sonnet"
+        ),
+        "passed"
     );
     assert_eq!(
         status(&[init, done], "sonnet"),

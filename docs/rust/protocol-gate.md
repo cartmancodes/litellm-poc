@@ -69,11 +69,15 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   `--model`, Codex as `-c model="…"` on its app server, Antigravity and
   opencode as the session's `model` option. A Codex thread that reports
   another model in `thread/start`, or none, fails the run, naming both. So
-  does a Claude session whose `system/init` reports another model, or none;
-  for Claude an alias counts as a match when it is a word of the reported
-  ID (`sonnet` for `claude-sonnet-5-5`), since Claude resolves aliases
-  itself, and a `[…]` suffix on either side is ignored. A vendor retires models, so when
-  a pinned one goes, name one it offers today.
+  does a Claude session that reports another model, or none. The model it
+  reports is the one that answers: the first reply of the main agent (an
+  `assistant` message, or a streamed `message_start`) that names one, since
+  `system/init` names the model Claude was asked for before it has tried it.
+  `init`'s is used only when nothing answered. For Claude an alias counts as
+  a match when it is a word of the reported ID (`sonnet` for
+  `claude-sonnet-5-5`), since Claude resolves aliases itself, and a `[…]`
+  suffix on either side is ignored. A vendor retires models, so when a pinned
+  one goes, name one it offers today.
 - **`--timeout`:** 1–300 seconds for the scenario; 90 by default, except
   Antigravity's `lockdown`, `resume` and `compact` (180) and `subagent`
   (240).
