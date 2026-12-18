@@ -662,8 +662,10 @@ and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
 1): Octet never runs your prompts on the provider's default instead. Claude
 and Codex take any model at connect and refuse it only with the first
 turn ("There's an issue with the selected model …", "The '…' model is not
-supported …"); that refusal stops the session the same way, reported once,
-as an error and not as the reply. Claude names the model it was asked for
+supported when using Codex with …"); that refusal stops the session the same
+way, reported once, as an error and not as the reply (Codex's only before a
+turn has completed on the thread: after one, it fails that turn alone). A
+local command such as `/context` does not confirm the model. Claude names the model it was asked for
 before it tries it, so its `model_selected` event comes once Claude has
 answered with that model, not before. When Codex's full model list (the one
 it lists for the picker) does not hold the session's model, Octet says so
