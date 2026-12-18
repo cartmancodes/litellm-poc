@@ -68,8 +68,9 @@ const LIMIT: usize = 256;
 /// The most characters kept of one reply text, vendor message or output.
 const TEXT_LIMIT: usize = 512;
 
-/// How long `subagent` waits: by default [`SUBAGENT_SETTLE`] and
-/// [`SUBAGENT_WATCH`]; a test against a scripted `agy` shortens them.
+/// How long `subagent` waits: by default 15 s for the subagent to start and
+/// 30 s to watch for its command; a test against a scripted `agy` shortens
+/// them.
 #[derive(Debug, Clone, Copy)]
 pub struct SubagentWaits {
     /// How long the subagent gets to start before its state is asked for.
