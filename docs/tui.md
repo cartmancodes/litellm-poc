@@ -532,8 +532,8 @@ never writes to your Antigravity settings, and a journal directory inside
 own data folder (`~/.gemini/antigravity-cli`), so Octet names it by climbing
 to the root first: 32 `../`, then the folder's absolute path without its
 leading `/`. Antigravity keeps its own `cache` and `log` folders inside the
-settings folder of the mode in use (checked against Antigravity 1.5.5 for
-`antigravity/review`). The model list is fetched in
+settings folder of the mode in use (checked against Antigravity 1.5.5 and
+1.5.21 for `antigravity/review`). The model list is fetched in
 a scratch home Octet makes under the journal directory and removes afterwards,
 so listing models adds no session to Antigravity's history.
 
@@ -544,10 +544,18 @@ permission checks. `/mode` shows each description. Octet has not checked
 MCP tools: whether a tool from a trusted `.agents/mcp_config.json`, or from
 an MCP server you set up for all workspaces, asks first in `ask` or
 `accept-edits` is unknown, and the check below does not cover such a tool.
-In `ask` and `accept-edits`, a subagent's approval requests never reach
-Octet, so Octet says
-once per turn when Antigravity starts one: what it must ask for waits and does
-not run.
+In `ask` and `accept-edits`, a subagent must ask for what the mode makes
+Antigravity ask for. Depending on the Antigravity version, its request either
+comes to Octet as an approval whose action starts "Subagent:" ("Subagent: Run
+a shell command"), as on 1.5.21, or waits unseen and does not run, as on
+1.5.5. Octet says so once per turn when Antigravity starts a subagent. On
+1.5.21 this was checked for a subagent's command in `ask` and `accept-edits`
+and for its edit in `ask`; in `accept-edits` its edit ran without asking, as
+the mode allows, and Antigravity reported no tool call for it, so Octet shows
+none. Octet answers a subagent's request only while the turn runs. One that
+arrives after the turn has ended is rejected, with a notice that Antigravity
+asked for a permission outside the running turn; in every run checked, the
+turn waited for its subagent.
 
 Octet checks that Antigravity asks, and the check comes after the fact: once
 a call has run without asking, Octet cancels the turn. This applies to a
@@ -557,9 +565,13 @@ command without asking while Octet shows ask: …"), and sends nothing more in
 that session: later prompts fail unsent and say to start a new session. What
 ran cannot be undone. A call is judged by the loosest mode in force while it
 ran, and a turn with more tool calls than Octet can track (1024) is stopped in
-those modes. The check was made against `agy` 1.5.5; for another version Octet
-shows one notice at connect, saying so and that it will still cancel the turn
-if a command or an edit runs unasked.
+those modes. The check was made against `agy` 1.5.5 and 1.5.21; for another
+version Octet shows one notice the first time it connects to that version,
+saying so and that it will still cancel the turn if a command or an edit runs
+unasked. A
+reconnect, `/new`, `/model`, `/trust` or `/resume` in the same Octet process
+does not repeat it, so only the journal of the session that first connected
+records the notice.
 
 Antigravity has a `plan` mode of its own that Octet never selects. If
 Antigravity moves itself to a mode other than Octet's, Octet says so ("Antigravity

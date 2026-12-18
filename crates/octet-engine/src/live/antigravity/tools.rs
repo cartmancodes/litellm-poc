@@ -16,10 +16,53 @@ const MAX_ID: usize = 256;
 const SUBAGENT_TOOL: &str = "invoke_subagent";
 
 /// What Octet says when Antigravity starts a subagent while the mode asks.
+/// A subagent asks for what the mode asks for: on 1.5.21 its request comes
+/// to Octet (labelled by [`label_subagent`]); on 1.5.5 it waits unseen. In
+/// `accept-edits` on 1.5.21 its edits ran with no tool call reported.
 pub(super) const SUBAGENT_NOTICE: &str = concat!(
-    "Antigravity started a subagent. Its approval requests never reach Octet, so what it must ask for ",
-    "waits and does not run. In auto, Antigravity's own checker decides"
+    "Antigravity started a subagent. What it must ask for in this mode either comes to Octet as an ",
+    "approval marked \"Subagent:\", or waits unseen and does not run, depending on the Antigravity version. ",
+    "In accept-edits its edits run unseen: Antigravity reports no tool call for them"
 );
+
+/// `summary` for the approval of `tool_call`, its action starting
+/// "Subagent: " when a subagent asks: Antigravity 1.5.21 names a subagent's
+/// call `<its conversation ID>:<call>`, the conversation ID a UUID, and the
+/// main agent's `<call>` alone.
+pub(super) fn label_subagent(
+    tool_call: &Value,
+    mut summary: crate::live::activity::ApprovalSummary,
+) -> crate::live::activity::ApprovalSummary {
+    let from_subagent = tool_call["toolCallId"]
+        .as_str()
+        .and_then(antigravity_subagent_conversation)
+        .is_some();
+    if from_subagent {
+        summary.action = format!("Subagent: {}", summary.action);
+    }
+    summary
+}
+
+/// The conversation ID of the subagent that made Antigravity tool call
+/// `id`, when `id` has the form 1.5.21 gives a subagent's calls,
+/// `<conversation UUID>:<call>`; `None` for any other ID, the main agent's
+/// `<call>` among them. Octet's label and the protocol gate share it.
+#[must_use]
+pub fn antigravity_subagent_conversation(id: &str) -> Option<&str> {
+    id.split_once(':')
+        .filter(|(conversation, call)| uuid_shaped(conversation) && !call.is_empty())
+        .map(|(conversation, _)| conversation)
+}
+
+/// Whether `text` is a UUID's 36 characters: hex digits, dashes after the
+/// 8th, 12th, 16th and 20th.
+fn uuid_shaped(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
 
 /// A tool call of the running turn, as its first frame named it.
 struct Tool {
@@ -331,6 +374,53 @@ pub(super) fn is_looser(mode: Mode, than: Mode) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_uuid_before_the_call_names_a_subagents_conversation() {
+        let uuid = "9e878a70-b81e-4772-9b8c-2411bbaea603";
+        assert_eq!(
+            antigravity_subagent_conversation(&format!("{uuid}:call_1637")),
+            Some(uuid)
+        );
+        for id in [
+            "call_14594807221537518966",
+            ":call_1",
+            "conv:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+            "9e878a70b81e-4772-9b8c-2411bbaea6033:call_1",
+        ] {
+            assert_eq!(antigravity_subagent_conversation(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_subagents_approval_says_it_comes_from_a_subagent() {
+        use crate::live::activity::ApprovalSummary;
+        let labelled = |id: &str| {
+            let call = serde_json::json!({"toolCallId": id, "kind": "execute"});
+            label_subagent(&call, ApprovalSummary::new("Run a shell command")).action
+        };
+        // Antigravity 1.5.21 names a subagent's call `<its conversation>:<call>`.
+        assert_eq!(
+            labelled("9e878a70-b81e-4772-9b8c-2411bbaea603:call_16379215277493629958"),
+            "Subagent: Run a shell command"
+        );
+        for main in [
+            "call_14594807221537518966",
+            ":call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "not-a-conversation:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+        ] {
+            assert_eq!(labelled(main), "Run a shell command", "{main}");
+        }
+        let unnamed = label_subagent(
+            &serde_json::json!({"kind": "execute"}),
+            ApprovalSummary::new("Run a shell command"),
+        );
+        assert_eq!(unnamed.action, "Run a shell command");
+    }
 
     #[test]
     fn a_tool_is_named_by_its_name_then_its_title() {

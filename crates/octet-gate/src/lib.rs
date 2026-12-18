@@ -27,6 +27,10 @@ pub enum GateError {
     /// The vendor broke the expected protocol, as described.
     #[error("protocol: {0}")]
     Protocol(&'static str),
+    /// The vendor ran on something other than what the gate asked for, as
+    /// described.
+    #[error("{0}")]
+    Mismatch(String),
 }
 
 /// The contract evidence one run collects.

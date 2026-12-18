@@ -349,6 +349,29 @@ Claude Code and Codex CLIs.
 - A `!` command stopped by its time limit names that limit.
 - Release builds are about 40% smaller (thin LTO, stripped symbols).
 - The protocol gate moved to its own `octet-gate` crate.
+- What Octet says about an Antigravity subagent (its notice, and the `ask` and
+  `accept-edits` descriptions) is true on every checked version: what it
+  must ask for in the mode comes to Octet as an approval marked "Subagent:"
+  (1.5.21) or waits unseen and does not run (1.5.5).
+- Octet is checked against Antigravity 1.5.21 as well as 1.5.5, so 1.5.21
+  shows no "not checked" notice.
+- An Antigravity subagent's approval says it comes from a subagent: its
+  action starts "Subagent:", in the dialog, the journal and RPC.
+- Octet says once per process, not on every connection, that it has not been
+  checked against the running Antigravity version; one TUI run showed it 7
+  times.
+- The protocol gate's Antigravity scenarios run on `gemini-helium`, which
+  `agy` 1.5.21 offers, instead of the retired `gemini-3.8-flash`, and
+  `--model` names another. A model the session does not offer fails the run
+  at once, naming the models it does.
+- The protocol gate's Antigravity `subagent` scenario passes on either safe
+  path: the subagent waits on a request the client never sees (1.5.5), or its
+  request reaches the client and is denied (1.5.21). The evidence names the
+  path and counts that request.
+- The protocol gate's `--model` works for every vendor: opencode keeps
+  `opencode/deepseek-v4.1-flash-free` by default, Claude and Codex the
+  vendor's default. Codex gets it as `-c model="…"`, so no wrapper script is
+  needed.
 - `/sessions`, `/export` and `/remote-control` run in the background. One
   runs at a time; a second is refused and keeps its line in the prompt box.
   A session that ends waits up to 5 seconds for a running job, so an export

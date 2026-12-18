@@ -27,13 +27,20 @@ use launch::{mode_id, mode_of};
 use serde_json::{Value, json};
 use std::{ffi::OsString, path::Path, time::Duration};
 use tokio::time::Instant;
+pub use tools::antigravity_subagent_conversation;
 pub use trust::{
     TrustedAtStart, WorkspaceConfig, antigravity_trust, antigravity_trusted,
     antigravity_workspace_config,
 };
 
 /// The Antigravity versions Octet has been checked against.
-pub const ANTIGRAVITY_VERIFIED_VERSIONS: &[&str] = &["1.5.5"];
+///
+/// 1.5.21, checked on 2026-12-19 with one sample each: the ten protocol-gate
+/// scenarios (all in mode `default`) passed, `subagent` twice by its
+/// `surfaced` path; through `--rpc`, a subagent's command was denied and
+/// allowed in `ask` and denied in `accept-edits`, its edit was denied in
+/// `ask`, and in `accept-edits` its edit ran unasked, as that mode allows.
+pub const ANTIGRAVITY_VERIFIED_VERSIONS: &[&str] = &["1.5.5", "1.5.21"];
 
 /// Antigravity's row in the provider table.
 pub(super) const PROVIDER: Provider = Provider {
@@ -44,10 +51,13 @@ pub(super) const PROVIDER: Provider = Provider {
     modes: [
         concat!(
             "Antigravity asks before commands and edits; reads inside the workspace never ask; ",
-            "a subagent's requests never reach Octet; Octet has not checked MCP tools (mode default)"
+            "a subagent asks the same, marked Subagent:, or on some Antigravity versions waits unseen ",
+            "and does not run; Octet has not checked MCP tools (mode default)"
         ),
         concat!(
-            "Edits proceed; commands and other actions ask; a subagent's requests never reach Octet; ",
+            "Edits proceed; commands and other actions ask; a subagent asks the same, marked ",
+            "Subagent:, or on some Antigravity versions waits unseen and does not run; ",
+            "a subagent's edits run unseen, with no tool call reported; ",
             "Octet has not checked MCP tools (mode accept-edits)"
         ),
         concat!(
@@ -538,8 +548,8 @@ impl AntigravityProtocol {
         let version = v
             .pointer("/result/agentInfo/version")
             .and_then(Value::as_str);
-        if let Some(notice) = version_notice(version)
-            && !core.config.catalog_only
+        if !core.config.catalog_only
+            && let Some(notice) = first_version_notice(version)
         {
             core.emit(Event::Notice(notice))?;
         }
@@ -914,6 +924,7 @@ impl AntigravityProtocol {
             self.tools.mark_asked(tool_call, core.mode);
             if core.phase == Phase::InTurn {
                 let (detail, summary) = acp::approval(tool_call, known.as_deref(), PROVIDER.title);
+                let summary = tools::label_subagent(tool_call, summary);
                 return core.queue_approval(v, detail, summary).await;
             }
         }
@@ -1096,6 +1107,26 @@ fn version_notice(version: Option<&str>) -> Option<String> {
     })
 }
 
+/// [`version_notice`] the first time this process meets `version`; `None`
+/// after, so a reconnect, `/new` or `/model` does not repeat it.
+fn first_version_notice(version: Option<&str>) -> Option<String> {
+    static NOTICED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let notice = version_notice(version)?;
+    let version = version.unwrap_or("unknown");
+    let mut noticed = NOTICED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if noticed.iter().any(|seen| seen == version) {
+        return None;
+    }
+    // Bounded: a CLI that reports a new version on each connection still
+    // gets one notice for each of the first 16.
+    if noticed.len() < 16 {
+        noticed.push(version.to_owned());
+    }
+    Some(notice)
+}
+
 /// Why the session could not be opened: [`SIGN_IN`] when Antigravity looks
 /// signed out (code `-32000`, or a message about signing in), then its own
 /// message, which may say otherwise (the signed-out reply of the real CLI
@@ -1235,8 +1266,11 @@ mod tests {
             PROVIDER.modes,
             [
                 "Antigravity asks before commands and edits; reads inside the workspace never ask; \
-                 a subagent's requests never reach Octet; Octet has not checked MCP tools (mode default)",
-                "Edits proceed; commands and other actions ask; a subagent's requests never reach Octet; \
+                 a subagent asks the same, marked Subagent:, or on some Antigravity versions waits unseen \
+                 and does not run; Octet has not checked MCP tools (mode default)",
+                "Edits proceed; commands and other actions ask; a subagent asks the same, marked \
+                 Subagent:, or on some Antigravity versions waits unseen and does not run; \
+                 a subagent's edits run unseen, with no tool call reported; \
                  Octet has not checked MCP tools (mode accept-edits)",
                 "Antigravity's own checker and sandbox decide; it asks rarely \
                  (network and delete commands ran unasked when tested) (mode auto)",
@@ -1257,10 +1291,19 @@ mod tests {
     }
 
     #[test]
+    fn an_unchecked_version_is_noticed_once_per_process() {
+        assert!(first_version_notice(Some("0.0.1-once")).is_some());
+        assert_eq!(first_version_notice(Some("0.0.1-once")), None);
+        assert!(first_version_notice(Some("0.0.2-once")).is_some());
+        assert_eq!(first_version_notice(Some("1.5.5")), None);
+    }
+
+    #[test]
     fn a_checked_version_says_nothing() {
         assert_eq!(version_notice(Some("1.5.5")), None);
+        assert_eq!(version_notice(Some("1.5.21")), None);
         assert!(version_notice(None).unwrap().starts_with(
-            "Octet has not been checked against Antigravity unknown (checked: 1.5.5)"
+            "Octet has not been checked against Antigravity unknown (checked: 1.5.5, 1.5.21)"
         ));
     }
 

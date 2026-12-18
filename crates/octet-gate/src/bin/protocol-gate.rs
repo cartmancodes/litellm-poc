@@ -44,8 +44,9 @@ const SCENARIOS: [&str; 17] = [
     "subagent",
     "command-expansion",
 ];
-/// The scenarios Antigravity runs, on `gemini-3.8-flash` at thinking level
-/// `low` (see `octet_gate::antigravity`).
+/// The scenarios Antigravity runs, on `--model` or
+/// `antigravity::DEFAULT_MODEL`, at thinking level `low` where the model
+/// offers it (see `octet_gate::antigravity`).
 const ANTIGRAVITY_SCENARIOS: [&str; 10] = [
     "initialize",
     "simple",
@@ -86,6 +87,9 @@ struct Opt {
     workdir: Option<PathBuf>,
     output: Option<PathBuf>,
     timeout: Duration,
+    /// The model the scenario runs on: `--model`, or the engine's own
+    /// default for the gate; `None` takes the vendor's default.
+    model: Option<String>,
 }
 /// The gate's options, from the process's arguments.
 fn options() -> Result<Opt, &'static str> {
@@ -100,6 +104,7 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
     let mut workdir = None;
     let mut output = None;
     let mut seconds = None;
+    let mut model = None;
     let mut words = args.into_iter();
     while let Some(flag) = words.next() {
         let val = words.next().ok_or("flag requires value")?;
@@ -110,6 +115,8 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
             "--workdir" => workdir = Some(PathBuf::from(val)),
             "--output" => output = Some(PathBuf::from(val)),
             "--timeout" => seconds = Some(val.parse().map_err(|_| "invalid timeout")?),
+            "--model" if model_id(&val) => model = Some(val),
+            "--model" => return Err("--model needs a model ID"),
             _ => return Err("unknown flag"),
         }
     }
@@ -151,6 +158,16 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
     if !supported {
         return Err("scenario is unsupported by selected engine");
     }
+    // Antigravity and opencode run on a model the gate pins unless
+    // `--model` names another; Claude and Codex keep the vendor's default.
+    let pinned = if engine == Engine::ANTIGRAVITY {
+        Some(antigravity::DEFAULT_MODEL)
+    } else if engine == Engine::OPENCODE {
+        Some(OPENCODE_MODEL)
+    } else {
+        None
+    };
+    let model = model.or_else(|| pinned.map(str::to_owned));
     let binary = binary.unwrap_or_else(|| PathBuf::from(engine.provider().default_binary));
     Ok(Opt {
         engine,
@@ -159,7 +176,16 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
         workdir,
         output,
         timeout: Duration::from_secs(seconds),
+        model,
     })
+}
+
+/// Whether `id` can name a model: 1 to 256 characters, none of them white
+/// space or a control character, not starting with `-`.
+fn model_id(id: &str) -> bool {
+    (1..=256).contains(&id.len())
+        && !id.starts_with('-')
+        && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// The scenario's workspace. A temporary one is removed when this drops, on
@@ -221,12 +247,23 @@ fn vendor_launch(
     resume: Option<&str>,
 ) -> (Vec<OsString>, Vec<(OsString, OsString)>) {
     let mut config = Config::new(opt.engine, &opt.binary, cwd);
+    // Claude takes the model as `--model`; the others set it on the wire.
+    if opt.engine == Engine::CLAUDE {
+        config.model.clone_from(&opt.model);
+    }
     if let Some(session) = resume {
         config.resume = Some(session.to_owned());
         config.fork = opt.scenario == "fork";
     }
     let mut args = launch_args(&config);
     let mut env = launch_env(&config);
+    // Codex's app server takes the model as a configuration override, a
+    // TOML string.
+    if opt.engine == Engine::CODEX
+        && let Some(model) = &opt.model
+    {
+        args.extend(["-c".into(), format!("model={}", json!(model)).into()]);
+    }
     if opt.engine == Engine::OPENCODE && locked_down(&opt.scenario) {
         env.push((
             "OPENCODE_CONFIG".into(),
@@ -274,12 +311,31 @@ fn is_approval_request(v: &Value) -> bool {
     method(v).is_some_and(|m| m.ends_with("/requestApproval"))
 }
 
-async fn codex(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs a Codex scenario; with `requested` (`--model`), the thread must run
+/// on that model.
+async fn codex(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    requested: Option<&str>,
+) -> Result<(), GateError> {
     codex_handshake(gate).await?;
     if scenario == "initialize" {
         return Ok(());
     }
     let (thread_id, model) = codex_open_thread(gate, scenario, cwd).await?;
+    if let Some(requested) = requested
+        && model != requested
+    {
+        return Err(GateError::Mismatch(if model.is_empty() {
+            format!("Codex reported no model for the thread, not the requested {requested}")
+        } else {
+            format!(
+                "Codex ran the thread on {}, not the requested {requested}",
+                model.chars().take(128).collect::<String>()
+            )
+        }));
+    }
     let ended = codex_run_turn(gate, scenario, cwd, &thread_id, &model).await?;
     if ended && matches!(scenario, "resume" | "fork" | "compact") {
         codex_session_op(gate, scenario, &thread_id).await?;
@@ -637,7 +693,15 @@ async fn codex_session_op(
     }
 }
 
-async fn claude(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs a Claude scenario; with `requested` (`--model`), the model its
+/// `system/init` reports must be that one, or the one an alias names
+/// ([`claude_model_matches`]).
+async fn claude(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    requested: Option<&str>,
+) -> Result<(), GateError> {
     claude_handshake(gate, scenario).await?;
     if scenario == "initialize" {
         return Ok(());
@@ -646,7 +710,36 @@ async fn claude(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<()
     if scenario == "interrupt" {
         gate.send(&json!({"type":"control_request","request_id":"interrupt-2","request":{"subtype":"interrupt"}})).await?;
     }
-    claude_turn(gate, scenario, cwd).await
+    let mut reported = None;
+    claude_turn(gate, scenario, cwd, &mut reported).await?;
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    match reported {
+        Some(model) if claude_model_matches(requested, &model) => Ok(()),
+        Some(model) => Err(GateError::Mismatch(format!(
+            "Claude ran on {}, not the requested {requested}",
+            model.chars().take(128).collect::<String>()
+        ))),
+        None => Err(GateError::Mismatch(format!(
+            "Claude reported no model, not the requested {requested}"
+        ))),
+    }
+}
+
+/// Whether Claude, asked for `requested`, ran on it when it reports
+/// `reported`: the same ID, or a family alias, a word of letters other than
+/// `claude`, that is one of the ID's words (`sonnet` runs as
+/// `claude-sonnet-5-5`); either side may carry a `[…]` suffix. Lenient on
+/// purpose: Claude resolves an alias itself, and reports the full ID.
+fn claude_model_matches(requested: &str, reported: &str) -> bool {
+    let bare = |model: &str| model.split('[').next().unwrap_or_default().to_owned();
+    let (requested, reported) = (bare(requested), bare(reported));
+    let alias = !requested.is_empty()
+        && requested != "claude"
+        && requested.chars().all(|c| c.is_ascii_alphabetic());
+    !requested.is_empty()
+        && (requested == reported || alias && reported.split('-').any(|word| word == requested))
 }
 
 async fn claude_handshake(gate: &mut GateProcess, scenario: &str) -> Result<(), GateError> {
@@ -692,13 +785,27 @@ fn claude_prompt(scenario: &str) -> &'static str {
     }
 }
 
-async fn claude_turn(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs the turn to its result; the model the session's `system/init`
+/// reports goes in `reported`.
+async fn claude_turn(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    reported: &mut Option<String>,
+) -> Result<(), GateError> {
     let interrupting = scenario == "interrupt" || scenario == "approval-interrupt";
     let mut interrupt_acked = false;
     let mut compact_requested = false;
     let mut pending_result = None;
     loop {
         let mut v = gate.receive().await?;
+        if v.get("type").and_then(Value::as_str) == Some("system")
+            && v.get("subtype").and_then(Value::as_str) == Some("init")
+            && v.get("parent_tool_use_id").is_none_or(Value::is_null)
+            && let Some(model) = v.get("model").and_then(Value::as_str)
+        {
+            *reported = Some(model.to_owned());
+        }
         if interrupting
             && v.get("type").and_then(Value::as_str) == Some("control_response")
             && v.pointer("/response/request_id").and_then(Value::as_str) == Some("interrupt-2")
@@ -809,7 +916,8 @@ async fn claude_request(
     gate.send(&reply).await
 }
 
-/// The free model every opencode scenario runs on: a turn costs nothing.
+/// The free model every opencode scenario runs on unless `--model` names
+/// another: a turn costs nothing.
 const OPENCODE_MODEL: &str = "opencode/deepseek-v4.1-flash-free";
 /// The agent Octet runs opencode's `ask` mode in, its default.
 const OPENCODE_ASK: &str = "octet-ask";
@@ -1365,7 +1473,7 @@ fn opencode_prompt(scenario: &str) -> &'static str {
 /// its commands in opencode's `build` agent, with what they did in `extra`.
 async fn opencode(
     gate: &mut GateProcess,
-    scenario: &str,
+    (scenario, model): (&str, &str),
     cwd: &Path,
     extra: &mut Value,
 ) -> Result<(), GateError> {
@@ -1375,7 +1483,7 @@ async fn opencode(
         return Ok(());
     }
     acp.open(cwd, None).await?;
-    acp.set("model", OPENCODE_MODEL).await?;
+    acp.set("model", model).await?;
     if scenario == "command-expansion" {
         acp.set("mode", "build").await?;
         return acp.expansion(cwd, extra).await;
@@ -1431,14 +1539,14 @@ async fn opencode(
 /// the first reply.
 async fn opencode_reopen(
     gate: &mut GateProcess,
-    scenario: &str,
+    (scenario, model): (&str, &str),
     cwd: &Path,
     first: &str,
 ) -> Result<u64, GateError> {
     let mut acp = Opencode::new(gate, scenario);
     acp.initialize().await?;
     acp.open(cwd, Some(first)).await?;
-    acp.set("model", OPENCODE_MODEL).await?;
+    acp.set("model", model).await?;
     acp.set("mode", OPENCODE_ASK).await?;
     let replayed = acp.replayed;
     let (stop, turn) = acp
@@ -1489,7 +1597,8 @@ async fn run_opencode(opt: &Opt, cwd: &Path, deadline: Instant) -> OpencodeRun {
             );
         }
     };
-    let mut result = opencode(&mut gate, &opt.scenario, cwd, &mut extra).await;
+    let model = opt.model.as_deref().unwrap_or(OPENCODE_MODEL);
+    let mut result = opencode(&mut gate, (&opt.scenario, model), cwd, &mut extra).await;
     if result.is_ok() && opt.scenario == "lockdown" {
         result = opencode_command_contract(opt, cwd).await;
     }
@@ -1517,7 +1626,7 @@ async fn run_opencode(opt: &Opt, cwd: &Path, deadline: Instant) -> OpencodeRun {
         Ok(second) => second,
         Err(error) => return (format!("failed: {error}"), evidence, 0, cleaned, extra),
     };
-    let result = opencode_reopen(&mut second, &opt.scenario, cwd, &first).await;
+    let result = opencode_reopen(&mut second, (&opt.scenario, model), cwd, &first).await;
     evidence.add_resumed(second.evidence());
     let report = second.shutdown().await;
     cleaned &= report.reaped && report.descendants_stopped;
@@ -1662,7 +1771,8 @@ async fn run_antigravity(
     cwd: &Path,
     deadline: Instant,
 ) -> (String, Evidence, bool, Value) {
-    let run = antigravity::run(&opt.binary, &opt.scenario, cwd, deadline).await;
+    let model = opt.model.as_deref().unwrap_or(antigravity::DEFAULT_MODEL);
+    let run = antigravity::run(&opt.binary, (&opt.scenario, model), cwd, deadline).await;
     (run.status, run.evidence, run.cleaned, run.extra)
 }
 
@@ -1682,9 +1792,9 @@ async fn run_scenario(opt: &Opt, cwd: &Path, deadline: Instant) -> (String, Evid
         Err(error) => return (format!("failed: {error}"), Evidence::default(), false),
     };
     let result = if opt.engine == Engine::CLAUDE {
-        claude(&mut gate, &opt.scenario, cwd).await
+        claude(&mut gate, &opt.scenario, cwd, opt.model.as_deref()).await
     } else {
-        codex(&mut gate, &opt.scenario, cwd).await
+        codex(&mut gate, &opt.scenario, cwd, opt.model.as_deref()).await
     };
     let mut evidence = gate.evidence().clone();
     let report = gate.shutdown().await;
@@ -1715,7 +1825,7 @@ async fn run_scenario(opt: &Opt, cwd: &Path, deadline: Instant) -> (String, Evid
         Ok(second) => second,
         Err(error) => return (format!("failed: {error}"), evidence, cleaned),
     };
-    let second_result = claude(&mut second, "simple", cwd).await;
+    let second_result = claude(&mut second, "simple", cwd, opt.model.as_deref()).await;
     evidence.add_resumed(second.evidence());
     let resumed = second.evidence().session_id.clone();
     let second_report = second.shutdown().await;
@@ -1871,6 +1981,111 @@ mod tests {
         assert_eq!(antigravity.binary, PathBuf::from("agy"));
         let claude = parsed("--engine claude --scenario initialize").unwrap();
         assert_eq!(claude.binary, PathBuf::from("claude"));
+    }
+
+    #[test]
+    fn antigravity_runs_on_the_model_flag_or_one_it_offers_today() {
+        let model = |line: &str| parsed(line).unwrap().model;
+        assert_eq!(
+            model("--engine antigravity --scenario simple").as_deref(),
+            Some(antigravity::DEFAULT_MODEL)
+        );
+        assert_eq!(
+            model("--engine antigravity --scenario simple --model gemini-4-hydrogen").as_deref(),
+            Some("gemini-4-hydrogen")
+        );
+        let words = |model: &str| {
+            [
+                "--engine",
+                "antigravity",
+                "--scenario",
+                "simple",
+                "--model",
+                model,
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        };
+        assert_eq!(parse(words("")).err(), Some("--model needs a model ID"));
+        assert_eq!(parse(words("-x")).err(), Some("--model needs a model ID"));
+        assert_eq!(
+            parse(words("gemini helium")).err(),
+            Some("--model needs a model ID")
+        );
+    }
+
+    #[test]
+    fn claude_runs_on_the_model_asked_for_or_the_one_its_alias_names() {
+        for (requested, reported) in [
+            ("claude-opus-5-5", "claude-opus-5-5"),
+            ("sonnet", "claude-sonnet-5-5"),
+            ("opus", "claude-opus-5-5"),
+            ("claude-opus-5-5[1m]", "claude-opus-5-5"),
+            ("claude-opus-5-5", "claude-opus-5-5[1m]"),
+        ] {
+            assert!(
+                claude_model_matches(requested, reported),
+                "{requested} {reported}"
+            );
+        }
+        for (requested, reported) in [
+            ("claude-opus-5-5", "claude-sonnet-5-5"),
+            ("opus", "claude-sonnet-5-5"),
+            ("claude-opus-5", "claude-opus-5-5"),
+            ("5", "claude-opus-5-5"),
+            ("", "claude-opus-5-5"),
+        ] {
+            assert!(
+                !claude_model_matches(requested, reported),
+                "{requested} {reported}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_engine_takes_the_model_flag_and_only_the_gates_own_pins_have_a_default() {
+        let model = |line: &str| parsed(line).unwrap().model;
+        assert_eq!(
+            model("--engine opencode --scenario simple").as_deref(),
+            Some(OPENCODE_MODEL)
+        );
+        assert_eq!(model("--engine claude --scenario simple"), None);
+        assert_eq!(model("--engine codex --scenario simple"), None);
+        for engine in ["claude", "codex", "opencode"] {
+            assert_eq!(
+                model(&format!("--engine {engine} --scenario simple --model m-1")).as_deref(),
+                Some("m-1"),
+                "{engine}"
+            );
+        }
+    }
+
+    /// The launch arguments for `line`'s options, in `/w`.
+    fn launched(line: &str) -> Vec<String> {
+        let (args, _) = vendor_launch(&parsed(line).unwrap(), Path::new("/w"), None);
+        args.iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn claude_and_codex_are_launched_on_the_model_flag_and_otherwise_on_their_default() {
+        let claude = launched("--engine claude --scenario simple --model claude-x");
+        assert!(
+            claude
+                .windows(2)
+                .any(|pair| pair == ["--model", "claude-x"]),
+            "{claude:?}"
+        );
+        assert!(!launched("--engine claude --scenario simple").contains(&"--model".into()));
+        let codex = launched("--engine codex --scenario simple --model gpt-5.6-luna");
+        assert!(
+            codex
+                .windows(2)
+                .any(|pair| pair == ["-c", r#"model="gpt-5.6-luna""#]),
+            "{codex:?}"
+        );
+        assert!(!launched("--engine codex --scenario simple").contains(&"-c".into()));
     }
 
     #[test]

@@ -5800,13 +5800,29 @@ async fn antigravity_an_unverified_version_is_noticed_once() {
     assert_eq!(
         notices,
         [concat!(
-            "Octet has not been checked against Antigravity 9.9.9 (checked: 1.5.5). ",
+            "Octet has not been checked against Antigravity 9.9.9 (checked: 1.5.5, 1.5.21). ",
             "If a command or an edit runs without asking in ask or accept-edits, ",
             "Octet cancels the turn and stops sending prompts"
         )]
     );
     let (_dir, c) = antigravity(serde_json::Value::Null);
     assert!(unverified(&agy_two_turns(c).await).is_empty());
+}
+#[tokio::test]
+async fn antigravity_an_unverified_version_is_noticed_once_per_process() {
+    let unverified = |seen: &[Event]| {
+        seen.iter()
+            .filter(|event| {
+                matches!(event, Event::Notice(n)
+                    if n.starts_with("Octet has not been checked against Antigravity 9.9.8 "))
+            })
+            .count()
+    };
+    // A reconnect, `/new` or `/model` is a new session in the same process.
+    let (_dir, c) = antigravity(serde_json::json!({"version": "9.9.8"}));
+    assert_eq!(unverified(&agy_two_turns(c).await), 1);
+    let (_dir, c) = antigravity(serde_json::json!({"version": "9.9.8"}));
+    assert_eq!(unverified(&agy_two_turns(c).await), 0);
 }
 #[tokio::test]
 async fn antigravity_fork_is_refused_before_launch() {
@@ -6542,6 +6558,36 @@ async fn antigravity_a_turn_that_ends_with_an_approval_waiting_denies_it() {
     agy_seen_until_sent(&mut events, &c, 5).await;
     assert!(closed, "the approval was closed");
     assert_eq!(agy_sent(&c)[4], agy_denial("1"));
+    stop(&handle, task).await;
+}
+#[tokio::test]
+async fn antigravity_a_subagents_approval_says_it_comes_from_a_subagent() {
+    // Antigravity 1.5.21 sends a subagent's request on the parent session,
+    // its call ID prefixed with the subagent's conversation ID.
+    let (_dir, mut c) = antigravity(serde_json::Value::Null);
+    let request = agy_permission("s1", "1").replace(
+        r#""toolCallId":"call-1""#,
+        r#""toolCallId":"9e878a70-b81e-4772-9b8c-2411bbaea603:call-1""#,
+    );
+    assert!(request.contains("9e878a70"), "{request}");
+    let mut steps = agy_handshake();
+    steps.push(format!(
+        "{request}\n{}",
+        agy_reply(4, &serde_json::json!({"stopReason": "end_turn"}))
+    ));
+    steps.push(":".to_owned());
+    let (_script, _) = agy_script(&mut c, &steps);
+    let (handle, mut events, task) = spawn(c.clone());
+    wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    let Event::Approval { summary, .. } =
+        wait_for(&mut events, |e| matches!(e, Event::Approval { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(summary.action, "Subagent: Run a shell command");
+    assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+    wait_for(&mut events, |e| matches!(e, Event::Finished { .. })).await;
     stop(&handle, task).await;
 }
 #[tokio::test]
@@ -7609,8 +7655,9 @@ async fn antigravity_a_permission_asked_while_cancelling_does_not_trip() {
 }
 /// What Octet says when Antigravity starts a subagent in an asking mode.
 const AGY_SUBAGENT_NOTICE: &str = concat!(
-    "Antigravity started a subagent. Its approval requests never reach Octet, so what it must ask for ",
-    "waits and does not run. In auto, Antigravity's own checker decides"
+    "Antigravity started a subagent. What it must ask for in this mode either comes to Octet as an ",
+    "approval marked \"Subagent:\", or waits unseen and does not run, depending on the Antigravity version. ",
+    "In accept-edits its edits run unseen: Antigravity reports no tool call for them"
 );
 #[tokio::test]
 async fn antigravity_a_subagent_is_reported_once_in_the_asking_modes() {

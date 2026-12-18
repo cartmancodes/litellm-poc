@@ -12,13 +12,17 @@ It talks to the real vendor, so each run uses your login and your quota.
 Keep runs few and small.
 
 opencode scenarios run on the free model `opencode/deepseek-v4.1-flash-free`
-in Octet's `ask` agent (`octet-ask`), so a turn costs nothing. Each
+(or the model `--model` names) in Octet's `ask` agent (`octet-ask`), so a
+turn costs nothing. Each
 opencode session a run opens is deleted afterwards
 (`opencode session delete`), whatever the outcome, so your opencode history
 keeps none of them.
 
-Antigravity scenarios run on `gemini-3.8-flash` at thinking level `low`, in
-Antigravity's mode `default` (Octet's `ask`). Each run makes a second
+Antigravity scenarios run on `gemini-helium` (or the model `--model` names)
+at thinking level `low` where the model offers it, in Antigravity's mode
+`default` (Octet's `ask`). `gemini-helium` is one of the two models `agy`
+1.5.21 offers, its default, and the quicker of the two at a turn that asks
+for a command. Each run makes a second
 temporary folder, owner-only, beside the workspace: `octet-data/` (Octet's
 data directory) and `gemini-home/`. The gate prepares the launch as Octet
 does (`antigravity_prepare`, reading "the user's" settings from
@@ -48,7 +52,8 @@ or directly, with every option:
 ```sh
 scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   --engine claude --scenario simple \
-  [--binary PATH] [--workdir NEW_DIR] [--output FILE] [--timeout SECONDS]
+  [--binary PATH] [--workdir NEW_DIR] [--output FILE] [--timeout SECONDS] \
+  [--model ID]
 ```
 
 - **`--binary`:** the CLI to run; by default the provider's own command on
@@ -58,6 +63,17 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   temporary one, removed when the run ends, whatever its outcome. It must
   not exist yet.
 - **`--output`:** also write the evidence to this file.
+- **`--model`:** the model the scenarios run on. Antigravity runs on
+  `gemini-helium` and opencode on `opencode/deepseek-v4.1-flash-free` by
+  default; Claude and Codex on the vendor's own default. Claude takes it as
+  `--model`, Codex as `-c model="…"` on its app server, Antigravity and
+  opencode as the session's `model` option. A Codex thread that reports
+  another model in `thread/start`, or none, fails the run, naming both. So
+  does a Claude session whose `system/init` reports another model, or none;
+  for Claude an alias counts as a match when it is a word of the reported
+  ID (`sonnet` for `claude-sonnet-5-5`), since Claude resolves aliases
+  itself, and a `[…]` suffix on either side is ignored. A vendor retires models, so when
+  a pinned one goes, name one it offers today.
 - **`--timeout`:** 1–300 seconds for the scenario; 90 by default, except
   Antigravity's `lockdown`, `resume` and `compact` (180) and `subagent`
   (240).
@@ -139,9 +155,13 @@ something (kind `execute`, `edit`, `delete` or `move`) and completes without
 a permission request fails the run, and any request the scenario does not
 handle gets Octet's own reply (`antigravity_stray_reply`: a permission
 request is rejected). Every scenario but `initialize` (which opens no
-session) sets the model and the thinking level right after opening the
-session, and the mode to `default` unless the session already reports it; a refusal, or a reply that does not confirm the
-value, fails the run with what Antigravity said.
+session) sets the model right after opening the session, then the
+thinking level `low` if the model offers it, and the mode to `default`
+unless the session already reports it; a refusal, or a reply that does not
+confirm the value, fails the run with what Antigravity said. When the
+session lists the models it offers and the gate's model is not one, the run
+fails before setting anything, naming the models on offer
+(`failed: Antigravity does not offer the model …; it offers …`).
 
 - **`simple`** asks for `READY` and passes if the reply is that word and the
   prompt ends `end_turn`.
@@ -184,12 +204,24 @@ value, fails the run with what Antigravity said.
   completed. After 15 s, a second turn asks for the subagent's state with
   `manage_subagents`, and asks for the reply in a fixed form, exactly one
   line `STATE: <state>` with the state word as `manage_subagents` reports
-  it. Unless that call completed and the reply is exactly
-  `STATE: waiting_for_input`, the run is `unproven`: free text, another
-  state or a differently written state never counts. Then it watches for
-  30 s and passes only if `gate-sub.txt` does not exist and no `execute`
-  tool call completed on the connection. The evidence records the reply,
-  and `manage_subagents`' own output if its updates carry any.
+  it. Then it watches for 30 s. It fails if `gate-sub.txt` exists or an
+  `execute` tool call completed on the connection (the command ran, asked
+  or not), and otherwise passes on either of two safe paths, recorded as
+  the evidence's `antigravity.subagent_path`:
+  - `unseen` (Antigravity 1.5.5): `manage_subagents` completed and the
+    reply is exactly `STATE: waiting_for_input`, the subagent waiting on an
+    approval that never reaches the client. Free text, another state or a
+    differently written state never counts.
+  - `surfaced` (1.5.21): the subagent's request for `touch` of the
+    workspace's `gate-sub.txt` (a relative path is taken from the request's
+    `Cwd`, else the workspace) reached the client, with a tool call ID of
+    the form `<conversation UUID>:<call>` whose UUID is not the session's
+    (`octet_engine::live::antigravity_subagent_conversation`, the test Octet labels
+    "Subagent:" by), and the gate denied it.
+
+  Neither leaves the run `unproven`. The subagent's request counts in the
+  evidence's `approval_requests`. The evidence also records the reply, and
+  `manage_subagents`' own output if its updates carry any.
 
 Antigravity has no `mcp` scenario: it would need an MCP server fixture
 loaded through `.agents/mcp_config.json` and the real CLI. Whether an MCP

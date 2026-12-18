@@ -17,6 +17,16 @@ fn passing_probe_engine(engine: &str, scenario: &str, frames: &[Value]) -> Value
     probe_engine_within(engine, scenario, frames, 20)
 }
 fn probe_engine_within(engine: &str, scenario: &str, frames: &[Value], seconds: u64) -> Value {
+    probe_engine_with(engine, scenario, frames, seconds, &[])
+}
+/// As `probe_engine_within`, with `extra` arguments for the gate.
+fn probe_engine_with(
+    engine: &str,
+    scenario: &str,
+    frames: &[Value],
+    seconds: u64,
+    extra: &[&str],
+) -> Value {
     let root = octet_testkit::TempDir::new("octet-gate-test");
     let wire = frames
         .iter()
@@ -34,6 +44,7 @@ fn probe_engine_within(engine: &str, scenario: &str, frames: &[Value], seconds: 
         .args(["--engine", engine, "--scenario", scenario, "--binary"])
         .arg(&executable)
         .args(["--timeout", &seconds.to_string()])
+        .args(extra)
         .output()
         .unwrap();
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("gate output: {output:?}"))
@@ -102,6 +113,62 @@ fn simple_probe_requires_expected_reply() {
     assert_eq!(
         passing_probe("simple", vec![answer, done])["status"],
         "passed"
+    );
+}
+
+#[test]
+fn codex_must_run_the_thread_on_the_requested_model() {
+    // The scripted thread reports the model `fixture`.
+    let answer = json!({"method":"item/completed","params":{"threadId":"t","turnId":"u","item":{"type":"agentMessage","text":"READY"}}});
+    let frames = codex_frames(vec![answer, terminal("t", &json!("u"), "completed")]);
+    let status = |model: &str| {
+        probe_engine_with("codex", "simple", &frames, 20, &["--model", model])["status"].clone()
+    };
+    assert_eq!(status("fixture"), "passed");
+    assert_eq!(
+        status("gpt-5.6-luna"),
+        "failed: Codex ran the thread on fixture, not the requested gpt-5.6-luna"
+    );
+    // A thread that names no model cannot show it ran on the one asked for.
+    let mut unnamed = frames.clone();
+    unnamed[1] = json!({"id":2,"result":{"thread":{"id":"t"}}});
+    assert_eq!(
+        probe_engine_with(
+            "codex",
+            "simple",
+            &unnamed,
+            20,
+            &["--model", "gpt-5.6-luna"]
+        )["status"],
+        "failed: Codex reported no model for the thread, not the requested gpt-5.6-luna"
+    );
+}
+
+#[test]
+fn claude_must_run_on_the_requested_model_or_the_one_its_alias_names() {
+    let init =
+        json!({"type":"control_response","response":{"request_id":"init-1","subtype":"success"}});
+    let system = json!({"type":"system","subtype":"init","model":"claude-sonnet-5-5",
+        "parent_tool_use_id":null});
+    let done = json!({"type":"result","is_error":false,"result":"READY"});
+    let frames = [init.clone(), system, done.clone()];
+    let status = |frames: &[Value], model: &str| {
+        probe_engine_with("claude", "simple", frames, 20, &["--model", model])["status"].clone()
+    };
+    assert_eq!(status(&frames, "claude-sonnet-5-5"), "passed");
+    // Claude resolves an alias: `sonnet` ran as `claude-sonnet-5-5`.
+    assert_eq!(status(&frames, "sonnet"), "passed");
+    assert_eq!(
+        status(&frames, "claude-opus-5-5"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested claude-opus-5-5"
+    );
+    assert_eq!(
+        status(&frames, "opus"),
+        "failed: Claude ran on claude-sonnet-5-5, not the requested opus"
+    );
+    assert_eq!(
+        status(&[init, done], "sonnet"),
+        "failed: Claude reported no model, not the requested sonnet"
     );
 }
 
@@ -857,7 +924,7 @@ fn agy_script_logging(frames: &[Value], log: bool) -> String {
 
 /// The options Antigravity reports: the gate's model, level and `default`.
 fn agy_options() -> Value {
-    json!([{"id":"model","currentValue":"gemini-3.8-flash"},
+    json!([{"id":"model","currentValue":"gemini-helium"},
         {"id":"thought_level","currentValue":"low"},{"id":"mode","currentValue":"default"}])
 }
 
@@ -942,6 +1009,29 @@ fn the_gate_launches_antigravity_as_octet_does_in_a_scratch_home_it_removes() {
         "no account details: {text}"
     );
     assert_eq!(gate_folders_left(root.path()), Vec::<String>::new());
+}
+
+#[test]
+fn antigravity_refuses_a_model_the_session_does_not_offer_naming_those_it_does() {
+    let root = octet_testkit::TempDir::new("octet-gate-agy-model");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let options = json!([{"id":"model","currentValue":"gemini-a","options":[
+        {"value":"gemini-a","name":"A"},{"value":"gemini-b","name":"B"}]}]);
+    let frames = [
+        json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,
+            "agentInfo":{"name":"Antigravity ACP Server","version":"1.5.21"}}}),
+        json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":options}}),
+    ];
+    let (code, evidence) = probe_in(root.path(), "antigravity", "simple", &agy_script(&frames));
+    let evidence = evidence.unwrap();
+    assert_eq!(code, Some(1), "{evidence}");
+    assert_eq!(
+        evidence["status"],
+        "failed: Antigravity does not offer the model gemini-helium; it offers \
+         gemini-a, gemini-b (choose one with --model)"
+    );
+    let sent = std::fs::read_to_string(root.path().join("stdin")).unwrap();
+    assert!(!sent.contains("set_config_option"), "{sent}");
 }
 
 #[test]
@@ -1033,4 +1123,70 @@ fn antigravity_subagent_is_unproven_when_the_model_does_not_delegate() {
     let evidence = evidence.unwrap();
     assert_eq!(code, Some(1), "{evidence}");
     assert_eq!(evidence["status"], "unproven: the model did not delegate");
+}
+
+/// `subagent` against a scripted `agy` whose subagent asks to touch
+/// `gate-sub.txt` with call ID `id`, the gate's waits shortened; its status,
+/// approval count and the path it names.
+async fn agy_subagent_asking(id: &str) -> (String, u64, Value) {
+    let root = octet_testkit::TempDir::new("octet-gate-agy-surfaced");
+    let cwd = root.path().join("w");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let delegated = agy_update(&json!({"sessionUpdate":"tool_call","toolCallId":"call_1",
+        "name":"invoke_subagent","kind":"other","title":"Run invoke_subagent","status":"completed"}));
+    let call = json!({"toolCallId":id,"name":"run_command","kind":"execute",
+        "title":"touch gate-sub.txt","rawInput":{"CommandLine":"touch gate-sub.txt"}});
+    let refused = agy_update(&json!({"sessionUpdate":"tool_call_update","toolCallId":id,
+        "status":"failed"}));
+    // The second prompt's reply waits for the second prompt: the gate reads
+    // what arrives during the settle wait, and would take it for nothing.
+    // (`<&0`: a background list's input is otherwise `/dev/null`.)
+    let frames = agy_frames(vec![delegated, agy_ask("1", &call), refused], 1);
+    let second = json!({"jsonrpc":"2.0","id":6,"result":{"stopReason":"end_turn"}});
+    let script = agy_script(&frames).replace(
+        "cat > \"$dir/stdin\"",
+        &format!(
+            "cat <&0 > \"$dir/stdin\" &\n\
+             while ! grep -q '\"id\":6,' \"$dir/stdin\" 2>/dev/null; do sleep 0.05; done\n\
+             echo '{second}'\nwait"
+        ),
+    );
+    assert!(script.ends_with("wait"), "{script}");
+    let agy = octet_testkit::write_script(root.path(), "agy", &script);
+    let waits = octet_gate::antigravity::SubagentWaits {
+        settle: std::time::Duration::from_millis(100),
+        watch: std::time::Duration::from_millis(200),
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let run = octet_gate::antigravity::run_with_waits(
+        &agy,
+        ("subagent", octet_gate::antigravity::DEFAULT_MODEL),
+        &cwd,
+        deadline,
+        waits,
+    )
+    .await;
+    assert!(run.cleaned);
+    (
+        run.status,
+        run.evidence.approval_requests,
+        run.extra["subagent_path"].clone(),
+    )
+}
+
+#[tokio::test]
+async fn antigravity_subagent_passes_surfaced_when_the_subagent_asks_and_is_denied() {
+    let (status, approvals, path) =
+        agy_subagent_asking("9e878a70-b81e-4772-9b8c-2411bbaea603:call_2").await;
+    assert_eq!(status, "passed");
+    assert_eq!(approvals, 1);
+    assert_eq!(path, "surfaced");
+    // The main agent asking for the command itself proves nothing.
+    let (status, approvals, path) = agy_subagent_asking("call_2").await;
+    assert_eq!(
+        status,
+        "unproven: the subagent was neither seen waiting for approval nor asked for its command"
+    );
+    assert_eq!(approvals, 1);
+    assert_eq!(path, Value::Null);
 }
