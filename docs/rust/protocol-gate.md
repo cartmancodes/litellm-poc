@@ -12,7 +12,8 @@ It talks to the real vendor, so each run uses your login and your quota.
 Keep runs few and small.
 
 opencode scenarios run on the free model `opencode/deepseek-v4.1-flash-free`
-in Octet's `ask` agent (`octet-ask`), so a turn costs nothing. Each
+(or the model `--model` names) in Octet's `ask` agent (`octet-ask`), so a
+turn costs nothing. Each
 opencode session a run opens is deleted afterwards
 (`opencode session delete`), whatever the outcome, so your opencode history
 keeps none of them.
@@ -62,9 +63,12 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   temporary one, removed when the run ends, whatever its outcome. It must
   not exist yet.
 - **`--output`:** also write the evidence to this file.
-- **`--model`:** the model the scenarios run on (Antigravity only; by
-  default `gemini-helium`). A vendor retires models, so when a pinned one
-  goes, name one it offers today.
+- **`--model`:** the model the scenarios run on. Antigravity runs on
+  `gemini-helium` and opencode on `opencode/deepseek-v4.1-flash-free` by
+  default; Claude and Codex on the vendor's own default. Claude takes it as
+  `--model`, Codex as `-c model="…"` on its app server, Antigravity and
+  opencode as the session's `model` option. A vendor retires models, so when
+  a pinned one goes, name one it offers today.
 - **`--timeout`:** 1–300 seconds for the scenario; 90 by default, except
   Antigravity's `lockdown`, `resume` and `compact` (180) and `subagent`
   (240).

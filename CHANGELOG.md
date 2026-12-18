@@ -356,6 +356,10 @@ Claude Code and Codex CLIs.
   `agy` 1.5.21 offers, instead of the retired `gemini-3.8-flash`, and
   `--model` names another. A model the session does not offer fails the run
   at once, naming the models it does.
+- The protocol gate's `--model` works for every vendor: opencode keeps
+  `opencode/deepseek-v4.1-flash-free` by default, Claude and Codex the
+  vendor's default. Codex gets it as `-c model="…"`, so no wrapper script is
+  needed.
 - `/sessions`, `/export` and `/remote-control` run in the background. One
   runs at a time; a second is refused and keeps its line in the prompt box.
   A session that ends waits up to 5 seconds for a running job, so an export
