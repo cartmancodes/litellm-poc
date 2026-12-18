@@ -17,6 +17,16 @@ fn passing_probe_engine(engine: &str, scenario: &str, frames: &[Value]) -> Value
     probe_engine_within(engine, scenario, frames, 20)
 }
 fn probe_engine_within(engine: &str, scenario: &str, frames: &[Value], seconds: u64) -> Value {
+    probe_engine_with(engine, scenario, frames, seconds, &[])
+}
+/// As `probe_engine_within`, with `extra` arguments for the gate.
+fn probe_engine_with(
+    engine: &str,
+    scenario: &str,
+    frames: &[Value],
+    seconds: u64,
+    extra: &[&str],
+) -> Value {
     let root = octet_testkit::TempDir::new("octet-gate-test");
     let wire = frames
         .iter()
@@ -34,6 +44,7 @@ fn probe_engine_within(engine: &str, scenario: &str, frames: &[Value], seconds: 
         .args(["--engine", engine, "--scenario", scenario, "--binary"])
         .arg(&executable)
         .args(["--timeout", &seconds.to_string()])
+        .args(extra)
         .output()
         .unwrap();
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("gate output: {output:?}"))
@@ -102,6 +113,21 @@ fn simple_probe_requires_expected_reply() {
     assert_eq!(
         passing_probe("simple", vec![answer, done])["status"],
         "passed"
+    );
+}
+
+#[test]
+fn codex_must_run_the_thread_on_the_requested_model() {
+    // The scripted thread reports the model `fixture`.
+    let answer = json!({"method":"item/completed","params":{"threadId":"t","turnId":"u","item":{"type":"agentMessage","text":"READY"}}});
+    let frames = codex_frames(vec![answer, terminal("t", &json!("u"), "completed")]);
+    let status = |model: &str| {
+        probe_engine_with("codex", "simple", &frames, 20, &["--model", model])["status"].clone()
+    };
+    assert_eq!(status("fixture"), "passed");
+    assert_eq!(
+        status("gpt-5.6-luna"),
+        "failed: Codex ran the thread on fixture, not the requested gpt-5.6-luna"
     );
 }
 

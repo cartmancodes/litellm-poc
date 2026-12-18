@@ -67,7 +67,8 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   `gemini-helium` and opencode on `opencode/deepseek-v4.1-flash-free` by
   default; Claude and Codex on the vendor's own default. Claude takes it as
   `--model`, Codex as `-c model="…"` on its app server, Antigravity and
-  opencode as the session's `model` option. A vendor retires models, so when
+  opencode as the session's `model` option. A Codex thread that reports
+  another model in `thread/start` fails the run, naming both. A vendor retires models, so when
   a pinned one goes, name one it offers today.
 - **`--timeout`:** 1–300 seconds for the scenario; 90 by default, except
   Antigravity's `lockdown`, `resume` and `compact` (180) and `subagent`

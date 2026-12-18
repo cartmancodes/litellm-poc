@@ -311,12 +311,27 @@ fn is_approval_request(v: &Value) -> bool {
     method(v).is_some_and(|m| m.ends_with("/requestApproval"))
 }
 
-async fn codex(gate: &mut GateProcess, scenario: &str, cwd: &Path) -> Result<(), GateError> {
+/// Runs a Codex scenario; with `requested` (`--model`), the thread must run
+/// on that model.
+async fn codex(
+    gate: &mut GateProcess,
+    scenario: &str,
+    cwd: &Path,
+    requested: Option<&str>,
+) -> Result<(), GateError> {
     codex_handshake(gate).await?;
     if scenario == "initialize" {
         return Ok(());
     }
     let (thread_id, model) = codex_open_thread(gate, scenario, cwd).await?;
+    if let Some(requested) = requested
+        && model != requested
+    {
+        return Err(GateError::Mismatch(format!(
+            "Codex ran the thread on {}, not the requested {requested}",
+            model.chars().take(128).collect::<String>()
+        )));
+    }
     let ended = codex_run_turn(gate, scenario, cwd, &thread_id, &model).await?;
     if ended && matches!(scenario, "resume" | "fork" | "compact") {
         codex_session_op(gate, scenario, &thread_id).await?;
@@ -1724,7 +1739,7 @@ async fn run_scenario(opt: &Opt, cwd: &Path, deadline: Instant) -> (String, Evid
     let result = if opt.engine == Engine::CLAUDE {
         claude(&mut gate, &opt.scenario, cwd).await
     } else {
-        codex(&mut gate, &opt.scenario, cwd).await
+        codex(&mut gate, &opt.scenario, cwd, opt.model.as_deref()).await
     };
     let mut evidence = gate.evidence().clone();
     let report = gate.shutdown().await;
