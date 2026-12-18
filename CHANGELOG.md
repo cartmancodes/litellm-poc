@@ -372,6 +372,11 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- `--rpc` could not compact: a `/compact` prompt reached Codex as a message,
+  and no client saw that a compaction happened. The new RPC command
+  `{"type":"compact"}` runs the same compaction as `/compact` and ends with
+  the `Context compacted` notice; the offline demo refuses it with an
+  `error` line.
 - Each vendor frame of more than about 4 MB (a Codex command with a big
   output) left about 6 MB behind on macOS, up to about 400 MB a session, held
   even while idle. Octet now keeps one frame buffer for the session, so 100

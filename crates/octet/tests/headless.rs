@@ -303,6 +303,36 @@ fn rpc_runs_prompts_and_answers_approvals() {
 }
 
 #[test]
+fn rpc_compacts_on_request_and_says_so() {
+    let mut rpc = Rpc::start();
+    rpc.until(|e| e["type"] == "ready");
+    rpc.send(&json!({"type":"compact"}));
+    rpc.until(|e| e == &json!({"type":"user","data":"/compact"}));
+    rpc.until(|e| e == &json!({"type":"notice","data":"Context compacted"}));
+    rpc.until(|e| e == &json!({"type":"finished","data":"completed"}));
+    rpc.send(&json!({"type":"quit"}));
+    assert_eq!(rpc.exit_code(), 0);
+}
+
+#[test]
+fn rpc_refuses_to_compact_where_the_provider_cannot() {
+    let input = concat!(r#"{"type":"compact"}"#, "\n");
+    let (code, stdout, stderr) = run(&["--engine", "demo", "--rpc"], input);
+    let error = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["type"] == "error")
+        .unwrap_or_else(|| panic!("no error line: {stdout}"));
+    let message = error["data"].as_str().unwrap();
+    assert!(
+        message.contains("compact") && !message.contains("Unknown command"),
+        "{error}"
+    );
+    assert!(!stdout.contains(r#""type":"started""#), "{stdout}");
+    assert_eq!(code, 0, "{stderr}");
+}
+
+#[test]
 fn rpc_quits_on_eof() {
     let rpc = Rpc::start();
     rpc.until(|e| e["type"] == "ready");

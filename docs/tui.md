@@ -83,7 +83,15 @@ octet --rpc                                              # JSON-line commands on
   lines. Commands: `{"type":"prompt","text":…}`,
   `{"type":"answer","id":N,"allow":true|false}`, `{"type":"interrupt"}`,
   `{"type":"mode","mode":"auto"}`, `{"type":"effort","level":"high"}` (or
-  `null` for the vendor default) and `{"type":"quit"}`. An approval arrives
+  `null` for the vendor default), `{"type":"compact"}` and `{"type":"quit"}`.
+  `compact` runs the same compaction as `/compact`, as a turn of its own
+  (journaled as the prompt `/compact`); a completed one ends with the event
+  `{"type":"notice","data":"Context compacted"}` before `finished`. A
+  provider that cannot compact refuses it with an `error` line: the offline
+  demo at once, Antigravity in a session that lists no `compact` command as
+  a failed turn. A `/compact` sent as a prompt's text is only text: Claude
+  and Antigravity may run it as their own command, Codex reads it as a
+  message, and none of them gets the notice. An approval arrives
   as an `approval` event with its `id`; unanswered, it is denied when the
   approval window ends. A command that cannot be read gets an `error` line.
   Commands sent before the `ready` event, and prompts sent while a turn
