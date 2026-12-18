@@ -1563,7 +1563,18 @@ async fn claude_local_command_keeps_the_session_model() {
             _ => {}
         }
     }
-    // `<synthetic>` marks a reply no model wrote; it names no model.
+    // `<synthetic>` marks a reply no model wrote; it names no model. No
+    // model answered either, so the one `init` named is not confirmed yet.
+    assert!(models.is_empty(), "{models:?}");
+    // The first turn a model answers confirms it.
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    loop {
+        match next(&mut events).await {
+            Event::ModelSelected(model) => models.push(model),
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
     assert_eq!(models, ["claude-fixture-full-id"]);
     stop(&handle, task).await;
 }

@@ -265,6 +265,11 @@ impl ClaudeFixture {
             // A local command (`/context`): Claude marks its reply's model `<synthetic>`.
             scenario::SYNTHETIC => {
                 emit(&claude_init(sid));
+                // A local command: its output as a user message, then a
+                // reply no model wrote.
+                emit(
+                    &json!({"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":"<local-command-stdout>Context</local-command-stdout>"}}),
+                );
                 emit(
                     &json!({"type":"assistant","parent_tool_use_id":null,"message":{"model":"<synthetic>","content":[{"type":"text","text":"Context"}]}}),
                 );

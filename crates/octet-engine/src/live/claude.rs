@@ -438,9 +438,9 @@ impl Protocol for ClaudeProtocol {
 
 impl ClaudeProtocol {
     /// Reports the model in use once a frame confirms it: the model a reply
-    /// names, or, once the model has answered (a reply, a tool's result, a
-    /// turn that succeeded), the one the turn's `init` named. `init` names
-    /// the model Claude was asked for before it has tried it.
+    /// names, or, once the model has answered (a reply, a tool's result),
+    /// the one the turn's `init` named. `init` names the model Claude was
+    /// asked for before it has tried it.
     fn confirm_model(
         &mut self,
         core: &Core,
@@ -465,13 +465,21 @@ impl ClaudeProtocol {
             "stream_event" => model_named(v["event"]["message"]["model"].as_str()),
             _ => None,
         };
-        // A reply, a tool's result or a turn that succeeded: the model
-        // answered, so the one `init` named is the one in use.
+        // A streamed reply, a reply a model wrote, or a tool's result (a
+        // tool the model called): the model answered, so the one `init`
+        // named is the one in use. A local command (`/context`) answers
+        // with a user message and a `<synthetic>` reply, and its turn
+        // succeeds, without the model: none of them confirms it.
         let answered = !subagent
             && match kind {
-                "stream_event" | "user" => true,
-                "assistant" => api_error.is_none(),
-                "result" => v["is_error"] == false,
+                "stream_event" => true,
+                "user" => v
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                    .is_some_and(|blocks| blocks.iter().any(|b| b["type"] == "tool_result")),
+                "assistant" => {
+                    api_error.is_none() && v["message"]["model"].as_str() != Some(SYNTHETIC_MODEL)
+                }
                 _ => false,
             };
         let confirmed = match actual {
