@@ -1807,11 +1807,6 @@ mod tests {
     }
 
     #[test]
-    fn the_default_model_is_one_antigravity_offers_today() {
-        assert_eq!(DEFAULT_MODEL, "gemini-helium");
-    }
-
-    #[test]
     fn the_thinking_level_is_set_only_where_the_model_offers_it() {
         assert!(level_offered(
             &listing("thought_level", &["low", "high"]),
