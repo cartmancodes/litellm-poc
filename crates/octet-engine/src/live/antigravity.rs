@@ -33,7 +33,11 @@ pub use trust::{
 };
 
 /// The Antigravity versions Octet has been checked against.
-pub const ANTIGRAVITY_VERIFIED_VERSIONS: &[&str] = &["1.5.5"];
+///
+/// 1.5.21: all ten protocol-gate scenarios passed on 2026-12-19, `subagent`
+/// twice by its `surfaced` path, and a subagent's approval was denied and
+/// allowed through `--rpc`.
+pub const ANTIGRAVITY_VERIFIED_VERSIONS: &[&str] = &["1.5.5", "1.5.21"];
 
 /// Antigravity's row in the provider table.
 pub(super) const PROVIDER: Provider = Provider {
@@ -1283,8 +1287,9 @@ mod tests {
     #[test]
     fn a_checked_version_says_nothing() {
         assert_eq!(version_notice(Some("1.5.5")), None);
+        assert_eq!(version_notice(Some("1.5.21")), None);
         assert!(version_notice(None).unwrap().starts_with(
-            "Octet has not been checked against Antigravity unknown (checked: 1.5.5)"
+            "Octet has not been checked against Antigravity unknown (checked: 1.5.5, 1.5.21)"
         ));
     }
 

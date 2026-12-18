@@ -353,6 +353,8 @@ Claude Code and Codex CLIs.
   `accept-edits` descriptions) is true on every checked version: its
   requests come to Octet as approvals (1.5.21) or wait unseen and do not run
   (1.5.5).
+- Octet is checked against Antigravity 1.5.21 as well as 1.5.5, so 1.5.21
+  shows no "not checked" notice.
 - An Antigravity subagent's approval says it comes from a subagent: its
   action starts "Subagent:", in the dialog, the journal and RPC.
 - Octet says once per process, not on every connection, that it has not been

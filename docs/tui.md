@@ -507,8 +507,8 @@ never writes to your Antigravity settings, and a journal directory inside
 own data folder (`~/.gemini/antigravity-cli`), so Octet names it by climbing
 to the root first: 32 `../`, then the folder's absolute path without its
 leading `/`. Antigravity keeps its own `cache` and `log` folders inside the
-settings folder of the mode in use (checked against Antigravity 1.5.5 for
-`antigravity/review`). The model list is fetched in
+settings folder of the mode in use (checked against Antigravity 1.5.5 and
+1.5.21 for `antigravity/review`). The model list is fetched in
 a scratch home Octet makes under the journal directory and removes afterwards,
 so listing models adds no session to Antigravity's history.
 
@@ -534,9 +534,10 @@ command without asking while Octet shows ask: …"), and sends nothing more in
 that session: later prompts fail unsent and say to start a new session. What
 ran cannot be undone. A call is judged by the loosest mode in force while it
 ran, and a turn with more tool calls than Octet can track (1024) is stopped in
-those modes. The check was made against `agy` 1.5.5; for another version Octet
-shows one notice the first time it connects to that version, saying so and
-that it will still cancel the turn if a command or an edit runs unasked. A
+those modes. The check was made against `agy` 1.5.5 and 1.5.21; for another
+version Octet shows one notice the first time it connects to that version,
+saying so and that it will still cancel the turn if a command or an edit runs
+unasked. A
 reconnect, `/new`, `/model`, `/trust` or `/resume` in the same Octet process
 does not repeat it.
 
