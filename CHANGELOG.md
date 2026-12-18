@@ -398,7 +398,9 @@ Claude Code and Codex CLIs.
 - A model Claude or Codex refuses on the first turn (a typo, or one the
   account cannot use) left the session open: `--rpc` failed every later
   prompt the same way. It now stops the session with one error, as a model
-  refused at connect does, and `--print` exits 1. Claude's refusal was also
+  refused at connect does, and `--print` exits 1. Codex's refusal stops it
+  only before a turn has completed on the thread; after one, it fails that
+  turn alone. Claude's refusal was also
   printed as the reply and again on stderr, and `model_selected` repeated
   the refused name as if Claude had confirmed it; the refusal is now only
   the error, and the model is confirmed once Claude answers with it.

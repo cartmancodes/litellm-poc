@@ -115,6 +115,8 @@ pub(super) struct CodexProtocol {
     catalog_done: bool,
     /// Whether the session's model was checked against the whole catalog.
     model_checked: bool,
+    /// A turn has completed on this thread: the model works.
+    turn_completed: bool,
     /// The open reply of a resumed or forked thread with no effort chosen,
     /// held until the default is known: its first turn must name it.
     held_open: Option<Value>,
@@ -328,6 +330,7 @@ impl Protocol for CodexProtocol {
                 if let Some(error) = error.as_deref().filter(|e| self.refuses_model(core, e)) {
                     return Err(error.to_owned().into());
                 }
+                self.turn_completed |= status == "completed";
                 core.finish_turn(Outcome::from_vendor(&short(status)), error)?;
             }
             _ => {}
@@ -365,17 +368,26 @@ impl CodexProtocol {
         )))
     }
 
-    /// Whether a failed turn's `error` says Codex cannot use the session's
-    /// model (`The 'gpt-x' model is not supported …`). Codex opens a thread on any model and refuses it
-    /// only on each turn: every prompt would fail the same way, and Octet
-    /// never runs them on another model, so the session stops, as for a
-    /// model another provider refuses when it connects.
+    /// Whether a failed turn, before any turn on the thread completed, says
+    /// Codex cannot use the session's model (`The 'gpt-x' model is not
+    /// supported when using Codex with …`). Codex opens a thread on any
+    /// model and refuses it only when a turn starts: every prompt would fail
+    /// the same way, and Octet never runs them on another model, so the
+    /// session stops, as for a model another provider refuses when it
+    /// connects. Once a turn has completed, the model works, and such an
+    /// error is that turn's alone.
     fn refuses_model(&self, core: &Core, error: &str) -> bool {
-        core.config
-            .model
-            .as_ref()
-            .or(self.thread_model.as_ref())
-            .is_some_and(|model| error.contains(&format!("'{model}' model is not supported")))
+        !self.turn_completed
+            && core
+                .config
+                .model
+                .as_ref()
+                .or(self.thread_model.as_ref())
+                .is_some_and(|model| {
+                    error.contains(&format!(
+                        "'{model}' model is not supported when using Codex with"
+                    ))
+                })
     }
 
     /// Shows agent message `item`'s `text`. Codex sends each message as its

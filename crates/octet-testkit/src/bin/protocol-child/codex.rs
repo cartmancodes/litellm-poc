@@ -189,13 +189,7 @@ impl CodexFixture {
             &json!({"method":"turn/started","params":{"threadId":"fixture-thread","turn":{"id":self.active}}}),
         );
         if self.thread_params["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
-            let model = scenario::CODEX_UNSUPPORTED_MODEL;
-            let message = format!(
-                "The '{model}' model is not supported when using Codex with a ChatGPT account."
-            );
-            emit(
-                &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":self.active,"status":"failed","error":{"additionalDetails":null,"codexErrorInfo":"other","message":message}}}}),
-            );
+            refuse_model(&self.active, scenario::CODEX_UNSUPPORTED_MODEL);
             return;
         }
         if !self.fleet_turn(text) {
@@ -283,12 +277,7 @@ impl CodexFixture {
             }
             scenario::BIGTOOL | scenario::BIGTOOL_ESCAPED => {
                 // One completed command whose output is far larger than the event queue.
-                let output = if text == scenario::BIGTOOL {
-                    "x".repeat(6 * 1024 * 1024)
-                } else {
-                    // 32 bytes a line, 35 once escaped: about 6.6 MiB in the frame.
-                    "a line of \"quoted\" output here.\n".repeat(6 * 1024 * 1024 / 32)
-                };
+                let output = big_output(text == scenario::BIGTOOL_ESCAPED);
                 emit(
                     &json!({"method":"item/completed","params":{"threadId":"fixture-thread","turnId":active,"item":{"id":"cmd","type":"commandExecution","command":"cat big","status":"completed","exitCode":0,"aggregatedOutput":output}}}),
                 );
@@ -302,6 +291,10 @@ impl CodexFixture {
                 }
             }
             scenario::FAIL => fail(&active),
+            scenario::MODEL_REFUSED => refuse_model(
+                &active,
+                self.thread_params["model"].as_str().unwrap_or("fixture"),
+            ),
             _ if scenario::is_goal_prompt(text, scenario::GOAL_FAIL) => fail(&active),
             scenario::FAIL_NESTED => emit(
                 &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":active,"status":"failed","error":{"codexErrorInfo":"other","message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The model is not supported.\"}}"}}}}),
@@ -381,6 +374,26 @@ impl CodexFixture {
             _ => {}
         }
     }
+}
+
+/// About 6 MiB of command output: one run of letters, or lines with quotes
+/// in them, which the frame carries escaped.
+fn big_output(lines: bool) -> String {
+    if lines {
+        // 32 bytes a line, 35 once escaped: about 6.6 MiB in the frame.
+        "a line of \"quoted\" output here.\n".repeat(6 * 1024 * 1024 / 32)
+    } else {
+        "x".repeat(6 * 1024 * 1024)
+    }
+}
+
+/// A failed turn: Codex cannot use `model`.
+fn refuse_model(active: &str, model: &str) {
+    let message =
+        format!("The '{model}' model is not supported when using Codex with a ChatGPT account.");
+    emit(
+        &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":active,"status":"failed","error":{"additionalDetails":null,"codexErrorInfo":"other","message":message}}}}),
+    );
 }
 
 /// A failed turn: the usage limit.
