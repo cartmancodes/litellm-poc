@@ -7855,3 +7855,66 @@ async fn claude_confirms_the_model_init_names_once_the_reply_comes() {
     );
     stop(&handle, task).await;
 }
+
+/// The notices of a Codex session in `cwd`, up to its first turn's end;
+/// `model` is the model asked for.
+async fn codex_notices(cwd: &std::path::Path, model: Option<&str>) -> Vec<String> {
+    let mut c = config();
+    c.cwd = cwd.to_path_buf();
+    c.model = model.map(str::to_owned);
+    let (handle, mut events, task) = spawn(c);
+    let mut notices = Vec::new();
+    let mut sent = false;
+    loop {
+        match next(&mut events).await {
+            Event::Notice(notice) => notices.push(notice),
+            // The whole catalog is in: the turn after it shows no new notice.
+            Event::Models(models) if models.len() == 2 && !sent => {
+                sent = true;
+                handle.send(Command::Prompt("hello".into())).unwrap();
+            }
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
+    stop(&handle, task).await;
+    notices
+}
+
+#[tokio::test]
+async fn codex_a_configured_model_its_catalog_does_not_list_is_noted_once() {
+    let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    std::fs::write(dir.path().join("config-model"), "gpt-unlisted-fixture").unwrap();
+    let notices = codex_notices(dir.path(), None).await;
+    let unlisted: Vec<&String> = notices
+        .iter()
+        .filter(|n| n.contains("gpt-unlisted-fixture"))
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{notices:?}");
+    assert!(
+        unlisted[0].contains("not in Codex's model list") && unlisted[0].contains("config"),
+        "{unlisted:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_requested_model_its_catalog_does_not_list_is_noted() {
+    let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted-asked");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let notices = codex_notices(dir.path(), Some("other-full-id")).await;
+    assert!(
+        !notices.iter().any(|n| n.contains("model list")),
+        "a listed model: {notices:?}"
+    );
+    let notices = codex_notices(dir.path(), Some("gpt-asked-fixture")).await;
+    let unlisted: Vec<&String> = notices
+        .iter()
+        .filter(|n| n.contains("gpt-asked-fixture"))
+        .collect();
+    assert_eq!(unlisted.len(), 1, "{notices:?}");
+    assert!(
+        unlisted[0].contains("not in Codex's model list") && unlisted[0].contains("--model"),
+        "{unlisted:?}"
+    );
+}

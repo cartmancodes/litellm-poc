@@ -113,6 +113,8 @@ pub(super) struct CodexProtocol {
     config_answered: bool,
     /// The model catalog is in, or will not be.
     catalog_done: bool,
+    /// Whether the session's model was checked against the whole catalog.
+    model_checked: bool,
     /// The open reply of a resumed or forked thread with no effort chosen,
     /// held until the default is known: its first turn must name it.
     held_open: Option<Value>,
@@ -335,6 +337,34 @@ impl Protocol for CodexProtocol {
 }
 
 impl CodexProtocol {
+    /// Notes, once, a session model the whole catalog does not list: Codex
+    /// takes it at connect and may refuse it only with the first turn. It is
+    /// not refused here, since the catalog leaves out hidden models.
+    fn check_model_listed(&mut self, core: &Core) -> Result<(), DriverError> {
+        if std::mem::replace(&mut self.model_checked, true) || core.config.catalog_only {
+            return Ok(());
+        }
+        let (model, from) = match (&core.config.model, &self.thread_model) {
+            (Some(model), _) => (model, "asked for with --model or /model"),
+            (None, Some(model)) => (
+                model,
+                "Codex's own default, from its config, as no --model was given",
+            ),
+            (None, None) => return Ok(()),
+        };
+        let listed = self
+            .catalog
+            .iter()
+            .any(|m| m.selection == *model || m.id.as_deref() == Some(model.as_str()));
+        if listed {
+            return Ok(());
+        }
+        core.emit(Event::Notice(format!(
+            "The model {model} ({from}) is not in Codex's model list; \
+             Codex may refuse it when a turn starts"
+        )))
+    }
+
     /// Whether a failed turn's `error` says Codex cannot use the session's
     /// model (`The 'gpt-x' model is not supported …`). Codex opens a thread on any model and refuses it
     /// only on each turn: every prompt would fail the same way, and Octet
@@ -668,9 +698,14 @@ impl CodexProtocol {
                 core.emit(Event::Notice(
                     "Model catalog exceeds discovery limits; showing partial results".into(),
                 ))?;
+                // A model may be on a page not read: none is checked.
+                self.model_checked = true;
             }
         }
         core.emit(Event::Models(self.catalog.clone()))?;
+        if !more {
+            self.check_model_listed(core)?;
+        }
         if core.config.catalog_only && !more {
             // The whole list is in; the skills, then `Ready`.
             self.request_skills(core, false).await?;

@@ -60,11 +60,14 @@ pub(crate) fn run() {
 /// The `model_reasoning_effort` of the fake's config: the text of
 /// `config-effort` in the working directory `cwd`, or none.
 fn configured_effort(cwd: &Value) -> Value {
-    cwd.as_str()
-        .and_then(|cwd| {
-            std::fs::read_to_string(std::path::Path::new(cwd).join("config-effort")).ok()
-        })
-        .map_or(Value::Null, |effort| json!(effort.trim()))
+    workspace_file(cwd, "config-effort").map_or(Value::Null, |effort| json!(effort))
+}
+
+/// The trimmed text of the file `name` in the working directory `cwd`.
+fn workspace_file(cwd: &Value, name: &str) -> Option<String> {
+    let cwd = cwd.as_str()?;
+    let text = std::fs::read_to_string(std::path::Path::new(cwd).join(name)).ok()?;
+    Some(text.trim().to_owned())
 }
 
 /// Whether the working directory `cwd` holds a file `name`.
@@ -126,10 +129,16 @@ impl CodexFixture {
         // A new thread takes the configured effort, and Codex reports it.
         let effort = configured_effort(&p["cwd"]);
         // Codex opens a thread on a model it cannot use, and names it.
+        // With no model asked for, a `config-model` file in the workspace is
+        // the model Codex's config names.
+        let configured = p["model"]
+            .is_null()
+            .then(|| workspace_file(&p["cwd"], "config-model"))
+            .flatten();
         let model = if p["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
-            scenario::CODEX_UNSUPPORTED_MODEL
+            scenario::CODEX_UNSUPPORTED_MODEL.to_owned()
         } else {
-            "fixture"
+            configured.unwrap_or_else(|| "fixture".to_owned())
         };
         emit(
             &json!({"id":v["id"],"result":{"thread":{"id":thread},"model":model,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer,"reasoningEffort":effort}}),

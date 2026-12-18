@@ -662,7 +662,11 @@ turn ("There's an issue with the selected model …", "The '…' model is not
 supported …"); that refusal stops the session the same way, reported once,
 as an error and not as the reply. Claude names the model it was asked for
 before it tries it, so its `model_selected` event comes once Claude has
-answered with that model, not before.
+answered with that model, not before. When Codex's full model list (the one
+it lists for the picker) does not hold the session's model, Octet says so
+once at connect, naming the model and where it came from (`--model` or
+`/model`, or Codex's own config default when none was given); the model is
+still used, since the list leaves out hidden models.
 
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
