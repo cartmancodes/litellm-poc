@@ -183,6 +183,9 @@ pub(super) struct ClaudeProtocol {
     /// The model the turn's `init` names: the one Claude was asked for, which
     /// it has not tried yet. It is confirmed once a reply comes.
     named_model: Option<String>,
+    /// The model has answered on this connection: a reply it wrote, a stream
+    /// event, or a tool's result. A refusal after that is one turn's alone.
+    model_answered: bool,
 }
 
 impl Protocol for ClaudeProtocol {
@@ -366,6 +369,12 @@ impl Protocol for ClaudeProtocol {
             .flatten();
         self.confirm_model(core, kind, &v, subagent, api_error)?;
         if api_error == Some(MODEL_NOT_FOUND) && core.phase.is_running() {
+            if self.model_answered {
+                // The model worked: this refusal is the turn's alone, and the
+                // failed result that follows reports it, so the reply is not
+                // shown too.
+                return Ok(());
+            }
             // Every prompt would fail the same way, and Octet never runs
             // them on another model: the session stops, as for a model
             // another provider refuses when it connects.
@@ -485,6 +494,7 @@ impl ClaudeProtocol {
                 }
                 _ => false,
             };
+        self.model_answered |= answered;
         let confirmed = match actual {
             Some(model) => {
                 self.named_model = None;

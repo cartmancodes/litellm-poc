@@ -20,7 +20,8 @@ pub const APPROVALS_9: &str = "approvals-9";
 pub const FILE_APPROVAL: &str = "file-approval";
 /// Claude: ask for an approval, then cancel the request.
 pub const APPROVAL_CANCEL: &str = "approval-cancel";
-/// Codex: a failed turn that says the thread's model is not supported.
+/// Codex and Claude: a failed turn that says the session's model is not
+/// supported (Claude's comes as the API error reply `model_not_found`).
 pub const MODEL_REFUSED: &str = "model-refused";
 /// Codex: a tool with large output.
 pub const BIGTOOL: &str = "bigtool";

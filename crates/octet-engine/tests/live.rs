@@ -8016,6 +8016,42 @@ async fn codex_a_model_refused_after_a_turn_it_answered_fails_only_that_turn() {
 }
 
 #[tokio::test]
+async fn claude_a_model_refused_after_a_turn_it_answered_fails_only_that_turn() {
+    let (handle, mut events, task) = spawn(claude());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    let mut outcomes = Vec::new();
+    let mut errors = Vec::new();
+    let mut text = String::new();
+    for prompt in ["hello", scenario::MODEL_REFUSED, "hello"] {
+        handle.send(Command::Prompt(prompt.into())).unwrap();
+        loop {
+            match next(&mut events).await {
+                Event::Finished { outcome } => {
+                    outcomes.push(outcome);
+                    break;
+                }
+                Event::Error(error) => errors.push(error),
+                Event::Text(part) => text.push_str(&part),
+                Event::Stopped => panic!("the session stopped: {errors:?}"),
+                _ => {}
+            }
+        }
+    }
+    // The model answered a turn: a later refusal is that turn's error, once,
+    // and not also the reply.
+    assert_eq!(
+        outcomes,
+        [Outcome::Completed, Outcome::Failed, Outcome::Completed]
+    );
+    assert!(
+        matches!(errors.as_slice(), [error] if error.contains("issue with the selected model")),
+        "{errors:?}"
+    );
+    assert!(!text.contains("issue with the selected model"), "{text}");
+    stop(&handle, task).await;
+}
+
+#[tokio::test]
 async fn claude_confirms_the_model_init_names_once_the_reply_comes() {
     let (handle, mut events, task) = spawn(claude());
     wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
