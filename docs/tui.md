@@ -979,7 +979,9 @@ The viewport retains at most 160 blocks / 512 KiB of text, with 64 KiB per block
 earlier content remains in the journal. Wrapping is cached by block and width.
 Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer.
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
-and each session journal to 64 MiB. Tool activity is a preview: each tool entry is
+and each session journal to 64 MiB. A session that reaches the journal limit stops
+with an error, and its journal still ends with that `error` record and `stopped`
+(the last 16 KiB are kept for them). Tool activity is a preview: each tool entry is
 cut at 32 KiB, in the journal as well, and the vendor keeps the full output. A Codex
 command shows what ran, its status and exit code, then the end of its output. Bounded
 event queues never silently discard output. While the interface is briefly behind, Octet

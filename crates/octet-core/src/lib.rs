@@ -156,6 +156,13 @@ async fn pump(
             let message = format!(
                 "Storage failure: {reason}. Session stopped; journal may have an incomplete tail."
             );
+            // The journal says why it ends, in the room it keeps for that
+            // (the limit leaves it), when it can still be written at all.
+            let _ = timeout(JOURNAL_WRITE, async {
+                journal.append_closing("error", json!(message)).await?;
+                journal.append_closing("stopped", Value::Null).await
+            })
+            .await;
             let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
             break;
         }
@@ -163,7 +170,11 @@ async fn pump(
             // Stopping on a stalled interface is by design; doing it silently
             // is not. The journal says why the session ended.
             let reason = "The interface did not keep up with the vendor; session stopped.";
-            let _ = timeout(JOURNAL_WRITE, journal.append("error", json!(reason), true)).await;
+            let _ = timeout(
+                JOURNAL_WRITE,
+                journal.append_closing("error", json!(reason)),
+            )
+            .await;
             break;
         }
     }
@@ -399,6 +410,54 @@ mod tests {
         assert!(
             last["data"].as_str().unwrap().contains("did not keep up"),
             "{last}"
+        );
+    }
+    #[tokio::test]
+    async fn a_journal_stopped_by_its_limit_says_why() {
+        let temp = octet_testkit::TempDir::new("octet-core-cap");
+        let journal = Journal::create(temp.path()).await.unwrap();
+        let path = journal.path().to_path_buf();
+        let config = Config::new(Engine::DEMO, "demo", temp.path());
+        let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+        let (engine_tx, engine_rx) = mpsc::channel(8);
+        let (tx, mut rx) = mpsc::channel(8);
+        let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        tokio::spawn(async move {
+            let chunk = "x".repeat(1024 * 1024);
+            while engine_tx.send(Event::Text(chunk.clone())).await.is_ok() {}
+        });
+        let reader = tokio::spawn(async move {
+            let mut last = None;
+            while let Some(event) = rx.recv().await {
+                last = Some(event);
+            }
+            last
+        });
+        tokio::time::timeout(Duration::from_secs(30), pump)
+            .await
+            .expect("the pump stopped")
+            .unwrap();
+        let last = reader.await.unwrap();
+        assert!(
+            matches!(&last, Some(Event::Error(error)) if error.contains("64 MiB")),
+            "{last:?}"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let tail: Vec<Value> = text
+            .lines()
+            .rev()
+            .take(2)
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(tail[0]["type"], "stopped", "{:?}", tail[0]["type"]);
+        assert_eq!(tail[1]["type"], "error", "{:?}", tail[1]["type"]);
+        assert!(
+            tail[1]["data"]
+                .as_str()
+                .unwrap()
+                .contains("64 MiB session journal limit"),
+            "{}",
+            tail[1]["data"]
         );
     }
     #[tokio::test]

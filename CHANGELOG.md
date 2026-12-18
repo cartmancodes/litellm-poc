@@ -372,6 +372,10 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- A session stopped by the 64 MiB journal limit left a journal that ended on
+  a plain `text` record, so "see its journal" led nowhere. The journal now
+  keeps its last 16 KiB for the records that end a session, and ends with
+  the `error` that says why and `stopped`.
 - A Codex model its model list does not hold (a `config.toml` default such as
   a retired model) showed as ready and failed only on the first turn. Octet
   now says once at connect that the model is not in Codex's list, naming it
