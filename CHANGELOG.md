@@ -394,7 +394,8 @@ Claude Code and Codex CLIs.
 - A Codex model its model list does not hold (a `config.toml` default such as
   a retired model) showed as ready and failed only on the first turn. Octet
   now says once at connect that the model is not in Codex's list, naming it
-  and where it came from; it still uses it.
+  and where it came from (`--model`, a resumed thread, or Codex's config);
+  it still uses it.
 - A model Claude or Codex refuses on the first turn (a typo, or one the
   account cannot use) left the session open: `--rpc` failed every later
   prompt the same way. It now stops the session with one error, as a model
