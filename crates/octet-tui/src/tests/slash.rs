@@ -1197,6 +1197,7 @@ fn exported() -> crate::jobs::Done {
     crate::jobs::Done::Exported {
         path: "out.jsonl".into(),
         journals: 1,
+        skipped: 0,
         result: Ok(()),
     }
 }
@@ -1388,6 +1389,81 @@ async fn a_torn_journal_tail_never_runs_into_the_next_journal() {
         saved,
         "{\"type\":\"session\",\"seq\":0}\n{\"type\":\"te\n{\"type\":\"session\",\"seq\":0}\n"
     );
+}
+/// Runs `/export` over `journals`, as its job does, and returns what it ended with.
+async fn export_job(
+    journals: Vec<std::path::PathBuf>,
+    path: std::path::PathBuf,
+) -> (Result<(), octet_core::ExportError>, usize, usize) {
+    let mut running = crate::jobs::Running::spawn(crate::jobs::Job::export(journals, path));
+    let crate::jobs::Ended::Done(crate::jobs::Done::Exported {
+        journals,
+        skipped,
+        result,
+        ..
+    }) = running.wait().await
+    else {
+        panic!("the export did not end");
+    };
+    (result, journals, skipped)
+}
+#[test]
+fn an_export_of_many_journals_holds_one_open_at_a_time() {
+    let test = "tests::slash::an_export_of_many_journals_holds_one_open_at_a_time";
+    let workspace = octet_testkit::TempDir::new("octet-export-many");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let journals: Vec<_> = (0..120)
+        .map(|n| {
+            let journal = workspace.path().join(format!("session-{n}.jsonl"));
+            std::fs::write(&journal, format!("{{\"seq\":{n}}}\n")).unwrap();
+            journal
+        })
+        .collect();
+    let saved = workspace.path().join("saved.jsonl");
+    // Far fewer open files than journals: a copy that opened them all first
+    // would fail with "Too many open files".
+    octet_testkit::with_open_file_limit(test, 64, || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (result, count, skipped) =
+            runtime.block_on(export_job(journals.clone(), saved.clone()));
+        result.unwrap();
+        assert_eq!((count, skipped), (120, 0));
+        let want: String = (0..120).map(|n| format!("{{\"seq\":{n}}}\n")).collect();
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), want);
+    });
+}
+#[tokio::test]
+async fn an_export_skips_an_earlier_journal_that_is_gone_and_says_so() {
+    let workspace = octet_testkit::TempDir::new("octet-export-missing");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let at = |n: u32| workspace.path().join(format!("session-{n}.jsonl"));
+    std::fs::write(at(1), "{\"seq\":1}\n").unwrap();
+    std::fs::write(at(3), "{\"seq\":3}\n").unwrap();
+    // The middle one was deleted; the current one is the last.
+    let saved = workspace.path().join("saved.jsonl");
+    let (result, count, skipped) = export_job(vec![at(1), at(2), at(3)], saved.clone()).await;
+    result.unwrap();
+    assert_eq!((count, skipped), (2, 1));
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        "{\"seq\":1}\n{\"seq\":3}\n"
+    );
+    assert_eq!(
+        crate::jobs::skipped_words(skipped),
+        ". An earlier journal was missing and is not in it"
+    );
+    // The journal being written is never skipped: with it gone there is
+    // nothing to export, and no file is left.
+    let again = workspace.path().join("again.jsonl");
+    let (result, ..) = export_job(vec![at(1), at(2)], again.clone()).await;
+    assert!(
+        matches!(result, Err(octet_core::ExportError::Read { .. })),
+        "{result:?}"
+    );
+    assert!(!again.exists());
 }
 #[tokio::test]
 async fn reconnecting_commands_share_one_guard() {

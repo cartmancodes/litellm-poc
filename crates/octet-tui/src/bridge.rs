@@ -314,8 +314,13 @@ pub(crate) async fn handle_remote(
 pub(crate) fn answer_job(app: &mut App, ended: Ended, asker: &Asker) -> Result<String, String> {
     let by = device_name(&asker.by);
     let exported = match ended {
-        Ended::Done(Done::Exported { path, result, .. }) => result
-            .map(|()| path)
+        Ended::Done(Done::Exported {
+            path,
+            skipped,
+            result,
+            ..
+        }) => result
+            .map(|()| (path, skipped))
             .map_err(|error| export_failure(&error)),
         Ended::Done(other) => {
             // Only an export is a phone's; anything else is shown as the desk's own.
@@ -326,9 +331,13 @@ pub(crate) fn answer_job(app: &mut App, ended: Ended, asker: &Asker) -> Result<S
         Ended::Stopped(label) => Err(format!("{EXPORT_FAILED}{label} did not finish in time")),
     };
     match exported {
-        Ok(path) => {
+        Ok((path, skipped)) => {
             app.note(format!("Exported the journal from {by}"));
-            Ok(format!("Exported the journal to {}", path.display()))
+            Ok(format!(
+                "Exported the journal to {}{}",
+                path.display(),
+                crate::jobs::skipped_words(skipped)
+            ))
         }
         Err(reason) => {
             app.note(format!(

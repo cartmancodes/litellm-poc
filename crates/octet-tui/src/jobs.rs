@@ -34,6 +34,8 @@ pub(crate) enum Done {
         path: PathBuf,
         /// How many journals went into it, one per connection.
         journals: usize,
+        /// How many earlier journals were gone and are not in it.
+        skipped: usize,
         result: Result<(), ExportError>,
     },
 }
@@ -44,6 +46,15 @@ pub(crate) const EXPORT_FAILED: &str = "Export failed: ";
 /// The words for a failed export.
 pub(crate) fn export_failure(error: &octet_core::ExportError) -> String {
     format!("{EXPORT_FAILED}{error}")
+}
+
+/// What an export says of the earlier journals that were gone, after its other words.
+pub(crate) fn skipped_words(skipped: usize) -> String {
+    match skipped {
+        0 => String::new(),
+        1 => ". An earlier journal was missing and is not in it".into(),
+        n => format!(". {n} earlier journals were missing and are not in it"),
+    }
 }
 
 /// A phone that asked for a job, to be answered when it ends: the hub connection it came on,
@@ -121,10 +132,14 @@ impl Job {
             must_finish: true,
             asker: None,
             work: Box::pin(async move {
-                let result = export_all(&journals, &path).await;
+                let (result, skipped) = match export_all(&journals, &path).await {
+                    Ok(skipped) => (Ok(()), skipped),
+                    Err(error) => (Err(error), 0),
+                };
                 Done::Exported {
                     path,
-                    journals: journals.len(),
+                    journals: journals.len() - skipped,
+                    skipped,
                     result,
                 }
             }),
@@ -133,11 +148,13 @@ impl Job {
 }
 
 /// Writes `journals` to a new owner-only file at `path` (never an existing
-/// one, nor through a link), one after another through that one handle. Each
-/// is copied as far as it reached when the export began, and a part whose last
+/// one, nor through a link), one after another through that one handle, and
+/// says how many earlier journals were skipped for being gone. Each journal is
+/// copied as far as it reached when the export began, and a part whose last
 /// record was cut short gets a newline, so the next part's records start on
-/// their own lines. A failure leaves no file.
-async fn export_all(journals: &[PathBuf], path: &Path) -> Result<(), ExportError> {
+/// their own lines. Only one journal is open at a time, however many
+/// connections the conversation had. A failure leaves no file.
+async fn export_all(journals: &[PathBuf], path: &Path) -> Result<usize, ExportError> {
     let read = |source: &Path| {
         let source = source.to_owned();
         move |error| ExportError::Read {
@@ -145,14 +162,21 @@ async fn export_all(journals: &[PathBuf], path: &Path) -> Result<(), ExportError
             error,
         }
     };
-    // The snapshot: every journal's size, before any copying.
+    // The snapshot: every journal's size, before any copying. The last is the
+    // one still being written, so it must be there; an earlier one that was
+    // deleted or rotated away is left out.
     let mut parts = Vec::with_capacity(journals.len());
-    for journal in journals {
-        let input = tokio::fs::File::open(journal)
-            .await
-            .map_err(read(journal))?;
-        let size = input.metadata().await.map_err(read(journal))?.len();
-        parts.push((journal, input, size));
+    let mut skipped = 0;
+    for (index, journal) in journals.iter().enumerate() {
+        match tokio::fs::metadata(journal).await {
+            Ok(meta) => parts.push((journal, meta.len())),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound && index + 1 < journals.len() =>
+            {
+                skipped += 1;
+            }
+            Err(error) => return Err(read(journal)(error)),
+        }
     }
     let mut output =
         octet_store::create_private(path)
@@ -168,30 +192,43 @@ async fn export_all(journals: &[PathBuf], path: &Path) -> Result<(), ExportError
         drop(output);
         let _ = tokio::fs::remove_file(path).await;
     }
-    copied.map_err(|(source, error)| match source {
-        Some(source) => ExportError::Read {
-            path: source.to_owned(),
-            error,
-        },
-        None => ExportError::Write {
-            path: path.to_owned(),
-            error,
-        },
-    })
+    copied
+        .map(|gone| skipped + gone)
+        .map_err(|(source, error)| match source {
+            Some(source) => ExportError::Read {
+                path: source.to_owned(),
+                error,
+            },
+            None => ExportError::Write {
+                path: path.to_owned(),
+                error,
+            },
+        })
 }
 
 /// Copies each part to `output`, a newline first where the part before it did
-/// not end with one. An error names the journal it came from, or none for a
-/// write.
+/// not end with one, and says how many earlier parts were gone by the time
+/// they were opened. Each is opened and closed in turn. An error names the
+/// journal it came from, or none for a write.
 async fn copy_parts<'a>(
-    parts: Vec<(&'a PathBuf, tokio::fs::File, u64)>,
+    parts: Vec<(&'a PathBuf, u64)>,
     output: &mut tokio::fs::File,
-) -> Result<(), (Option<&'a Path>, std::io::Error)> {
+) -> Result<usize, (Option<&'a Path>, std::io::Error)> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let written = |error| (None, error);
     let mut last = None;
+    let mut skipped = 0;
     let mut buffer = vec![0; 64 * 1024];
-    for (journal, input, size) in parts {
+    let count = parts.len();
+    for (index, (journal, size)) in parts.into_iter().enumerate() {
+        let input = match tokio::fs::File::open(journal).await {
+            Ok(input) => input,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && index + 1 < count => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) => return Err((Some(journal.as_path()), error)),
+        };
         if last.is_some_and(|byte| byte != b'\n') {
             output.write_all(b"\n").await.map_err(written)?;
             last = Some(b'\n');
@@ -210,7 +247,8 @@ async fn copy_parts<'a>(
         }
     }
     output.flush().await.map_err(written)?;
-    output.sync_data().await.map_err(written)
+    output.sync_data().await.map_err(written)?;
+    Ok(skipped)
 }
 
 /// The job running off the loop.
@@ -308,14 +346,20 @@ pub(crate) fn apply(app: &mut App, ended: Ended) {
         Done::Exported {
             path,
             journals,
+            skipped,
             result,
         } => match result {
             Ok(()) if journals > 1 => app.note(format!(
                 "Exported the conversation's journals, from its {journals} connections, \
-                 to {}",
-                path.display()
+                 to {}{}",
+                path.display(),
+                skipped_words(skipped)
             )),
-            Ok(()) => app.note(format!("Exported journal to {}", path.display())),
+            Ok(()) => app.note(format!(
+                "Exported journal to {}{}",
+                path.display(),
+                skipped_words(skipped)
+            )),
             Err(error) => app.error(export_failure(&error)),
         },
     }

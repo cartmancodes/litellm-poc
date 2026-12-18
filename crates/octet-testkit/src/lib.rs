@@ -238,7 +238,19 @@ pub fn wait_child(child: std::process::Child, limit: Duration) -> std::process::
 /// In the parent, if `body` failed in the child or the child cannot run;
 /// in the child, if the limit cannot be set.
 pub fn with_file_limit(test: &str, bytes: u64, body: impl FnOnce()) {
-    in_child_with_file_limit(test, bytes, true, |_| body());
+    in_child_with_limit(test, Limit::FileSize, bytes, true, |_| body());
+}
+
+/// Runs `body` as [`with_file_limit`] does, with the process allowed at most
+/// `files` open files (descriptors), so a test can show that code never holds
+/// many files open at once. The test binary and its runtime already hold a
+/// few, so `files` must leave room for them.
+///
+/// # Panics
+///
+/// As [`with_file_limit`].
+pub fn with_open_file_limit(test: &str, files: u64, body: impl FnOnce()) {
+    in_child_with_limit(test, Limit::OpenFiles, files, true, |_| body());
 }
 
 /// Runs `body` as [`with_file_limit`] does, as if on a disk that fills and
@@ -248,12 +260,29 @@ pub fn with_file_limit(test: &str, bytes: u64, body: impl FnOnce()) {
 ///
 /// As [`with_file_limit`], and in the child if the limit cannot be lifted.
 pub fn with_passing_file_limit(test: &str, bytes: u64, body: impl FnOnce(&dyn Fn())) {
-    in_child_with_file_limit(test, bytes, false, body);
+    in_child_with_limit(test, Limit::FileSize, bytes, false, body);
 }
 
-fn in_child_with_file_limit(test: &str, bytes: u64, hard: bool, body: impl FnOnce(&dyn Fn())) {
+/// The resource a child's limit is set on.
+#[derive(Clone, Copy)]
+enum Limit {
+    FileSize,
+    OpenFiles,
+}
+
+fn in_child_with_limit(
+    test: &str,
+    resource: Limit,
+    bytes: u64,
+    hard: bool,
+    body: impl FnOnce(&dyn Fn()),
+) {
     const CHILD: &str = "OCTET_TESTKIT_FILE_LIMIT";
     if std::env::var_os(CHILD).is_some_and(|name| name == test) {
+        let resource = match resource {
+            Limit::FileSize => libc::RLIMIT_FSIZE,
+            Limit::OpenFiles => libc::RLIMIT_NOFILE,
+        };
         let mut limit = libc::rlimit {
             rlim_cur: 0,
             rlim_max: 0,
@@ -262,7 +291,7 @@ fn in_child_with_file_limit(test: &str, bytes: u64, hard: bool, body: impl FnOnc
         // own limit touch no memory but `limit`; the child runs nothing else.
         unsafe {
             libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
-            assert_eq!(libc::getrlimit(libc::RLIMIT_FSIZE, &raw mut limit), 0);
+            assert_eq!(libc::getrlimit(resource, &raw mut limit), 0);
         }
         let open = limit;
         limit.rlim_cur = bytes;
@@ -270,10 +299,10 @@ fn in_child_with_file_limit(test: &str, bytes: u64, hard: bool, body: impl FnOnc
             limit.rlim_max = bytes;
         }
         // SAFETY: as above.
-        unsafe { assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &raw const limit), 0) };
+        unsafe { assert_eq!(libc::setrlimit(resource, &raw const limit), 0) };
         let lift = || {
             // SAFETY: as above; the hard limit was kept, so this may raise.
-            unsafe { assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &raw const open), 0) };
+            unsafe { assert_eq!(libc::setrlimit(resource, &raw const open), 0) };
         };
         body(&lift);
         return;

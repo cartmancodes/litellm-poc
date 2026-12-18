@@ -255,6 +255,10 @@ starting with its own `session` record (on a line of its own, even after a
 journal that a crash cut off mid-record), and the notice says how many went
 in. Each journal is copied as far as it reached when the export began, into a
 new owner-only file; an existing file or link at that path is never written.
+The journals are opened one at a time, so a conversation of any length can be
+exported. An earlier journal that has been deleted or moved is left out, and the
+notice says so; the connection in use must be readable, or the export fails and
+leaves no file.
 
 In the demo, a prompt
 sent with `!` attachments (or by a goal) gets a reply that also shows the
