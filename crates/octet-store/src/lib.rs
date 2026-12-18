@@ -125,9 +125,7 @@ impl Journal {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
         if self.bytes + bytes.len() as u64 > limit {
-            return Err(io::Error::other(
-                "64 MiB session journal limit reached; session stopped",
-            ));
+            return Err(io::Error::other("64 MiB session journal limit reached"));
         }
         // tokio's `write_all` only queues the bytes; `flush` waits for the
         // write and reports its error, which `sync_data` alone would not.

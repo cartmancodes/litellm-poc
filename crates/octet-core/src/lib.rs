@@ -470,10 +470,13 @@ mod tests {
             .expect("the pump stopped")
             .unwrap();
         let last = reader.await.unwrap();
-        // Its last records were written: the journal's tail is whole.
+        // Its last records were written: the journal's tail is whole. It
+        // says once that the session stopped.
         assert!(
             matches!(&last, Some(Event::Error(error))
-                if error.contains("64 MiB") && !error.contains("incomplete tail")),
+                if error.contains("64 MiB")
+                    && !error.contains("incomplete tail")
+                    && error.to_lowercase().matches("session stopped").count() == 1),
             "{last:?}"
         );
         let text = std::fs::read_to_string(&path).unwrap();
