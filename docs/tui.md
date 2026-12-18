@@ -108,8 +108,9 @@ The warm charcoal background, muted crimson accents and amber approval state ada
 to narrow terminals; a Task sidebar (goal, what the agent is doing now, the
 queue) appears from 112 columns, and F2 hides it. Engine, model and session are
 in the header and `/session`. Under 30 rows the layout turns compact: a one-row
-header (`◆ Octet · mode · engine / model  workspace   ● status · usage`), no
-vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
+header (`◆ Octet · mode · engine / model  workspace   ● status · usage`, where
+the workspace path takes the room left and is cut from its front, so the engine
+and model always show), no vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
 respected. The minimum usable size is 38 columns by 12 rows.
 
 | Key | Action |
@@ -227,7 +228,9 @@ refuse). It never starts or installs the hub; with no hub running it says to run
 The preview also supports persistent multi-turn goals through `/goal`.
 Changing sessions or exporting requires an idle turn, and `/compact` a
 connected one; a refused command explains why on the status line and its
-line stays in the prompt box, to send again.
+line stays in the prompt box, to send again or correct. So does `/fork` where
+it cannot fork (Antigravity, the demo, a session not yet named) and `/mode`
+with a mode Octet does not know or while a switch is pending.
 
 `/sessions`, `/export` and `/remote-control` run in the background: the
 status line names the job, and replies, approvals and keys keep working.
@@ -237,6 +240,13 @@ in the prompt box. A job outlives a reconnect (`/new`, `/reconnect`, `/model`,
 waits up to 5 seconds for an export, so it is never cut short, and stops any
 other job at once. `/export PATH` is relative to the workspace (`~/` is your
 home folder); with no path it writes the journal's name into the workspace.
+The export holds the whole conversation the screen shows: after a reconnect
+that keeps it (`/reconnect`, `/trust`, `/model`, `/effort`, `/fork`), each
+connection's journal follows the one before it, oldest first, every one
+starting with its own `session` record (on a line of its own, even after a
+journal that a crash cut off mid-record), and the notice says how many went
+in. Each journal is copied as far as it reached when the export began, into a
+new owner-only file; an existing file or link at that path is never written.
 
 In the demo, a prompt
 sent with `!` attachments (or by a goal) gets a reply that also shows the
@@ -244,6 +254,15 @@ full text a model would receive. `/approval-demo` exercises
 the dialog in offline demo mode. Unknown preview commands return a visible error and leave the draft in place. A
 prompt may start with a path such as `/usr/lib`; it is sent, not treated as a command.
 `/reconnect` keeps the visible conversation and prompt history; `/new` clears them.
+Keys typed right after either, even in the same burst as its Enter, reach the
+prompt box of the session that follows. A reconnect that resumes the vendor
+session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+`/resume`) waits for the old CLI to exit before the new one starts; meanwhile
+its notice shows at once and typing edits the draft. `/resume N` opens a fresh
+screen instead, so while it waits the status line says "Waiting for ENGINE to
+stop…" and every key waits for the new session. Ctrl+C twice quits
+without opening the new session (once the old CLI is gone), and Esc does
+nothing. Any other key waits, in order, for the new session.
 
 ## During and between turns
 
@@ -293,6 +312,12 @@ Antigravity model takes no thinking level" for a model with none);
 `/effort default` goes back to the level the model opened at.
 Claude takes it at launch, so a change reconnects to the same session. The
 level carries across `/model`, `/new` and `/reconnect`.
+`/effort` alone names the level in force and the levels on offer. On opencode
+and Antigravity that is what the vendor reported for the current model
+("Reasoning effort: high, the model's default. Antigravity's model
+gemini-helium takes low, medium, high or xhigh."); before it has reported them,
+and on Codex and Claude, it names the level Octet set (else the vendor
+default) and the levels Octet knows the provider takes.
 
 **Fork.** `/fork` continues this conversation in a new vendor session and
 leaves the original as it was (Codex `thread/fork`, Claude
@@ -620,7 +645,8 @@ carries nothing; `/new` starts fresh, and `/resume N` reopens that session's own
 history. Earlier messages and prompt history remain visible, and the previous
 journal is retained; the new connection writes a new journal.
 The header and sidebar show the provider-reported name and full ID where space
-permits. `/session` and `/model` print complete, scrollable details: requested
+permits. Where two list entries share an ID (Claude's `default` and `opus`), they
+name the one you chose. `/session` and `/model` print complete, scrollable details: requested
 selection, catalog ID, confirmed session model ID, name and description. An alias
 or default is marked unconfirmed until the runtime reports the active model. A
 resumed session asked for no model runs on its own, which Claude names only with
@@ -653,8 +679,10 @@ and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
 each as `name · provider · display name`, with the model in use marked `●`
-and highlighted. Typing after `/model ` filters it (by selection, full ID or
-name). Up/Down move, Enter switches to the highlighted model at once (it
+and highlighted. Typing after `/model ` filters it (by the start of a
+selection or full ID, or of what follows its `provider/` prefix, so
+`nemotron-3.5-light` finds `opencode/nemotron-3.5-lightning-free`; or by any
+part of the name). Up/Down move, Enter switches to the highlighted model at once (it
 sends `/model <provider> <name>`, so the provider shown is the one used), Tab
 puts the name in the draft (as `provider name` when the name alone would go to
 another provider), and Esc closes the picker. Without the picker, Tab after
@@ -1069,7 +1097,9 @@ three lines:
 - the activity name, then the workspace path.
 
 Under 30 rows the banner gives way to a one-row header with the same facts:
-`◆ Octet · mode · engine / model  workspace   ● status · usage`.
+`◆ Octet · mode · engine / model  workspace   ● status · usage`. A long
+workspace path is cut from its front (`…/repo`) so the engine and model stay
+in view at any width.
 
 Status and usage stay at the right edge, sized to their text so a narrow
 terminal never cuts them. The usage is what the provider reports: Claude's

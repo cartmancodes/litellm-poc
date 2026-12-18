@@ -197,6 +197,12 @@ fn subtask_refusal(name: Option<&str>, mode: Mode, done: &str) -> Option<String>
 }
 
 impl Protocol for OpencodeProtocol {
+    fn effort_summary(&self, set: Option<&str>) -> Option<String> {
+        let model = short(self.model.as_deref().unwrap_or("default"));
+        self.effort
+            .summary(&format!("opencode's model {model}"), set)
+    }
+
     fn launch_args(config: &Config) -> Vec<OsString> {
         launch_args(config)
     }

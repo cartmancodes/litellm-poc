@@ -1037,6 +1037,7 @@ dependencies = [
  "libc",
  "octet-core",
  "octet-proc",
+ "octet-store",
  "octet-testkit",
  "qrcode",
  "ratatui",

@@ -473,6 +473,12 @@ pub(crate) trait Protocol: Default + Send {
     ) -> impl Future<Output = Result<bool, DriverError>> + Send {
         async { Ok(false) }
     }
+    /// What `/effort` alone says, from the levels the vendor reported for
+    /// the current model; `set` is the level Octet asked for. `None` leaves
+    /// it to the driver, from what the provider lists.
+    fn effort_summary(&self, _set: Option<&str>) -> Option<String> {
+        None
+    }
     /// Adds `text` to the running turn. `Ok(false)` means the protocol cannot
     /// steer; the driver says so.
     fn steer(

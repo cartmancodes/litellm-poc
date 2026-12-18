@@ -868,6 +868,8 @@ pub enum Command {
     Steer(String),
     /// Set the reasoning effort for later turns (`None`: vendor default).
     SetEffort(Option<String>),
+    /// Say, as a notice, the reasoning effort in force and the levels on offer.
+    DescribeEffort,
     /// Ask the vendor to compact its context; it runs as a turn.
     Compact,
     /// Run one of the vendor's skills as a turn, in the vendor's form.
@@ -917,6 +919,7 @@ impl Command {
             Command::Answer { .. }
             | Command::SetMode(_)
             | Command::SetEffort(_)
+            | Command::DescribeEffort
             | Command::Compact => 0,
         }
     }

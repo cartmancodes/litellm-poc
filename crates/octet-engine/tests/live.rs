@@ -5658,6 +5658,59 @@ async fn antigravity_effort_changes_live() {
     );
     stop(&handle, task).await;
 }
+/// What the session says to `/effort` alone.
+async fn described(
+    handle: &octet_engine::live::Handle,
+    events: &mut mpsc::Receiver<Event>,
+) -> String {
+    handle.send(Command::DescribeEffort).unwrap();
+    match wait_for(
+        events,
+        |e| matches!(e, Event::Notice(n) if n.starts_with("Reasoning effort:")),
+    )
+    .await
+    {
+        Event::Notice(notice) => notice,
+        _ => unreachable!(),
+    }
+}
+#[tokio::test]
+async fn antigravity_names_the_effort_in_force_and_the_levels_on_offer() {
+    let (_dir, c) = antigravity(serde_json::Value::Null);
+    let (handle, mut events, task) = spawn(c);
+    wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
+    assert_eq!(
+        described(&handle, &mut events).await,
+        "Reasoning effort: high, the model's default. Antigravity's model gemini-fixture-flash \
+         takes low, medium or high. Use /effort <level> or /effort default."
+    );
+    handle
+        .send(Command::SetEffort(Some("medium".into())))
+        .unwrap();
+    wait_for(
+        &mut events,
+        |e| matches!(e, Event::Notice(n) if n == "Reasoning effort: medium (from now on)"),
+    )
+    .await;
+    assert_eq!(
+        described(&handle, &mut events).await,
+        "Reasoning effort: medium. Antigravity's model gemini-fixture-flash takes low, medium or \
+         high. Use /effort <level> or /effort default."
+    );
+    stop(&handle, task).await;
+}
+#[tokio::test]
+async fn opencode_names_the_effort_in_force_and_the_levels_on_offer() {
+    let (handle, mut events, task) = spawn(opencode());
+    wait_for(&mut events, |e| matches!(e, Event::ModeChanged(Mode::Ask))).await;
+    let notice = described(&handle, &mut events).await;
+    assert!(
+        notice.starts_with("Reasoning effort: low, the model's default. opencode's model "),
+        "{notice}"
+    );
+    assert!(notice.contains(" takes "), "{notice}");
+    stop(&handle, task).await;
+}
 #[tokio::test]
 async fn antigravity_resume_gets_its_mode_model_and_effort_back() {
     let (_dir, mut c) = antigravity(serde_json::Value::Null);

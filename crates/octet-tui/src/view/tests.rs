@@ -788,6 +788,41 @@ fn chips_give_way_in_a_box_with_one_inner_row() {
 }
 mod model_detail_tests {
     use super::*;
+    #[test]
+    fn the_header_names_the_entry_chosen_when_two_share_an_id() {
+        // Claude's catalog gives its default and `opus` the same ID.
+        let id = "claude-opus-5-5";
+        let entry = |selection: &str, name: &str| octet_core::ModelInfo {
+            selection: selection.into(),
+            id: Some(id.into()),
+            name: name.into(),
+            description: String::new(),
+        };
+        let catalog = vec![
+            entry("default", "Default (recommended)"),
+            entry("opus", "Opus 5.5"),
+        ];
+        for (requested, name, selection) in [
+            (Some("opus"), "Opus 5.5", "opus"),
+            (Some(id), "Opus 5.5", "opus"),
+            (Some("default"), "Default (recommended)", "default"),
+            (None, "Default (recommended)", "default"),
+        ] {
+            let config = octet_core::Config {
+                model: requested.map(Into::into),
+                ..octet_core::Config::new(octet_core::Engine::CLAUDE, "claude", "/tmp")
+            };
+            let mut a = App::new(&config, "/tmp/journal".into());
+            a.event(Event::Models(catalog.clone()));
+            a.event(Event::ModelSelected(id.into()));
+            assert_eq!(a.conn.model, format!("{name} · {id}"), "{requested:?}");
+            assert_eq!(
+                a.current_model(),
+                Some((octet_core::Engine::CLAUDE, selection.into())),
+                "{requested:?}"
+            );
+        }
+    }
     fn app() -> App {
         App::new(
             &octet_core::Config {
@@ -1281,19 +1316,30 @@ fn a_tall_terminal_keeps_the_banner() {
     assert_eq!(mini, "▀".repeat(9));
 }
 #[test]
-fn a_narrow_short_header_puts_the_workspace_before_the_model() {
-    let config = octet_core::Config {
-        model: Some("a-very-long-model-name-indeed".into()),
-        ..octet_core::Config::new(octet_core::Engine::CODEX, "codex", "/tmp/ws")
+fn a_compact_header_keeps_the_engine_and_model_and_cuts_the_path() {
+    let path = "/private/tmp/claude-501/s/447783655191/scratchpad/e2e/claude/repo-tui";
+    let config = octet_core::Config::new(octet_core::Engine::CODEX, "codex", path);
+    let app_at = || {
+        let mut app = App::new(&config, "journal".into());
+        app.conn.model = "GPT-5.6 Luna · gpt-5.6-luna".into();
+        app
     };
-    let mut app = App::new(&config, "journal".into());
-    let rows = screen(60, 20, &mut app);
-    let ws = rows[0].find("/tmp/ws").expect(&rows[0]);
-    assert!(
-        rows[0].find("a-very").is_none_or(|model| ws < model),
-        "{}",
-        rows[0]
-    );
+    for width in [79, 80, 100] {
+        let mut app = app_at();
+        let rows = screen(width, 24, &mut app);
+        let model = rows[0]
+            .find("codex / GPT-5.6 Luna · gpt-5.6-luna")
+            .expect(&rows[0]);
+        // The path follows the model, cut from its front so its last folder shows.
+        let tail = rows[0].find("repo-tui").expect(&rows[0]);
+        assert!(model < tail, "{width}: {}", rows[0]);
+        assert!(!rows[0].contains(path), "{width}: {}", rows[0]);
+        assert!(rows[0].contains('…'), "{width}: {}", rows[0]);
+    }
+    // Where it fits, the path shows whole.
+    let mut app = app_at();
+    let rows = screen(160, 24, &mut app);
+    assert!(rows[0].contains(path), "{}", rows[0]);
 }
 #[test]
 fn a_compact_notice_stays_inside_the_side_margin() {

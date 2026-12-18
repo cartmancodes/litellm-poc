@@ -170,6 +170,40 @@ pub(super) struct LevelOption {
 }
 
 impl Levels {
+    /// What `/effort` alone says: the level in force and the levels on offer
+    /// for `model` (as the provider names it, `Antigravity's model X`), with
+    /// `set` the level Octet asked for. `None` until the vendor reports its
+    /// options.
+    pub(super) fn summary(&self, model: &str, set: Option<&str>) -> Option<String> {
+        let option = match self {
+            Levels::Unknown => return None,
+            Levels::Absent => None,
+            Levels::Listed(option) => Some(option),
+        };
+        let Some((option, (last, rest))) =
+            option.and_then(|option| Some((option, option.values.split_last()?)))
+        else {
+            return Some(format!("{model} has no effort levels"));
+        };
+        let current = match (option.current.as_deref(), set) {
+            (Some(current), None) if option.current == option.default => {
+                format!("{current}, the model's default")
+            }
+            (Some(current), _) => current.to_owned(),
+            (None, Some(set)) => set.to_owned(),
+            (None, None) => "the vendor default".to_owned(),
+        };
+        let levels = if rest.is_empty() {
+            last.clone()
+        } else {
+            format!("{} or {last}", rest.join(", "))
+        };
+        Some(format!(
+            "Reasoning effort: {current}. {model} takes {levels}. \
+             Use /effort <level> or /effort default."
+        ))
+    }
+
     /// The model's level option, when it has one.
     pub(super) fn listed(&self) -> Option<&LevelOption> {
         match self {

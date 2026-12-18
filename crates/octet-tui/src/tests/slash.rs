@@ -817,11 +817,8 @@ async fn slash_queue_lists_and_clears() {
 #[tokio::test]
 async fn effort_command_shows_and_sets() {
     let mut app = app();
-    command(&mut app, "/effort").await;
-    assert!(
-        app.entries_text()
-            .contains("Reasoning effort: vendor default")
-    );
+    // A provider that takes effort live is asked what is in force and on offer.
+    assert_eq!(sends(&mut app, "/effort").await, [Command::DescribeEffort]);
     // Codex takes effort per turn: no reconnect.
     assert_eq!(
         sends(&mut app, "/effort high").await,
@@ -1104,6 +1101,16 @@ async fn effort_refuses_a_level_claude_does_not_take() {
     );
 }
 #[tokio::test]
+async fn effort_alone_on_claude_names_its_levels() {
+    // Claude takes effort at launch, and its levels are known.
+    let mut claude = crate::test_support::app_for(octet_core::Engine::CLAUDE);
+    crate::test_support::idle(&mut claude);
+    assert!(sends(&mut claude, "/effort").await.is_empty());
+    assert!(claude.entries_text().contains(
+        "Reasoning effort: vendor default. Use /effort <level> (low, medium, high, xhigh, max)"
+    ));
+}
+#[tokio::test]
 async fn opencode_takes_effort_live() {
     let mut opencode = crate::test_support::app_for(octet_core::Engine::OPENCODE);
     crate::test_support::idle(&mut opencode);
@@ -1113,7 +1120,14 @@ async fn opencode_takes_effort_live() {
         [Command::SetEffort(Some("high".into()))]
     );
     assert_eq!(opencode.conn.effort.as_deref(), Some("high"));
-    command(&mut opencode, "/effort").await;
+    assert_eq!(
+        sends(&mut opencode, "/effort").await,
+        [Command::DescribeEffort]
+    );
+    // A session that cannot answer: what the interface knows.
+    let stopped = RecordingVendor::default();
+    stopped.refuse.set(true);
+    commands::command(&mut opencode, &stopped, "/effort").await;
     assert!(
         opencode
             .entries_text()
@@ -1182,6 +1196,7 @@ fn job_after(delay: Option<Duration>, done: fn() -> crate::jobs::Done) -> crate:
 fn exported() -> crate::jobs::Done {
     crate::jobs::Done::Exported {
         path: "out.jsonl".into(),
+        journals: 1,
         result: Ok(()),
     }
 }
@@ -1311,6 +1326,67 @@ async fn export_resolves_against_the_workspace() {
         workspace.path().join("saved.jsonl").exists(),
         "{}",
         app.entries_text()
+    );
+}
+#[tokio::test]
+async fn export_after_a_reconnect_holds_the_whole_conversation_shown() {
+    let workspace = octet_testkit::TempDir::new("octet-export-reconnected");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let first = workspace.path().join("session-1.jsonl");
+    let second = workspace.path().join("session-2.jsonl");
+    std::fs::write(
+        &first,
+        b"{\"type\":\"session\",\"seq\":0}\n{\"type\":\"user\",\"seq\":1}\n",
+    )
+    .unwrap();
+    std::fs::write(&second, b"{\"type\":\"session\",\"seq\":0}\n").unwrap();
+    let config = Config::new(Engine::CODEX, "codex", workspace.path());
+    let mut app = App::new(&config, first.clone());
+    app.composer.root = workspace.path().to_path_buf();
+    // `/reconnect` keeps this interface and its transcript, on a new journal.
+    app.connection(&config, second.clone());
+    let action = command(&mut app, "/export saved.jsonl").await;
+    run_job(&mut app, action).await;
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+    let saved = read(&workspace.path().join("saved.jsonl"));
+    assert_eq!(
+        saved,
+        read(&first) + &read(&second),
+        "{}",
+        app.entries_text()
+    );
+    assert!(
+        app.entries_text().contains("2 connections"),
+        "{}",
+        app.entries_text()
+    );
+    // A fresh interface (`/new`) shows only its own connection.
+    let mut fresh = App::new(&config, second.clone());
+    fresh.composer.root = workspace.path().to_path_buf();
+    fresh.connection(&config, second.clone());
+    let action = command(&mut fresh, "/export fresh.jsonl").await;
+    run_job(&mut fresh, action).await;
+    assert_eq!(read(&workspace.path().join("fresh.jsonl")), read(&second));
+}
+#[tokio::test]
+async fn a_torn_journal_tail_never_runs_into_the_next_journal() {
+    let workspace = octet_testkit::TempDir::new("octet-export-torn");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let torn = workspace.path().join("session-1.jsonl");
+    let next = workspace.path().join("session-2.jsonl");
+    // A journal cut off mid-record, as a crash can leave it.
+    std::fs::write(&torn, "{\"type\":\"session\",\"seq\":0}\n{\"type\":\"te").unwrap();
+    std::fs::write(&next, "{\"type\":\"session\",\"seq\":0}\n").unwrap();
+    let config = Config::new(Engine::CODEX, "codex", workspace.path());
+    let mut app = App::new(&config, torn);
+    app.composer.root = workspace.path().to_path_buf();
+    app.connection(&config, next);
+    let action = command(&mut app, "/export saved.jsonl").await;
+    run_job(&mut app, action).await;
+    let saved = std::fs::read_to_string(workspace.path().join("saved.jsonl")).unwrap();
+    assert_eq!(
+        saved,
+        "{\"type\":\"session\",\"seq\":0}\n{\"type\":\"te\n{\"type\":\"session\",\"seq\":0}\n"
     );
 }
 #[tokio::test]
@@ -1599,6 +1675,40 @@ async fn fork_is_refused_where_the_provider_cannot_fork() {
         "{}",
         app.entries_text()
     );
+}
+#[tokio::test]
+async fn a_refused_fork_or_mode_keeps_its_line_in_the_prompt_box() {
+    let dir = octet_testkit::TempDir::new("octet-tui-refused-draft");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let agy = antigravity_app(dir.path(), dir.path());
+    let mut fresh = app();
+    fresh.conn.session.clear();
+    let mut demo = crate::test_support::app_for(octet_core::Engine::DEMO);
+    crate::test_support::idle(&mut demo);
+    for (mut app, line, why) in [
+        (agy, "/fork", "Antigravity cannot fork a session"),
+        (fresh, "/fork", "No vendor session to fork yet"),
+        (demo, "/fork", "The offline demo has no context to fork"),
+        (app(), "/mode plan", "Unknown mode plan"),
+    ] {
+        let vendor = RecordingVendor::default();
+        app.composer.editor.set(line.into());
+        let action = crate::input::key_action(&mut app, &vendor, key(KeyCode::Enter)).await;
+        assert!(matches!(action, Action::Continue), "{line}");
+        assert!(
+            app.entries_text().contains(why),
+            "{line}: {}",
+            app.entries_text()
+        );
+        assert_eq!(app.composer.editor.text(), line, "{why}");
+    }
+    // A pending switch refuses another, and keeps it too.
+    let mut app = app();
+    app.conn.mode_pending = Some(octet_core::Mode::Auto);
+    app.composer.editor.set("/mode ask".into());
+    let vendor = RecordingVendor::default();
+    let _ = crate::input::key_action(&mut app, &vendor, key(KeyCode::Enter)).await;
+    assert_eq!(app.composer.editor.text(), "/mode ask");
 }
 #[tokio::test]
 async fn trust_records_the_workspace_and_reconnects() {

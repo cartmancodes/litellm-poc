@@ -541,5 +541,36 @@ Claude Code and Codex CLIs.
 - PTY acceptance tests stop sending Ctrl+C after terminal restoration and
   capture trailing shutdown output, avoiding false cleanup failures with live
   providers.
+- At 80 columns and narrower, the compact header put a long workspace path
+  before the engine and model and pushed them off the line. The engine and
+  model now always show; the path takes the room left, cut from its front.
+- Keys typed in the same burst as Enter on `/reconnect`, `/new` or any other
+  command that reconnects were lost. One key reader now serves every
+  session, so they reach the prompt box of the next one.
+- The interface froze for 0.5–1 s on a reconnect that resumes the vendor
+  session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+  `/resume`) while the old CLI exited. The screen now keeps drawing; except
+  for `/resume N`, whose fresh screen takes every key once it opens, the
+  notice shows at once and typing edits the draft. Other keys wait, in
+  order, for the new session, which still starts only once the old CLI is
+  gone. Ctrl+C twice meanwhile quits without opening it; Esc does nothing.
+- Choosing `opus` in the `/model` picker showed "Default (recommended)" in
+  the header once Claude confirmed it, as Claude's list gives both the same
+  ID. The header now names the entry you chose.
+- The `/model` picker found nothing for a partial name typed without its
+  provider prefix (`nemotron-3.5-light` for
+  `opencode/nemotron-3.5-lightning-free`), so Enter sent the partial name and
+  opencode stopped the session. It now matches what follows the prefix too.
+- A refused `/fork` (on Antigravity, the demo, or before the session has an
+  ID) or `/mode` (an unknown mode, or a switch already pending) cleared the
+  prompt box. Its line now stays, as for other refused commands.
+- `/effort` alone named neither the level in force nor the levels on offer on
+  Antigravity and opencode, which list them per model. It now asks the
+  session, which says both as the vendor reported them ("Reasoning effort:
+  high, the model's default. Antigravity's model gemini-helium takes low,
+  medium, high or xhigh.").
+- After `/reconnect` or `/trust`, `/export` wrote only the current
+  connection's journal, not the conversation still on screen. It now writes
+  every journal of that conversation, oldest first, and says how many.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

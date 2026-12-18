@@ -9,12 +9,14 @@ use crate::{
     input::{key_action, paste, refresh_completion},
     jobs, session_event, shell, shell_finished,
     terminal::{InputReader, TerminalGuard, fit, regain_terminal},
+    vendor::Vendor,
     view,
 };
-use crossterm::event::{Event as Input, KeyEventKind};
-use octet_core::{Event, Session};
+use crossterm::event::{Event as Input, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use octet_core::{Command, Event, SendError, Session};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use std::{
+    collections::VecDeque,
     future::Future,
     io::{self, Stdout},
     process::ExitStatus,
@@ -72,8 +74,8 @@ struct Loop<'t> {
     guard: &'t TerminalGuard,
     /// Shares the session with hubs.
     bridge: &'t mut Bridge,
-    /// Keys; `None` while the external editor has the terminal.
-    input: Option<InputReader>,
+    /// Keys, which outlive the session: those read as it ends go to the next one.
+    keys: &'t mut Keys,
     /// The external editor, while it has the terminal.
     editing: Option<(tokio::process::Child, external::Edit)>,
     dirty: bool,
@@ -82,7 +84,31 @@ struct Loop<'t> {
     events_open: bool,
 }
 
-/// Runs one session until the user quits or asks for a reconnect.
+/// The keys every session reads: one reader, and the keys held for the next
+/// session while none ran.
+pub(crate) struct Keys {
+    /// `None` while the external editor has the terminal.
+    reader: Option<InputReader>,
+    /// Read while an ended session's CLI exited; the next session takes them first, in order.
+    held: VecDeque<io::Result<Input>>,
+}
+
+impl Keys {
+    pub(crate) fn new() -> Self {
+        Self {
+            reader: Some(InputReader::new()),
+            held: VecDeque::new(),
+        }
+    }
+
+    /// The reader, started again if the external editor had the terminal when a session ended.
+    fn reader(&mut self) -> &mut InputReader {
+        self.reader.get_or_insert_with(InputReader::new)
+    }
+}
+
+/// Runs one session until the user quits or asks for a reconnect. Keys come
+/// from `keys`, held ones first.
 pub(crate) async fn run_session(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     guard: &TerminalGuard,
@@ -90,12 +116,14 @@ pub(crate) async fn run_session(
     session: &mut Session,
     signals: &mut Signals,
     bridge: &mut Bridge,
+    keys: &mut Keys,
 ) -> io::Result<Exit> {
+    keys.reader();
     let mut lp = Loop {
         terminal,
         guard,
         bridge,
-        input: Some(InputReader::new()),
+        keys,
         editing: None,
         dirty: true,
         last_paint: Instant::now() - Duration::from_secs(1),
@@ -123,6 +151,12 @@ impl Loop<'_> {
 
     /// Waits for the next thing to handle. Each arm only says what woke it.
     async fn wake(&mut self, app: &mut App, session: &mut Session, signals: &mut Signals) -> Wake {
+        // Keys held while the last session's CLI exited come first, unless the editor has the terminal.
+        if self.editing.is_none()
+            && let Some(held) = self.keys.held.pop_front()
+        {
+            return Wake::Input(Some(held));
+        }
         let frame_due = self.last_paint + FRAME_TIME;
         let paint_pending = self.dirty && self.editing.is_none();
         let quit_deadline = app.quit_armed;
@@ -136,7 +170,7 @@ impl Loop<'_> {
         let models = &mut app.models;
         let pairing = &mut app.pairing;
         let editing = &mut self.editing;
-        let input = &mut self.input;
+        let input = &mut self.keys.reader;
         let bridge = &mut *self.bridge;
         tokio::select! {
             () = tokio::time::sleep_until(frame_due), if paint_pending => Wake::Paint,
@@ -335,7 +369,7 @@ impl Loop<'_> {
         };
         // Stop reading keys so the editor gets them all. A waiting approval
         // is hidden behind it, and must be seen again before a key answers.
-        self.input = None;
+        self.keys.reader = None;
         app.overlay.approval_hidden();
         TerminalGuard::restore();
         let (program, args) = edit.command();
@@ -346,7 +380,7 @@ impl Loop<'_> {
         {
             Ok(child) => self.editing = Some((child, edit)),
             Err(error) => {
-                regain_terminal(self.guard, self.terminal, &mut self.input)?;
+                regain_terminal(self.guard, self.terminal, &mut self.keys.reader)?;
                 app.note(format!("Cannot start {}: {error}", edit.editor));
             }
         }
@@ -361,7 +395,7 @@ impl Loop<'_> {
         // The editor may have changed the terminal behind crossterm's record
         // of it; clear the record first.
         let _ = crossterm::terminal::disable_raw_mode();
-        regain_terminal(self.guard, self.terminal, &mut self.input)?;
+        regain_terminal(self.guard, self.terminal, &mut self.keys.reader)?;
         let code = status.as_ref().ok().and_then(ExitStatus::code);
         match edit.finish(code) {
             Ok(text) => app.composer.editor.set(text),
@@ -405,9 +439,165 @@ impl Loop<'_> {
     }
 }
 
+/// A session that has ended: it takes nothing.
+struct Stopped;
+
+impl Vendor for Stopped {
+    fn send(&self, _: Command) -> Result<(), SendError> {
+        Err(SendError::Busy)
+    }
+    fn interrupt(&self) {}
+}
+
+/// Keeps the screen and keys alive while an ended session's CLI exits, until
+/// `stop` is done. With `editable` (the interface stays for the next session),
+/// keys that only edit the draft apply at once; every other key, and every key
+/// after it, is held for the next session. Without it, every key is held.
+/// Ctrl+C is taken here: a second press within the window asks to quit, which
+/// is `Ok(true)`. Esc is dropped: there is nothing here for it to stop. Either
+/// way it returns only once `stop` is done.
+pub(crate) async fn while_stopping(
+    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    app: &mut App,
+    keys: &mut Keys,
+    editable: bool,
+    mut stop: tokio::task::JoinHandle<()>,
+) -> io::Result<bool> {
+    let result = stopping_screen(terminal, app, keys, editable, &mut stop).await;
+    if !stop.is_finished() {
+        let _ = stop.await;
+    }
+    result
+}
+
+async fn stopping_screen(
+    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    app: &mut App,
+    keys: &mut Keys,
+    editable: bool,
+    stop: &mut tokio::task::JoinHandle<()>,
+) -> io::Result<bool> {
+    let mut dirty = true;
+    let mut last_paint = Instant::now() - FRAME_TIME;
+    let mut reading = true;
+    loop {
+        if dirty && last_paint.elapsed() >= FRAME_TIME {
+            terminal.draw(|f| view::draw(f, app))?;
+            last_paint = Instant::now();
+            dirty = false;
+        }
+        let reader = keys.reader();
+        let quit_deadline = app.quit_armed;
+        tokio::select! {
+            _ = &mut *stop => return Ok(false),
+            () = tokio::time::sleep_until(last_paint + FRAME_TIME), if dirty => {}
+            () = tokio::time::sleep_until(quit_deadline.unwrap_or(last_paint)),
+                if quit_deadline.is_some() =>
+            {
+                app.quit_armed = None;
+                app.clear_status(StatusKind::QuitHint);
+                dirty = true;
+            }
+            key = reader.events.recv(), if reading => match key {
+                Some(Ok(Input::Resize(_, _))) => {
+                    fit(terminal)?;
+                    dirty = true;
+                }
+                Some(Ok(Input::Key(key))) if key.kind == KeyEventKind::Release => {}
+                Some(Ok(Input::Key(key))) if key.code == KeyCode::Esc => {}
+                Some(Ok(Input::Key(key)))
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.code == KeyCode::Char('c') =>
+                {
+                    if app.quit_armed.take().is_some_and(|deadline| Instant::now() < deadline) {
+                        return Ok(true);
+                    }
+                    app.quit_armed = Some(Instant::now() + crate::QUIT_WINDOW);
+                    app.status(StatusKind::QuitHint, crate::QUIT_HINT);
+                    dirty = true;
+                }
+                Some(Ok(Input::Key(key)))
+                    if editable && keys.held.is_empty() && edits_draft(app, key) =>
+                {
+                    // Plain editing: it never reaches the vendor or ends the session.
+                    let _ = key_action(app, &Stopped, key).await;
+                    if matches!(app.composer.files, files::Files::Wanted) {
+                        app.composer.files = files::Files::build(app.composer.root.clone());
+                    }
+                    dirty = true;
+                }
+                Some(Ok(Input::Paste(text)))
+                    if editable && keys.held.is_empty() && !overlay_open(app) =>
+                {
+                    paste(app, &text);
+                    dirty = true;
+                }
+                Some(other) => keys.held.push_back(other),
+                // The terminal closed: the next session sees it at once.
+                None => reading = false,
+            },
+        }
+    }
+}
+
+/// Something that takes keys before the draft does is open.
+fn overlay_open(app: &App) -> bool {
+    app.overlay.help
+        || app.overlay.palette
+        || !app.overlay.approvals.is_empty()
+        || app.pairing_asked()
+}
+
+/// `key` only types into the draft or moves in it.
+fn edits_draft(app: &App, key: KeyEvent) -> bool {
+    let plain = !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    plain
+        && !overlay_open(app)
+        && matches!(
+            key.code,
+            KeyCode::Char(_)
+                | KeyCode::Backspace
+                | KeyCode::Delete
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Home
+                | KeyCode::End
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_plain_editing_keys_apply_while_a_session_stops() {
+        let mut app = crate::test_support::app_for(octet_core::Engine::DEMO);
+        let key = |code, modifiers| KeyEvent::new(code, modifiers);
+        for code in [KeyCode::Char('a'), KeyCode::Backspace, KeyCode::Left] {
+            assert!(edits_draft(&app, key(code, KeyModifiers::NONE)));
+        }
+        assert!(edits_draft(
+            &app,
+            key(KeyCode::Char('A'), KeyModifiers::SHIFT)
+        ));
+        for (code, modifiers) in [
+            (KeyCode::Enter, KeyModifiers::NONE),
+            (KeyCode::Esc, KeyModifiers::NONE),
+            (KeyCode::Up, KeyModifiers::NONE),
+            (KeyCode::Tab, KeyModifiers::NONE),
+            (KeyCode::Char('u'), KeyModifiers::CONTROL),
+            (KeyCode::Char('b'), KeyModifiers::ALT),
+        ] {
+            assert!(!edits_draft(&app, key(code, modifiers)), "{code:?}");
+        }
+        // Help takes keys before the draft does.
+        app.overlay.help = true;
+        assert!(!edits_draft(
+            &app,
+            key(KeyCode::Char('a'), KeyModifiers::NONE)
+        ));
+    }
     #[tokio::test]
     async fn maybe_waits_forever_on_none() {
         let none: Option<&mut std::future::Ready<u8>> = None;
