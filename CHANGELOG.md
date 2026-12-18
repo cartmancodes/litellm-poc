@@ -547,5 +547,11 @@ Claude Code and Codex CLIs.
 - Keys typed in the same burst as Enter on `/reconnect`, `/new` or any other
   command that reconnects were lost. One key reader now serves every
   session, so they reach the prompt box of the next one.
+- The interface froze for 0.5–1 s on a reconnect that resumes the vendor
+  session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+  `/resume`) while the old CLI exited. Its notice now shows at once, the
+  screen keeps drawing and typing edits the draft; other keys wait, in
+  order, for the new session, which still starts only once the old CLI is
+  gone.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

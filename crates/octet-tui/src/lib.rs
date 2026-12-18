@@ -122,9 +122,8 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
     // Shown once, in the first interface.
     let mut started = started_note(&options, &config);
     let mut bridge = Bridge::start(&directory, options.remote, options.tmux).await;
-    // One key reader for every session: a key read as one session ends,
-    // typed in the same burst as its `/reconnect`, goes to the next.
-    let mut input = Some(terminal::InputReader::new());
+    // One key reader for all sessions: no key is lost to a reconnect.
+    let mut keys = event_loop::Keys::new();
     // Shown in a fresh interface, after a switch that drops the transcript.
     let mut opening_notice: Option<String> = bridge.take_note();
     // Shown in the next interface, kept or fresh: full access carried on.
@@ -164,7 +163,7 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
             &mut session,
             &mut signals,
             &mut bridge,
-            &mut input,
+            &mut keys,
         )
         .await;
         let exit = match result {
@@ -178,28 +177,27 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
             }
         };
         let ended = ended_session(&mut app, &exit);
-        let Some(plan) = reconnect::plan(exit, &config, &ended, &mut binaries) else {
+        let Some(mut plan) = reconnect::plan(exit, &config, &ended, &mut binaries) else {
             session.shutdown().await;
             jobs::on_quit(app.job.take()).await;
             break;
         };
-        if plan.stop_in_background() {
-            // The next session starts while this CLI finishes exiting.
-            stopping.push(tokio::spawn(session.shutdown()));
-        } else {
-            // The next session resumes a vendor session: no CLI may still
-            // be writing one.
-            session.shutdown().await;
-            stopped(std::mem::take(&mut stopping)).await;
-        }
-        if let Some(why) = plan.pause {
-            pause_active_goal(&mut app, why).await;
-        }
-        for note in plan.notes {
-            app.note(note);
-        }
-        if plan.carry_conversation && app.carry_conversation() {
-            app.note("The earlier conversation goes with your next prompt.");
+        let earlier = std::mem::take(&mut stopping);
+        let ended = end_session(
+            session,
+            &mut plan,
+            earlier,
+            &mut terminal,
+            &mut app,
+            &mut keys,
+        );
+        match ended.await {
+            Ok(still) => stopping = still,
+            Err(error) => {
+                bridge.stop().await;
+                jobs::on_quit(app.job.take()).await;
+                return Err(error);
+            }
         }
         opening_notice = plan.opening;
         warning = plan.warning;
@@ -213,11 +211,47 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
     }
     bridge.stop().await;
     stopped(stopping).await;
-    // Keys stop being read before the terminal is given back.
-    drop(input);
-    drop(terminal);
-    drop(guard);
+    // In this order: keys stop being read before the terminal is given back.
+    drop((keys, terminal, guard));
     Ok(())
+}
+/// Ends `session` as `plan` says: its notices first, then its CLI is
+/// stopped, given the earlier sessions still `stopping`; returns those still
+/// stopping after. A plan that opens a fresh session lets this CLI exit in the
+/// background. One that resumes the vendor session waits for every CLI to
+/// exit, as no CLI may still be writing it, and meanwhile keeps the screen
+/// and keys alive. Fails only if the screen cannot be drawn, once every CLI
+/// has exited.
+async fn end_session(
+    session: Session,
+    plan: &mut reconnect::Plan,
+    mut stopping: Vec<tokio::task::JoinHandle<()>>,
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+    keys: &mut event_loop::Keys,
+) -> io::Result<Vec<tokio::task::JoinHandle<()>>> {
+    if let Some(why) = plan.pause {
+        pause_active_goal(app, why).await;
+    }
+    for note in std::mem::take(&mut plan.notes) {
+        app.note(note);
+    }
+    if plan.carry_conversation && app.carry_conversation() {
+        app.note("The earlier conversation goes with your next prompt.");
+    }
+    if plan.stop_in_background() {
+        stopping.push(tokio::spawn(session.shutdown()));
+        return Ok(stopping);
+    }
+    if !plan.keep_app {
+        app.hint(format!("Waiting for {} to stop…", app.conn.engine));
+    }
+    let stop = tokio::spawn(async move {
+        session.shutdown().await;
+        stopped(stopping).await;
+    });
+    event_loop::while_stopping(terminal, app, keys, plan.keep_app, stop).await?;
+    Ok(Vec::new())
 }
 /// Shows a connection's opening `notices`, then its `warning`.
 fn greet(app: &mut App, notices: impl Iterator<Item = String>, warning: Option<String>) {

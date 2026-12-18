@@ -246,7 +246,11 @@ the dialog in offline demo mode. Unknown preview commands return a visible error
 prompt may start with a path such as `/usr/lib`; it is sent, not treated as a command.
 `/reconnect` keeps the visible conversation and prompt history; `/new` clears them.
 Keys typed right after either, even in the same burst as its Enter, reach the
-prompt box of the session that follows.
+prompt box of the session that follows. A reconnect that resumes the vendor
+session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+`/resume`) waits for the old CLI to exit before the new one starts; meanwhile
+its notice shows at once and typing edits the draft. Any other key waits, in
+order, for the new session.
 
 ## During and between turns
 

@@ -843,6 +843,50 @@ fn keys_typed_with_a_reconnect_reach_the_next_session() {
     }
 }
 #[test]
+fn a_reconnect_shows_its_notice_and_takes_keys_while_the_old_vendor_exits() {
+    // A Claude that takes a second to exit once its input closes, then says so.
+    let scratch = std::env::temp_dir().join(format!("octet-slow-exit-{}", std::process::id()));
+    let exited = scratch.join("exited");
+    let binary = octet_testkit::write_script(
+        &scratch,
+        "claude-slow-exit",
+        &format!(
+            "'{}' \"$@\"\nsleep 1\necho exited >> '{}'",
+            provider_fixture().display(),
+            exited.display()
+        ),
+    );
+    let exits = || {
+        fs::read_to_string(&exited)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let mut p = Pty::spawn_with(&["--engine", "claude", "--binary", binary.to_str().unwrap()]);
+    p.wait(|p| p.count("ready") == 1);
+    // A turn names the vendor session, so the reconnect resumes it and must
+    // wait for this CLI to exit before the next one starts.
+    p.send(b"hello\r");
+    p.wait(|p| p.count("finished") == 1);
+    p.settle();
+    p.send(b"/reconnect\r");
+    p.wait(|p| p.screen_shows("Reconnecting to the same vendor session"));
+    assert_eq!(exits(), 0, "the notice waited for the old vendor to exit");
+    p.send(b"qwx");
+    p.wait(|p| p.screen_shows("qwx"));
+    assert_eq!(exits(), 0, "the keys waited for the old vendor to exit");
+    // Ctrl+U does more than edit, so it waits for the next session, and so
+    // does every key after it: there they clear the line, then type `z`.
+    p.send(b"\x15z");
+    // The old vendor is still stopped before the next session opens.
+    p.wait(|p| p.count("session") == 2);
+    assert_eq!(exits(), 1);
+    p.wait(|p| p.row_shows(32, " z ") && !p.screen_shows("qwx"));
+    p.quit();
+    p.finish();
+    let _ = fs::remove_dir_all(&scratch);
+}
+#[test]
 fn ctrl_c_twice_quits_and_the_first_press_only_warns() {
     let mut p = Pty::spawn();
     p.wait(|p| p.shows("● ready"));
