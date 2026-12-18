@@ -483,10 +483,7 @@ impl Drop for Process {
     }
 }
 
-/// The most frame buffer kept between frames, so one huge frame does not
-/// hold its memory for the rest of the session.
-const FRAME_BUFFER_KEPT: usize = 64 * 1024;
-/// How much of a pipe one read takes, and a new frame buffer's first size.
+/// How much of a pipe one read takes, and the frame buffer's first size.
 const READ_CHUNK: usize = 8192;
 
 async fn read_frames<R: AsyncRead + Unpin>(
@@ -544,12 +541,15 @@ async fn read_frames<R: AsyncRead + Unpin>(
                     else {
                         return;
                     };
-                    // Copy out the exact bytes and keep the buffer for the next frame.
+                    // Copy out the exact bytes and keep the buffer, at the
+                    // size it grew to, for the next frame. It is never shrunk
+                    // or replaced: macOS keeps a freed block of 8 MiB or more
+                    // cached and dirty rather than reuse it, so a buffer grown
+                    // afresh for each large frame held one such block per
+                    // frame (about 400 MB after 64 big tool outputs). Kept, it
+                    // holds at most `max` bytes for the session.
                     let complete: Box<[u8]> = frame.as_slice().into();
                     frame.clear();
-                    if frame.capacity() > FRAME_BUFFER_KEPT {
-                        frame.shrink_to(FRAME_BUFFER_KEPT);
-                    }
                     if tx.send(FrameEvent::Data(complete, permit)).await.is_err() {
                         return;
                     }
