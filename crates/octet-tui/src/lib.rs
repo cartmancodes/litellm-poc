@@ -192,7 +192,9 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
             &mut keys,
         );
         match ended.await {
-            Ok(still) => stopping = still,
+            // Ctrl+C twice while the old CLI exited: no new session opens.
+            Ok(None) => break,
+            Ok(Some(still)) => stopping = still,
             Err(error) => {
                 bridge.stop().await;
                 jobs::on_quit(app.job.take()).await;
@@ -217,11 +219,11 @@ pub async fn run(mut config: Config, directory: PathBuf, options: Options) -> io
 }
 /// Ends `session` as `plan` says: its notices first, then its CLI is
 /// stopped, given the earlier sessions still `stopping`; returns those still
-/// stopping after. A plan that opens a fresh session lets this CLI exit in the
-/// background. One that resumes the vendor session waits for every CLI to
-/// exit, as no CLI may still be writing it, and meanwhile keeps the screen
-/// and keys alive. Fails only if the screen cannot be drawn, once every CLI
-/// has exited.
+/// stopping after, or `None` when the user quit meanwhile (its job ended). A plan that opens a
+/// fresh session lets this CLI exit in the background. One that resumes the
+/// vendor session waits for every CLI to exit, as no CLI may still be writing
+/// it, and meanwhile keeps the screen and keys alive. Fails only if the screen
+/// cannot be drawn, once every CLI has exited.
 async fn end_session(
     session: Session,
     plan: &mut reconnect::Plan,
@@ -229,7 +231,7 @@ async fn end_session(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     keys: &mut event_loop::Keys,
-) -> io::Result<Vec<tokio::task::JoinHandle<()>>> {
+) -> io::Result<Option<Vec<tokio::task::JoinHandle<()>>>> {
     if let Some(why) = plan.pause {
         pause_active_goal(app, why).await;
     }
@@ -241,7 +243,7 @@ async fn end_session(
     }
     if plan.stop_in_background() {
         stopping.push(tokio::spawn(session.shutdown()));
-        return Ok(stopping);
+        return Ok(Some(stopping));
     }
     if !plan.keep_app {
         app.hint(format!("Waiting for {} to stop…", app.conn.engine));
@@ -250,8 +252,11 @@ async fn end_session(
         session.shutdown().await;
         stopped(stopping).await;
     });
-    event_loop::while_stopping(terminal, app, keys, plan.keep_app, stop).await?;
-    Ok(Vec::new())
+    if event_loop::while_stopping(terminal, app, keys, plan.keep_app, stop).await? {
+        jobs::on_quit(app.job.take()).await;
+        return Ok(None);
+    }
+    Ok(Some(Vec::new()))
 }
 /// Shows a connection's opening `notices`, then its `warning`.
 fn greet(app: &mut App, notices: impl Iterator<Item = String>, warning: Option<String>) {

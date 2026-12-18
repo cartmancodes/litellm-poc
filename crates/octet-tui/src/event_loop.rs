@@ -453,13 +453,16 @@ impl Vendor for Stopped {
 /// `stop` is done. With `editable` (the interface stays for the next session),
 /// keys that only edit the draft apply at once; every other key, and every key
 /// after it, is held for the next session. Without it, every key is held.
+/// Ctrl+C is taken here: a second press within the window asks to quit, which
+/// is `Ok(true)`. Esc is dropped: there is nothing here for it to stop. Either
+/// way it returns only once `stop` is done.
 pub(crate) async fn while_stopping(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     app: &mut App,
     keys: &mut Keys,
     editable: bool,
     mut stop: tokio::task::JoinHandle<()>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let result = stopping_screen(terminal, app, keys, editable, &mut stop).await;
     if !stop.is_finished() {
         let _ = stop.await;
@@ -473,7 +476,7 @@ async fn stopping_screen(
     keys: &mut Keys,
     editable: bool,
     stop: &mut tokio::task::JoinHandle<()>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let mut dirty = true;
     let mut last_paint = Instant::now() - FRAME_TIME;
     let mut reading = true;
@@ -484,15 +487,35 @@ async fn stopping_screen(
             dirty = false;
         }
         let reader = keys.reader();
+        let quit_deadline = app.quit_armed;
         tokio::select! {
-            _ = &mut *stop => return Ok(()),
+            _ = &mut *stop => return Ok(false),
             () = tokio::time::sleep_until(last_paint + FRAME_TIME), if dirty => {}
+            () = tokio::time::sleep_until(quit_deadline.unwrap_or(last_paint)),
+                if quit_deadline.is_some() =>
+            {
+                app.quit_armed = None;
+                app.clear_status(StatusKind::QuitHint);
+                dirty = true;
+            }
             key = reader.events.recv(), if reading => match key {
                 Some(Ok(Input::Resize(_, _))) => {
                     fit(terminal)?;
                     dirty = true;
                 }
                 Some(Ok(Input::Key(key))) if key.kind == KeyEventKind::Release => {}
+                Some(Ok(Input::Key(key))) if key.code == KeyCode::Esc => {}
+                Some(Ok(Input::Key(key)))
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.code == KeyCode::Char('c') =>
+                {
+                    if app.quit_armed.take().is_some_and(|deadline| Instant::now() < deadline) {
+                        return Ok(true);
+                    }
+                    app.quit_armed = Some(Instant::now() + crate::QUIT_WINDOW);
+                    app.status(StatusKind::QuitHint, crate::QUIT_HINT);
+                    dirty = true;
+                }
                 Some(Ok(Input::Key(key)))
                     if editable && keys.held.is_empty() && edits_draft(app, key) =>
                 {

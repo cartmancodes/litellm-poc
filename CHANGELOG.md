@@ -552,7 +552,7 @@ Claude Code and Codex CLIs.
   `/resume`) while the old CLI exited. Its notice now shows at once, the
   screen keeps drawing and typing edits the draft; other keys wait, in
   order, for the new session, which still starts only once the old CLI is
-  gone.
+  gone. Ctrl+C twice meanwhile quits without opening it; Esc does nothing.
 - Choosing `opus` in the `/model` picker showed "Default (recommended)" in
   the header once Claude confirmed it, as Claude's list gives both the same
   ID. The header now names the entry you chose.
