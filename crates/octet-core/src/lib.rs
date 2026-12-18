@@ -116,6 +116,9 @@ pub fn event_json(event: &Event) -> Value {
 const DELIVERY: Duration = Duration::from_secs(2);
 /// How long one journal write may take.
 const JOURNAL_WRITE: Duration = Duration::from_secs(3);
+/// The longest error that may use the journal's closing room: four fit in
+/// it, with the storage failure's own records.
+const CLOSING_ERROR: usize = 3 * 1024;
 /// How long the storage-failure message may wait for the interface.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How long the driver may take to stop before it is aborted.
@@ -161,10 +164,16 @@ async fn pump(
             }
             journaled_skills = Some(data.clone());
         }
-        // A turn's end and the session's are the records that end a session
-        // normally: they may use the room the journal keeps for that.
+        // A turn's end, the session's, and an error (often why it ends) are
+        // the records that end a session: they may use the room the journal
+        // keeps for that. A long error may not, so it cannot fill the room.
         let deadline = Instant::now() + JOURNAL_WRITE;
-        let written = if matches!(event, Event::Finished { .. } | Event::Stopped) {
+        let closing = match &event {
+            Event::Finished { .. } | Event::Stopped => true,
+            Event::Error(error) => error.len() <= CLOSING_ERROR,
+            _ => false,
+        };
+        let written = if closing {
             timeout_at(deadline, journal.append_closing(kind, data)).await
         } else {
             timeout_at(deadline, journal.append(kind, data, false)).await
@@ -600,6 +609,41 @@ mod tests {
             .map(|line| serde_json::from_str::<Value>(line).unwrap()["type"].to_string())
             .collect();
         assert_eq!(kinds, [r#""stopped""#, r#""finished""#]);
+    }
+    #[tokio::test]
+    async fn a_vendor_error_that_ends_a_session_in_the_journals_last_room_is_shown() {
+        let temp = octet_testkit::TempDir::new("octet-core-last-error");
+        let (journal, path) = nearly_full_journal(temp.path(), 8).await;
+        let config = Config::new(Engine::DEMO, "demo", temp.path());
+        let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+        let (engine_tx, engine_rx) = mpsc::channel(8);
+        let (tx, mut rx) = mpsc::channel(8);
+        let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        let reason = "Codex exited unexpectedly";
+        engine_tx.send(Event::Error(reason.into())).await.unwrap();
+        engine_tx.send(Event::Stopped).await.unwrap();
+        drop(engine_tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        tokio::time::timeout(Duration::from_secs(10), pump)
+            .await
+            .expect("the pump stopped")
+            .unwrap();
+        assert!(
+            matches!(events.as_slice(), [Event::Error(error), Event::Stopped] if error == reason),
+            "{events:?}"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let tail: Vec<Value> = text
+            .lines()
+            .rev()
+            .take(2)
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(tail[0]["type"], "stopped");
+        assert_eq!(tail[1]["data"], reason);
     }
     #[tokio::test]
     async fn a_skills_list_is_journaled_only_when_it_changes() {

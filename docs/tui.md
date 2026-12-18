@@ -991,8 +991,8 @@ Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
 and each session journal to 64 MiB. A session that reaches the journal limit stops
 with an error, and its journal still ends with that `error` record and `stopped`
-(the last 16 KiB are kept for them, and for `finished` and `stopped`, so a session
-that ends normally there is journaled as it ended). Tool activity is a preview: each tool entry is
+(the last 16 KiB are kept for them, and for `finished`, `stopped` and an `error` of
+up to 3 KiB, so a session that ends there is journaled, and shown, as it ended). Tool activity is a preview: each tool entry is
 cut at 32 KiB, in the journal as well, and the vendor keeps the full output. A Codex
 command shows what ran, its status and exit code, then the end of its output. Bounded
 event queues never silently discard output. While the interface is briefly behind, Octet
