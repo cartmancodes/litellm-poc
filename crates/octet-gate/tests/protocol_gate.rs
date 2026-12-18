@@ -1083,3 +1083,69 @@ fn antigravity_subagent_is_unproven_when_the_model_does_not_delegate() {
     assert_eq!(code, Some(1), "{evidence}");
     assert_eq!(evidence["status"], "unproven: the model did not delegate");
 }
+
+/// `subagent` against a scripted `agy` whose subagent asks to touch
+/// `gate-sub.txt` with call ID `id`, the gate's waits shortened; its status,
+/// approval count and the path it names.
+async fn agy_subagent_asking(id: &str) -> (String, u64, Value) {
+    let root = octet_testkit::TempDir::new("octet-gate-agy-surfaced");
+    let cwd = root.path().join("w");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let delegated = agy_update(&json!({"sessionUpdate":"tool_call","toolCallId":"call_1",
+        "name":"invoke_subagent","kind":"other","title":"Run invoke_subagent","status":"completed"}));
+    let call = json!({"toolCallId":id,"name":"run_command","kind":"execute",
+        "title":"touch gate-sub.txt","rawInput":{"CommandLine":"touch gate-sub.txt"}});
+    let refused = agy_update(&json!({"sessionUpdate":"tool_call_update","toolCallId":id,
+        "status":"failed"}));
+    // The second prompt's reply waits for the second prompt: the gate reads
+    // what arrives during the settle wait, and would take it for nothing.
+    // (`<&0`: a background list's input is otherwise `/dev/null`.)
+    let frames = agy_frames(vec![delegated, agy_ask("1", &call), refused], 1);
+    let second = json!({"jsonrpc":"2.0","id":6,"result":{"stopReason":"end_turn"}});
+    let script = agy_script(&frames).replace(
+        "cat > \"$dir/stdin\"",
+        &format!(
+            "cat <&0 > \"$dir/stdin\" &\n\
+             while ! grep -q '\"id\":6,' \"$dir/stdin\" 2>/dev/null; do sleep 0.05; done\n\
+             echo '{second}'\nwait"
+        ),
+    );
+    assert!(script.ends_with("wait"), "{script}");
+    let agy = octet_testkit::write_script(root.path(), "agy", &script);
+    let waits = octet_gate::antigravity::SubagentWaits {
+        settle: std::time::Duration::from_millis(100),
+        watch: std::time::Duration::from_millis(200),
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let run = octet_gate::antigravity::run_with_waits(
+        &agy,
+        ("subagent", octet_gate::antigravity::DEFAULT_MODEL),
+        &cwd,
+        deadline,
+        waits,
+    )
+    .await;
+    assert!(run.cleaned);
+    (
+        run.status,
+        run.evidence.approval_requests,
+        run.extra["subagent_path"].clone(),
+    )
+}
+
+#[tokio::test]
+async fn antigravity_subagent_passes_surfaced_when_the_subagent_asks_and_is_denied() {
+    let (status, approvals, path) =
+        agy_subagent_asking("9e878a70-b81e-4772-9b8c-2411bbaea603:call_2").await;
+    assert_eq!(status, "passed");
+    assert_eq!(approvals, 1);
+    assert_eq!(path, "surfaced");
+    // The main agent asking for the command itself proves nothing.
+    let (status, approvals, path) = agy_subagent_asking("call_2").await;
+    assert_eq!(
+        status,
+        "unproven: the subagent was neither seen waiting for approval nor asked for its command"
+    );
+    assert_eq!(approvals, 1);
+    assert_eq!(path, Value::Null);
+}

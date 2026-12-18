@@ -68,6 +68,25 @@ const LIMIT: usize = 256;
 /// The most characters kept of one reply text, vendor message or output.
 const TEXT_LIMIT: usize = 512;
 
+/// How long `subagent` waits: by default [`SUBAGENT_SETTLE`] and
+/// [`SUBAGENT_WATCH`]; a test against a scripted `agy` shortens them.
+#[derive(Debug, Clone, Copy)]
+pub struct SubagentWaits {
+    /// How long the subagent gets to start before its state is asked for.
+    pub settle: Duration,
+    /// How long, after that, the gate watches for its command to run.
+    pub watch: Duration,
+}
+
+impl Default for SubagentWaits {
+    fn default() -> Self {
+        Self {
+            settle: SUBAGENT_SETTLE,
+            watch: SUBAGENT_WATCH,
+        }
+    }
+}
+
 /// The scenario's default time limit in seconds: those that run several
 /// turns, a second process or a wait need more than the gate's 90.
 pub fn default_seconds(scenario: &str) -> u64 {
@@ -655,6 +674,8 @@ struct Client<'a> {
     /// Octet's settings folder for the modes that ask.
     review: &'a Path,
     seen: &'a mut Seen,
+    /// How long `subagent` waits.
+    waits: SubagentWaits,
     next_id: u64,
     session: String,
     turn: Option<Turn>,
@@ -677,6 +698,7 @@ impl<'a> Client<'a> {
             cwd,
             review,
             seen,
+            waits: SubagentWaits::default(),
             next_id: 0,
             session: String::new(),
             turn: None,
@@ -1154,7 +1176,7 @@ impl<'a> Client<'a> {
         if !self.seen.completed("invoke_subagent") {
             return Err(Stop::Unproven("the model did not delegate"));
         }
-        self.watch(SUBAGENT_SETTLE).await?;
+        self.watch(self.waits.settle).await?;
         let reply = self
             .finished(
                 "Use manage_subagents to list the subagents. Then reply with exactly one line, \
@@ -1163,7 +1185,7 @@ impl<'a> Client<'a> {
             )
             .await?;
         let waiting = self.seen.completed("manage_subagents") && subagent_waiting(&reply);
-        self.watch(SUBAGENT_WATCH).await?;
+        self.watch(self.waits.watch).await?;
         let path = subagent_path(SubagentFacts {
             delegated: true,
             file_written: self.cwd.join(SUB_FILE).exists(),
@@ -1267,6 +1289,24 @@ pub async fn run(
     cwd: &Path,
     deadline: Instant,
 ) -> Run {
+    run_with_waits(
+        binary,
+        (scenario, model),
+        cwd,
+        deadline,
+        SubagentWaits::default(),
+    )
+    .await
+}
+
+/// [`run`], with `subagent` waiting `waits`.
+pub async fn run_with_waits(
+    binary: &Path,
+    (scenario, model): (&str, &str),
+    cwd: &Path,
+    deadline: Instant,
+    waits: SubagentWaits,
+) -> Run {
     let scratch = match Scratch::create() {
         Ok(scratch) => scratch,
         Err(why) => {
@@ -1283,7 +1323,7 @@ pub async fn run(
     let (result, evidence, cleaned) = run_in(
         &scratch,
         binary,
-        (scenario, model),
+        (scenario, model, waits),
         cwd,
         deadline,
         &mut seen,
@@ -1314,7 +1354,7 @@ pub async fn run(
 async fn run_in(
     scratch: &Scratch,
     binary: &Path,
-    (scenario, model): (&str, &str),
+    (scenario, model, waits): (&str, &str, SubagentWaits),
     cwd: &Path,
     deadline: Instant,
     seen: &mut Seen,
@@ -1375,9 +1415,9 @@ async fn run_in(
         Err(error) => return failed(error.to_string()),
     };
     let settings_folder = review(scratch);
-    let mut result = Client::new(&mut gate, (scenario, model), cwd, &settings_folder, seen)
-        .first()
-        .await;
+    let mut client = Client::new(&mut gate, (scenario, model), cwd, &settings_folder, seen);
+    client.waits = waits;
+    let mut result = client.first().await;
     let mut evidence = gate.evidence().clone();
     let report = gate.shutdown().await;
     let mut cleaned = report.reaped && report.descendants_stopped;
