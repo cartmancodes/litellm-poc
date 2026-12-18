@@ -200,6 +200,15 @@ pub(super) struct AntigravityProtocol {
 }
 
 impl Protocol for AntigravityProtocol {
+    fn effort_summary(&self, set: Option<&str>) -> Option<String> {
+        let model = self
+            .model
+            .as_deref()
+            .map_or_else(String::new, |m| format!(" {}", short(m)));
+        self.levels
+            .summary(&format!("Antigravity's model{model}"), set)
+    }
+
     fn launch_args(config: &Config) -> Vec<OsString> {
         launch::launch_args(config)
     }

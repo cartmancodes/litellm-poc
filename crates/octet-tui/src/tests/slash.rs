@@ -817,11 +817,8 @@ async fn slash_queue_lists_and_clears() {
 #[tokio::test]
 async fn effort_command_shows_and_sets() {
     let mut app = app();
-    command(&mut app, "/effort").await;
-    assert!(
-        app.entries_text()
-            .contains("Reasoning effort: vendor default")
-    );
+    // A provider that takes effort live is asked what is in force and on offer.
+    assert_eq!(sends(&mut app, "/effort").await, [Command::DescribeEffort]);
     // Codex takes effort per turn: no reconnect.
     assert_eq!(
         sends(&mut app, "/effort high").await,
@@ -1104,6 +1101,16 @@ async fn effort_refuses_a_level_claude_does_not_take() {
     );
 }
 #[tokio::test]
+async fn effort_alone_on_claude_names_its_levels() {
+    // Claude takes effort at launch, and its levels are known.
+    let mut claude = crate::test_support::app_for(octet_core::Engine::CLAUDE);
+    crate::test_support::idle(&mut claude);
+    assert!(sends(&mut claude, "/effort").await.is_empty());
+    assert!(claude.entries_text().contains(
+        "Reasoning effort: vendor default. Use /effort <level> (low, medium, high, xhigh, max)"
+    ));
+}
+#[tokio::test]
 async fn opencode_takes_effort_live() {
     let mut opencode = crate::test_support::app_for(octet_core::Engine::OPENCODE);
     crate::test_support::idle(&mut opencode);
@@ -1113,7 +1120,14 @@ async fn opencode_takes_effort_live() {
         [Command::SetEffort(Some("high".into()))]
     );
     assert_eq!(opencode.conn.effort.as_deref(), Some("high"));
-    command(&mut opencode, "/effort").await;
+    assert_eq!(
+        sends(&mut opencode, "/effort").await,
+        [Command::DescribeEffort]
+    );
+    // A session that cannot answer: what the interface knows.
+    let stopped = RecordingVendor::default();
+    stopped.refuse.set(true);
+    commands::command(&mut opencode, &stopped, "/effort").await;
     assert!(
         opencode
             .entries_text()

@@ -214,6 +214,13 @@ fn effort_command(app: &mut App, vendor: &dyn Vendor, argument: &str) -> Action 
         return Action::Continue;
     }
     if argument.is_empty() {
+        // A session that takes effort live knows what the vendor reported:
+        // the level in force and the levels this model takes.
+        let provider = app.conn.engine.provider();
+        if provider.effort_live && !provider.offline && vendor.send(Command::DescribeEffort).is_ok()
+        {
+            return Action::Continue;
+        }
         let current = app.conn.effort.as_deref().unwrap_or("vendor default");
         let levels = match app.conn.engine.provider().efforts {
             [] => "the levels your model offers".to_owned(),

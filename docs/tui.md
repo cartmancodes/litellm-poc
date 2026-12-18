@@ -302,6 +302,12 @@ Antigravity model takes no thinking level" for a model with none);
 `/effort default` goes back to the level the model opened at.
 Claude takes it at launch, so a change reconnects to the same session. The
 level carries across `/model`, `/new` and `/reconnect`.
+`/effort` alone names the level in force and the levels on offer. On opencode
+and Antigravity that is what the vendor reported for the current model
+("Reasoning effort: high, the model's default. Antigravity's model
+gemini-helium takes low, medium, high or xhigh."); before it has reported them,
+and on Codex and Claude, it names the level Octet set (else the vendor
+default) and the levels Octet knows the provider takes.
 
 **Fork.** `/fork` continues this conversation in a new vendor session and
 leaves the original as it was (Codex `thread/fork`, Claude

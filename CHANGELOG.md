@@ -563,5 +563,10 @@ Claude Code and Codex CLIs.
 - A refused `/fork` (on Antigravity, the demo, or before the session has an
   ID) or `/mode` (an unknown mode, or a switch already pending) cleared the
   prompt box. Its line now stays, as for other refused commands.
+- `/effort` alone named neither the level in force nor the levels on offer on
+  Antigravity and opencode, which list them per model. It now asks the
+  session, which says both as the vendor reported them ("Reasoning effort:
+  high, the model's default. Antigravity's model gemini-helium takes low,
+  medium, high or xhigh.").
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master
