@@ -627,7 +627,8 @@ carries nothing; `/new` starts fresh, and `/resume N` reopens that session's own
 history. Earlier messages and prompt history remain visible, and the previous
 journal is retained; the new connection writes a new journal.
 The header and sidebar show the provider-reported name and full ID where space
-permits. `/session` and `/model` print complete, scrollable details: requested
+permits. Where two list entries share an ID (Claude's `default` and `opus`), they
+name the one you chose. `/session` and `/model` print complete, scrollable details: requested
 selection, catalog ID, confirmed session model ID, name and description. An alias
 or default is marked unconfirmed until the runtime reports the active model. A
 resumed session asked for no model runs on its own, which Claude names only with

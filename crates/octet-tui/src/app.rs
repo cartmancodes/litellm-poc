@@ -541,10 +541,7 @@ impl App {
     fn refresh_model_label(&mut self) {
         self.conn.model = match &self.conn.resolved_model {
             Some(id) => self
-                .conn
-                .models
-                .iter()
-                .find(|m| m.id.as_ref() == Some(id))
+                .entry_for(id)
                 .map_or_else(|| id.clone(), |m| format!("{} · {}", clean(&m.name), id)),
             None if self.conn.engine.offline() => "offline · no model".into(),
             None => self.catalog_selection().map_or_else(
@@ -576,9 +573,25 @@ impl App {
         self.catalog_selection()
             .map(|m| (self.conn.engine, m.selection.clone()))
     }
+    /// The catalog entry for the confirmed model `id`. Where several share it
+    /// (Claude's default and `opus`), the one the user chose; else, when they
+    /// chose something, not the default alias.
+    fn entry_for(&self, id: &str) -> Option<&octet_core::ModelInfo> {
+        let requested = self.conn.requested_model.as_deref();
+        let sharing = || {
+            self.conn
+                .models
+                .iter()
+                .filter(move |m| m.id.as_deref() == Some(id))
+        };
+        sharing()
+            .find(|m| Some(m.selection.as_str()) == requested)
+            .or_else(|| requested.and_then(|_| sharing().find(|m| m.selection != "default")))
+            .or_else(|| sharing().next())
+    }
     fn catalog_selection(&self) -> Option<&octet_core::ModelInfo> {
         if let Some(id) = &self.conn.resolved_model {
-            self.conn.models.iter().find(|m| m.id.as_ref() == Some(id))
+            self.entry_for(id)
         } else if self.conn.requested_model.is_none() && self.conn.resumes {
             // A resumed session keeps its own model, which the vendor names
             // only with its first turn (Claude); the default is not it.

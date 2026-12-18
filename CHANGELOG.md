@@ -553,5 +553,8 @@ Claude Code and Codex CLIs.
   screen keeps drawing and typing edits the draft; other keys wait, in
   order, for the new session, which still starts only once the old CLI is
   gone.
+- Choosing `opus` in the `/model` picker showed "Default (recommended)" in
+  the header once Claude confirmed it, as Claude's list gives both the same
+  ID. The header now names the entry you chose.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

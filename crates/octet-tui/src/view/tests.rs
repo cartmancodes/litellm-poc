@@ -788,6 +788,41 @@ fn chips_give_way_in_a_box_with_one_inner_row() {
 }
 mod model_detail_tests {
     use super::*;
+    #[test]
+    fn the_header_names_the_entry_chosen_when_two_share_an_id() {
+        // Claude's catalog gives its default and `opus` the same ID.
+        let id = "claude-opus-5-5";
+        let entry = |selection: &str, name: &str| octet_core::ModelInfo {
+            selection: selection.into(),
+            id: Some(id.into()),
+            name: name.into(),
+            description: String::new(),
+        };
+        let catalog = vec![
+            entry("default", "Default (recommended)"),
+            entry("opus", "Opus 5.5"),
+        ];
+        for (requested, name, selection) in [
+            (Some("opus"), "Opus 5.5", "opus"),
+            (Some(id), "Opus 5.5", "opus"),
+            (Some("default"), "Default (recommended)", "default"),
+            (None, "Default (recommended)", "default"),
+        ] {
+            let config = octet_core::Config {
+                model: requested.map(Into::into),
+                ..octet_core::Config::new(octet_core::Engine::CLAUDE, "claude", "/tmp")
+            };
+            let mut a = App::new(&config, "/tmp/journal".into());
+            a.event(Event::Models(catalog.clone()));
+            a.event(Event::ModelSelected(id.into()));
+            assert_eq!(a.conn.model, format!("{name} · {id}"), "{requested:?}");
+            assert_eq!(
+                a.current_model(),
+                Some((octet_core::Engine::CLAUDE, selection.into())),
+                "{requested:?}"
+            );
+        }
+    }
     fn app() -> App {
         App::new(
             &octet_core::Config {
