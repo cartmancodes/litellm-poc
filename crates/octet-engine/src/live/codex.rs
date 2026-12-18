@@ -323,6 +323,9 @@ impl Protocol for CodexProtocol {
                     .and_then(Value::as_str)
                     .unwrap_or("unknown");
                 let error = (status == "failed").then(|| error_text(&v["params"]["turn"]["error"]));
+                if let Some(error) = error.as_deref().filter(|e| self.refuses_model(core, e)) {
+                    return Err(error.to_owned().into());
+                }
                 core.finish_turn(Outcome::from_vendor(&short(status)), error)?;
             }
             _ => {}
@@ -332,6 +335,19 @@ impl Protocol for CodexProtocol {
 }
 
 impl CodexProtocol {
+    /// Whether a failed turn's `error` says Codex cannot use the session's
+    /// model (`The 'gpt-x' model is not supported …`). Codex opens a thread on any model and refuses it
+    /// only on each turn: every prompt would fail the same way, and Octet
+    /// never runs them on another model, so the session stops, as for a
+    /// model another provider refuses when it connects.
+    fn refuses_model(&self, core: &Core, error: &str) -> bool {
+        core.config
+            .model
+            .as_ref()
+            .or(self.thread_model.as_ref())
+            .is_some_and(|model| error.contains(&format!("'{model}' model is not supported")))
+    }
+
     /// Shows agent message `item`'s `text`. Codex sends each message as its
     /// own item with no break between them, so a new message straight after
     /// another starts a paragraph.

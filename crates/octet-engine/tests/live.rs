@@ -7762,3 +7762,96 @@ async fn antigravity_the_reason_octet_cancelled_for_is_shown_when_the_cancel_goe
     ended(task).await;
     drop(handle);
 }
+
+/// The events of one prompt to a session on `config` whose provider refuses
+/// its model, up to the session's end.
+async fn refused_model_run(config: Config) -> Vec<Event> {
+    let (handle, mut events, task) = spawn(config);
+    let mut seen = Vec::new();
+    loop {
+        let Ok(Some(event)) = timeout(Duration::from_secs(5), events.recv()).await else {
+            panic!("the session did not stop: {seen:?}");
+        };
+        if matches!(event, Event::Ready { .. })
+            && !seen.iter().any(|e| matches!(e, Event::Ready { .. }))
+        {
+            handle.send(Command::Prompt("hello".into())).unwrap();
+        }
+        if matches!(event, Event::Stopped) {
+            break;
+        }
+        seen.push(event);
+    }
+    ended(task).await;
+    seen
+}
+
+#[tokio::test]
+async fn claude_a_refused_model_stops_the_session_with_one_error() {
+    let mut c = claude();
+    c.model = Some(scenario::CLAUDE_UNKNOWN_MODEL.into());
+    let seen = refused_model_run(c).await;
+    // Claude names the model it was asked for before it tries it: that is no
+    // confirmation, and its refusal is no reply.
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, Event::ModelSelected(_) | Event::Text(_))),
+        "{seen:?}"
+    );
+    let errors: Vec<&String> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Error(error) => Some(error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors.len(), 1, "{seen:?}");
+    assert!(
+        errors[0].contains(scenario::CLAUDE_UNKNOWN_MODEL)
+            && errors[0].contains("issue with the selected model"),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_a_refused_model_stops_the_session_with_one_error() {
+    let mut c = config();
+    c.model = Some(scenario::CODEX_UNSUPPORTED_MODEL.into());
+    let seen = refused_model_run(c).await;
+    let errors: Vec<&String> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Error(error) => Some(error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors.len(), 1, "{seen:?}");
+    assert!(
+        errors[0].contains(scenario::CODEX_UNSUPPORTED_MODEL)
+            && errors[0].contains("not supported"),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn claude_confirms_the_model_init_names_once_the_reply_comes() {
+    let (handle, mut events, task) = spawn(claude());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    handle.send(Command::Prompt("hello".into())).unwrap();
+    let mut order = Vec::new();
+    loop {
+        match next(&mut events).await {
+            Event::ModelSelected(model) => order.push(format!("model {model}")),
+            Event::Text(_) => order.push("text".to_owned()),
+            Event::Finished { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        order.first().map(String::as_str),
+        Some("model claude-fixture-full-id"),
+        "{order:?}"
+    );
+    stop(&handle, task).await;
+}

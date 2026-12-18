@@ -193,6 +193,24 @@ impl ClaudeFixture {
             .pointer("/message/content/0/text")
             .and_then(Value::as_str)
             .unwrap_or("");
+        if self.launched_with(scenario::CLAUDE_UNKNOWN_MODEL) {
+            let model = scenario::CLAUDE_UNKNOWN_MODEL;
+            let refusal = format!(
+                "There's an issue with the selected model ({model}). It may not exist or you may \
+                 not have access to it. Run /model to pick a different model."
+            );
+            emit(&json!({"type":"system","subtype":"init","session_id":sid,"model":model}));
+            emit(
+                &json!({"type":"assistant","parent_tool_use_id":null,"session_id":sid,
+                "error":"model_not_found","message":{"model":"<synthetic>","role":"assistant",
+                "content":[{"type":"text","text":refusal}]}}),
+            );
+            emit(
+                &json!({"type":"result","subtype":"success","is_error":true,"result":refusal,
+                "session_id":sid,"total_cost_usd":0.0}),
+            );
+            return;
+        }
         match text {
             scenario::APPROVAL => {
                 emit(&claude_init(sid));

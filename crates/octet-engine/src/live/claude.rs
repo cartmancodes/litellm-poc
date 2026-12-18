@@ -55,6 +55,9 @@ pub(super) const PROVIDER: Provider = Provider {
 /// The model Claude puts on a message no model wrote, such as a local
 /// command's reply.
 const SYNTHETIC_MODEL: &str = "<synthetic>";
+/// The `error` of the reply Claude sends for a model it cannot use (one that
+/// does not exist, or that the account may not use).
+const MODEL_NOT_FOUND: &str = "model_not_found";
 /// The notice before a turn Claude starts itself.
 const BACKGROUND_TURN: &str = "Claude continued: a background task finished";
 
@@ -177,6 +180,9 @@ pub(super) struct ClaudeProtocol {
     odd_session_noted: bool,
     /// Tool calls announced and not yet ended this turn: their names and targets, for the results.
     tools: HashMap<String, (String, String)>,
+    /// The model the turn's `init` names: the one Claude was asked for, which
+    /// it has not tried yet. It is confirmed once a reply comes.
+    named_model: Option<String>,
 }
 
 impl Protocol for ClaudeProtocol {
@@ -352,21 +358,18 @@ impl Protocol for ClaudeProtocol {
         // A subagent's (Task tool) messages carry the tool use that started
         // it: its text is not the reply and its model is not the session's.
         let subagent = !v["parent_tool_use_id"].is_null();
-        let actual = match kind {
-            _ if subagent => None,
-            "system" if v["subtype"] == "init" => v["model"].as_str(),
-            "assistant" => v["message"]["model"].as_str(),
-            "stream_event" => v["event"]["message"]["model"].as_str(),
-            _ => None,
-        };
-        // Claude marks a reply no model wrote (a local command such as
-        // `/context`) with the model `<synthetic>`: it names no model.
-        if let Some(model) =
-            actual.filter(|model| valid_identifier(model) && *model != SYNTHETIC_MODEL)
-            && self.selected_model != model
-        {
-            self.selected_model = model.into();
-            core.emit(Event::ModelSelected(self.selected_model.clone()))?;
+        // An API error comes as a reply whose `error` names its kind; its
+        // text is the error, which the failed result reports.
+        let api_error = (kind == "assistant" && !subagent)
+            .then(|| v["error"].as_str())
+            .flatten();
+        self.confirm_model(core, kind, &v, subagent, api_error)?;
+        if api_error == Some(MODEL_NOT_FOUND) && core.phase.is_running() {
+            // Every prompt would fail the same way, and Octet never runs
+            // them on another model: the session stops, as for a model
+            // another provider refuses when it connects.
+            let text = result_text(&v["message"]["content"]);
+            return Err(limited(&text).into());
         }
         if kind == "control_request" {
             let permission =
@@ -400,7 +403,7 @@ impl Protocol for ClaudeProtocol {
                     core.emit(Event::Text(text.into()))?;
                 }
             }
-            "assistant" => {
+            "assistant" if api_error.is_none() => {
                 for block in v
                     .pointer("/message/content")
                     .and_then(Value::as_array)
@@ -434,6 +437,60 @@ impl Protocol for ClaudeProtocol {
 }
 
 impl ClaudeProtocol {
+    /// Reports the model in use once a frame confirms it: the model a reply
+    /// names, or, once the model has answered (a reply, a tool's result, a
+    /// turn that succeeded), the one the turn's `init` named. `init` names
+    /// the model Claude was asked for before it has tried it.
+    fn confirm_model(
+        &mut self,
+        core: &Core,
+        kind: &str,
+        v: &Value,
+        subagent: bool,
+        api_error: Option<&str>,
+    ) -> Result<(), DriverError> {
+        // Claude marks a reply no model wrote (a local command such as
+        // `/context`) with the model `<synthetic>`: it names no model.
+        let model_named = |model: Option<&str>| {
+            model
+                .filter(|model| valid_identifier(model) && *model != SYNTHETIC_MODEL)
+                .map(str::to_owned)
+        };
+        if kind == "system" && v["subtype"] == "init" && !subagent {
+            self.named_model = model_named(v["model"].as_str());
+        }
+        let actual = match kind {
+            _ if subagent => None,
+            "assistant" if api_error.is_none() => model_named(v["message"]["model"].as_str()),
+            "stream_event" => model_named(v["event"]["message"]["model"].as_str()),
+            _ => None,
+        };
+        // A reply, a tool's result or a turn that succeeded: the model
+        // answered, so the one `init` named is the one in use.
+        let answered = !subagent
+            && match kind {
+                "stream_event" | "user" => true,
+                "assistant" => api_error.is_none(),
+                "result" => v["is_error"] == false,
+                _ => false,
+            };
+        let confirmed = match actual {
+            Some(model) => {
+                self.named_model = None;
+                Some(model)
+            }
+            None if answered => self.named_model.take(),
+            None => None,
+        };
+        if let Some(model) = confirmed
+            && self.selected_model != model
+        {
+            self.selected_model = model;
+            core.emit(Event::ModelSelected(self.selected_model.clone()))?;
+        }
+        Ok(())
+    }
+
     /// A `system` frame: a hook that ran, the count of background tasks,
     /// and the turn Claude starts of its own (a fresh `init` and no prompt)
     /// when a task ends after its turn did. A subagent's frames start none.

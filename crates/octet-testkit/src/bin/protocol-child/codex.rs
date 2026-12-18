@@ -125,8 +125,14 @@ impl CodexFixture {
         };
         // A new thread takes the configured effort, and Codex reports it.
         let effort = configured_effort(&p["cwd"]);
+        // Codex opens a thread on a model it cannot use, and names it.
+        let model = if p["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
+            scenario::CODEX_UNSUPPORTED_MODEL
+        } else {
+            "fixture"
+        };
         emit(
-            &json!({"id":v["id"],"result":{"thread":{"id":thread},"model":"fixture","sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer,"reasoningEffort":effort}}),
+            &json!({"id":v["id"],"result":{"thread":{"id":thread},"model":model,"sandbox":sandbox,"approvalPolicy":policy,"approvalsReviewer":reviewer,"reasoningEffort":effort}}),
         );
     }
 
@@ -173,6 +179,16 @@ impl CodexFixture {
         emit(
             &json!({"method":"turn/started","params":{"threadId":"fixture-thread","turn":{"id":self.active}}}),
         );
+        if self.thread_params["model"] == scenario::CODEX_UNSUPPORTED_MODEL {
+            let model = scenario::CODEX_UNSUPPORTED_MODEL;
+            let message = format!(
+                "The '{model}' model is not supported when using Codex with a ChatGPT account."
+            );
+            emit(
+                &json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":self.active,"status":"failed","error":{"additionalDetails":null,"codexErrorInfo":"other","message":message}}}}),
+            );
+            return;
+        }
         if !self.fleet_turn(text) {
             self.turn_script(text, v);
         }

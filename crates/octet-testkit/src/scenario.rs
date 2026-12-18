@@ -107,6 +107,15 @@ pub const START_HOOK: &str = "start-hook";
 /// name the session, come after the handshake's reply and before any turn.
 pub const SLOW_START_HOOK: &str = "slow-start-hook";
 
+/// Claude `--model`: a model Claude does not know. Like Claude Code 2.1, it
+/// names it in `init` and refuses it with the turn's first reply, an API
+/// error message (`error: "model_not_found"`), then a failed result.
+pub const CLAUDE_UNKNOWN_MODEL: &str = "claude-unknown-fixture";
+/// Codex `--model`: a model this account cannot use. Like Codex, it opens
+/// the thread on it and fails each turn, saying the model "is not
+/// supported" for the account.
+pub const CODEX_UNSUPPORTED_MODEL: &str = "gpt-unsupported-fixture";
+
 /// Codex `--model`: refuse to open the thread.
 pub const REFUSE_THREAD: &str = "refuse-thread";
 /// Codex `--model`: refuse to start a compaction.

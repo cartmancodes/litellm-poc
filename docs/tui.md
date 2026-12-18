@@ -656,7 +656,13 @@ provider's, and the explicit forms (`/model codex X`, `claude/X`) work as
 before. A model the provider refuses when the session connects (a typo, or
 one opencode does not list) stops the session with an error naming the model
 and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
-1): Octet never runs your prompts on the provider's default instead.
+1): Octet never runs your prompts on the provider's default instead. Claude
+and Codex take any model at connect and refuse it only with the first
+turn ("There's an issue with the selected model …", "The '…' model is not
+supported …"); that refusal stops the session the same way, reported once,
+as an error and not as the reply. Claude names the model it was asked for
+before it tries it, so its `model_selected` event comes once Claude has
+answered with that model, not before.
 
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
