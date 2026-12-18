@@ -7,7 +7,7 @@ use std::{
 };
 use tokio::{
     fs::{self, File, OpenOptions},
-    io::AsyncWriteExt,
+    io::{AsyncSeekExt, AsyncWriteExt},
 };
 const LIMIT: u64 = 64 * 1024 * 1024;
 /// The end of the journal that only the records ending a turn or a session
@@ -58,6 +58,9 @@ pub struct Journal {
     path: PathBuf,
     bytes: u64,
     sequence: u64,
+    /// A write began and did not finish (it failed, or was given up on):
+    /// part of its record may follow the last whole one.
+    torn: bool,
 }
 impl Journal {
     /// Creates a new journal in `directory`, named by time, process ID and a
@@ -85,6 +88,7 @@ impl Journal {
             path,
             bytes: 0,
             sequence: 0,
+            torn: false,
         })
     }
     /// Appends one record of type `kind`; `durable` also flushes it to disk,
@@ -127,10 +131,18 @@ impl Journal {
         if self.bytes + bytes.len() as u64 > limit {
             return Err(io::Error::other("64 MiB session journal limit reached"));
         }
+        // What a failed write left of its record goes, so this one starts
+        // a line of its own.
+        if self.torn {
+            self.file.set_len(self.bytes).await?;
+            self.file.seek(io::SeekFrom::Start(self.bytes)).await?;
+        }
+        self.torn = true;
         // tokio's `write_all` only queues the bytes; `flush` waits for the
         // write and reports its error, which `sync_data` alone would not.
         self.file.write_all(&bytes).await?;
         self.file.flush().await?;
+        self.torn = false;
         self.bytes += bytes.len() as u64;
         self.sequence += 1;
         if durable {
@@ -582,6 +594,46 @@ mod tests {
                     .append("text", serde_json::json!("x".repeat(300)), true)
                     .await;
                 assert!(failed.is_err(), "a torn record was reported durable");
+            });
+        });
+    }
+    #[test]
+    fn a_record_cut_short_is_cut_away_before_the_next() {
+        let temp = octet_testkit::TempDir::new("octet-store-cut-short");
+        let dir = temp.path().to_path_buf();
+        let test = "tests::a_record_cut_short_is_cut_away_before_the_next";
+        octet_testkit::with_passing_file_limit(test, 200, |lift| {
+            runtime().block_on(async {
+                let mut journal = Journal::create(&dir).await.unwrap();
+                journal
+                    .append("text", serde_json::json!("fits"), true)
+                    .await
+                    .unwrap();
+                // A failure partway through a record (the disk fills, then
+                // frees space) leaves part of it in the file.
+                let failed = journal
+                    .append("text", serde_json::json!("x".repeat(300)), false)
+                    .await;
+                assert!(failed.is_err());
+                lift();
+                journal
+                    .append_closing("error", serde_json::json!("why"))
+                    .await
+                    .unwrap();
+                journal
+                    .append_closing("stopped", serde_json::Value::Null)
+                    .await
+                    .unwrap();
+                let text = fs::read_to_string(journal.path()).await.unwrap();
+                let kinds: Vec<String> = text
+                    .lines()
+                    .map(|line| {
+                        let record: serde_json::Value = serde_json::from_str(line)
+                            .unwrap_or_else(|_| panic!("a broken line: {line:.80}"));
+                        record["type"].as_str().unwrap().to_owned()
+                    })
+                    .collect();
+                assert_eq!(kinds, ["text", "error", "stopped"]);
             });
         });
     }

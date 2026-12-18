@@ -392,6 +392,8 @@ Claude Code and Codex CLIs.
   shown as it ended. The error says the journal
   may have an incomplete tail only when those records could not be written,
   and a journal write that hangs still stops the session within 3 seconds.
+  Part of a record left by a failed write is cut away before the next
+  record, so the closing records are whole lines.
 - A Codex model its model list does not hold (a `config.toml` default such as
   a retired model) showed as ready and failed only on the first turn. Octet
   now says once at connect that the model is not in Codex's list, naming it
