@@ -263,6 +263,14 @@ impl ClaudeFixture {
                 emit(&claude_result("s\u{1b}[2Jx", ""));
             }
             // A local command (`/context`): Claude marks its reply's model `<synthetic>`.
+            scenario::API_ERROR_REPLY => {
+                emit(&claude_init(sid));
+                emit(
+                    &json!({"type":"assistant","parent_tool_use_id":null,"error":"rate_limit",
+                    "message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error: slow down"}]}}),
+                );
+                emit(&claude_result(sid, "API Error: slow down"));
+            }
             scenario::SYNTHETIC => {
                 emit(&claude_init(sid));
                 // A local command: its output as a user message, then a

@@ -1549,6 +1549,29 @@ async fn claude_takes_a_prompt_sent_at_ready_after_a_start_hook() {
     stop(&handle, task).await;
 }
 #[tokio::test]
+async fn claude_shows_the_text_of_an_api_error_reply_that_is_no_refused_model() {
+    let (handle, mut events, task) = spawn(claude());
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    handle
+        .send(Command::Prompt(scenario::API_ERROR_REPLY.into()))
+        .unwrap();
+    let mut text = String::new();
+    loop {
+        match next(&mut events).await {
+            Event::Text(part) => text.push_str(&part),
+            Event::Finished { outcome } => {
+                assert_eq!(outcome, Outcome::Completed);
+                break;
+            }
+            Event::Error(error) | Event::Notice(error) => panic!("{error}"),
+            _ => {}
+        }
+    }
+    // Only a refused model's reply is held back, as the error it is.
+    assert_eq!(text, "API Error: slow down");
+    stop(&handle, task).await;
+}
+#[tokio::test]
 async fn claude_local_command_keeps_the_session_model() {
     let (handle, mut events, task) = spawn(claude());
     wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;

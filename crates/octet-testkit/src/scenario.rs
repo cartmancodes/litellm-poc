@@ -76,6 +76,9 @@ pub const DELTA_FLOOD: &str = "delta-flood";
 pub const SUBAGENT: &str = "subagent";
 /// Claude: a result whose session ID holds an escape sequence.
 pub const ODD_SESSION: &str = "odd-session";
+/// Claude: a reply tagged with an API error other than a refused model, in
+/// a turn that succeeds.
+pub const API_ERROR_REPLY: &str = "api-error-reply";
 /// Claude: a local command's output, then its reply, whose model is the
 /// placeholder `<synthetic>`.
 pub const SYNTHETIC: &str = "synthetic";

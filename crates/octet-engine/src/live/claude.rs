@@ -359,7 +359,8 @@ impl Protocol for ClaudeProtocol {
         // it: its text is not the reply and its model is not the session's.
         let subagent = !v["parent_tool_use_id"].is_null();
         // An API error comes as a reply whose `error` names its kind; its
-        // text is the error, which the failed result reports.
+        // text is the error. A refused model's is reported by the failed
+        // result, and only there.
         let api_error = (kind == "assistant" && !subagent)
             .then(|| v["error"].as_str())
             .flatten();
@@ -403,7 +404,9 @@ impl Protocol for ClaudeProtocol {
                     core.emit(Event::Text(text.into()))?;
                 }
             }
-            "assistant" if api_error.is_none() => {
+            // A refused model's reply returned above, as the error it is;
+            // another API error's reply is shown.
+            "assistant" => {
                 for block in v
                     .pointer("/message/content")
                     .and_then(Value::as_array)
