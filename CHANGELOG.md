@@ -405,8 +405,9 @@ Claude Code and Codex CLIs.
   show and journal a call again only when what it shows changes.
 - Identical `skills` lists were journaled again on every mode change and
   reconnect, up to 79% of a short session's journal. A list is now journaled
-  only when it differs from the last one the session journaled; the
-  interface still receives each one.
+  only when it differs from the last one in the same journal; the interface
+  still receives each one. Each connection's journal stands alone, so a
+  reconnect's new journal records the list once.
 - A session stopped by the 64 MiB journal limit left a journal that ended on
   a plain `text` record, so "see its journal" led nowhere. The journal now
   keeps its last 16 KiB for the records that end a turn or a session, and

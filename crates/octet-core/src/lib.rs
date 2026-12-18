@@ -141,8 +141,9 @@ async fn pump(
     // Refusals re-send the current mode so the UI can clear its pending
     // state; the journal only records actual changes.
     let mut journaled_mode = None;
-    // Vendors list their skills again on every mode change and reconnect;
-    // the journal records a list only when it differs from the last one.
+    // Vendors list their skills again on every mode change; this journal
+    // records a list only when it differs from the last one in it. A
+    // reconnect opens a new journal, which records its first list.
     let mut journaled_skills = None;
     while let Some(event) = engine_events.recv().await {
         if let Event::ModeChanged(mode) = event {

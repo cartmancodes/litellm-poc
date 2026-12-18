@@ -1016,9 +1016,11 @@ repeats a call's running state up to three times) is neither shown nor journaled
 again. An `approval` record carries `id`, `detail` and a
 `summary`, `{action, command, files, cwd, scope}`, the same facts the dialog
 leads with. Claude ends a call when its tool result arrives, so a failure
-shows as soon as the vendor reports it. A `skills` record is written only when
-the list differs from the last one the session journaled: vendors list their
-skills again on every mode change and reconnect.
+shows as soon as the vendor reports it. Within one journal (one connection), a
+`skills` record is written only when the list differs from the last one that
+journal holds: vendors list their skills again on every mode change. Each
+journal stands alone, so a reconnect's new journal records the list once, and an
+export of several connections holds it once per connection.
 
 Preview journals are separate append-only JSONL files under
 `$XDG_DATA_HOME/octet/rust-preview`, or `~/.local/share/octet/rust-preview`
