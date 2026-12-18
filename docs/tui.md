@@ -661,8 +661,10 @@ and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
 each as `name · provider · display name`, with the model in use marked `●`
-and highlighted. Typing after `/model ` filters it (by selection, full ID or
-name). Up/Down move, Enter switches to the highlighted model at once (it
+and highlighted. Typing after `/model ` filters it (by the start of a
+selection or full ID, or of what follows its `provider/` prefix, so
+`nemotron-3.5-light` finds `opencode/nemotron-3.5-lightning-free`; or by any
+part of the name). Up/Down move, Enter switches to the highlighted model at once (it
 sends `/model <provider> <name>`, so the provider shown is the one used), Tab
 puts the name in the draft (as `provider name` when the name alone would go to
 another provider), and Esc closes the picker. Without the picker, Tab after

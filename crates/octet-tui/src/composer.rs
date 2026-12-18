@@ -191,7 +191,8 @@ pub(crate) fn skill_items(
 /// The model picker's lines for `query`: `selection · provider · name`, the
 /// model in use marked `●`. With nothing typed every model is listed and the
 /// one in use is highlighted; otherwise those whose selection or ID starts
-/// with `query`, or whose name contains it, and the first is highlighted.
+/// with `query` (or does after its provider's `prefix/`), or whose name
+/// contains it, and the first is highlighted.
 pub(crate) fn picker_items(
     entries: &[(octet_core::Engine, octet_core::ModelInfo)],
     current: Option<(octet_core::Engine, &str)>,
@@ -204,8 +205,15 @@ pub(crate) fn picker_items(
         .iter()
         .zip(&labels)
         .filter(|((_, m), _)| {
-            m.selection.starts_with(query)
-                || m.id.as_deref().is_some_and(|id| id.starts_with(query))
+            // Also the part after a provider's `prefix/`, as in `opencode/nemotron-…`.
+            let starts = |name: &str| {
+                name.starts_with(query)
+                    || name
+                        .match_indices('/')
+                        .any(|(at, _)| name[at + 1..].starts_with(query))
+            };
+            starts(&m.selection)
+                || m.id.as_deref().is_some_and(starts)
                 || m.name.to_lowercase().contains(&lower)
         })
         .enumerate()

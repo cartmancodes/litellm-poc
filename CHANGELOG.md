@@ -556,5 +556,9 @@ Claude Code and Codex CLIs.
 - Choosing `opus` in the `/model` picker showed "Default (recommended)" in
   the header once Claude confirmed it, as Claude's list gives both the same
   ID. The header now names the entry you chose.
+- The `/model` picker found nothing for a partial name typed without its
+  provider prefix (`nemotron-3.5-light` for
+  `opencode/nemotron-3.5-lightning-free`), so Enter sent the partial name and
+  opencode stopped the session. It now matches what follows the prefix too.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master
