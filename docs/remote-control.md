@@ -767,9 +767,10 @@ It then creates no socket and no file, and the hub and the phone never see it.
     open or a `!` command runs there, or while the desk has an unsent draft;
     otherwise it starts a fresh conversation, as at the desk.
   - `/session` and `/help` only read. `/help` lists the phone's commands.
-  - `/export` writes the journal to the desk's default path, the workspace and
-    the journal's file name, exactly as `/export` with no argument does at the
-    desk. It is refused during a turn or while another desk job runs. It runs
+  - `/export` writes the conversation's journals, oldest first (one per
+    connection since the desk's screen last started fresh), to the desk's
+    default path, the workspace and the current journal's file name, exactly
+    as `/export` with no argument does at the desk. It is refused during a turn or while another desk job runs. It runs
     as the desk's own export job: the desk shows `Exporting the journal…` and
     keeps working, and the phone's answer comes when the copy is done.
 - Git from the phone runs in the session's own workspace, which the hub takes
