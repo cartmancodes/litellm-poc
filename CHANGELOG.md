@@ -649,7 +649,7 @@ Claude Code and Codex CLIs.
   every journal of that conversation, oldest first, and says how many.
   It opens one journal at a time, so a conversation of hundreds of
   connections cannot run it out of open files, and an earlier journal that
-  was deleted or moved is skipped and named in the notice instead of failing
+  was deleted or moved is skipped, and counted in the notice, instead of failing
   the export.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

@@ -823,7 +823,8 @@ async fn effort_alone_says_it_waits_while_a_mode_switch_is_pending() {
     assert_eq!(sends(&mut app, "/effort").await, [Command::DescribeEffort]);
     let shown = app.entries_text();
     assert!(
-        shown.contains("switch to ask is pending") && shown.contains("answer once it completes"),
+        shown.contains("switch to ask is pending")
+            && shown.contains("if a prompt waits on it, /effort answers once it completes"),
         "{shown}"
     );
     // With no switch pending, the session answers at once: nothing is said.

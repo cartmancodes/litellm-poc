@@ -702,8 +702,8 @@ before. A model the provider refuses when the session connects (a typo, or
 one opencode does not list) stops the session with an error naming the model
 and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
 1): Octet never runs your prompts on the provider's default instead. Claude
-and Codex take any model at connect and refuse it only with the first
-turn ("There's an issue with the selected model …", "The '…' model is not
+and Codex take any model at connect and refuse it only when a turn uses it
+("There's an issue with the selected model …", "The '…' model is not
 supported when using Codex with …"); that refusal stops the session the same
 way, reported once, as an error and not as the reply. Both stop it only
 before the model has answered on the connection (for Claude a reply, a

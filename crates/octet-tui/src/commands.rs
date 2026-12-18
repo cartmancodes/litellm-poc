@@ -219,11 +219,12 @@ fn effort_command(app: &mut App, vendor: &dyn Vendor, argument: &str) -> Action 
         let provider = app.conn.engine.provider();
         if provider.effort_live && !provider.offline && vendor.send(Command::DescribeEffort).is_ok()
         {
-            // The session holds commands behind a pending switch: its answer
-            // comes once the switch resolves.
+            // The session holds commands only while a prompt waits on a
+            // pending switch; the TUI cannot tell which, so the note says
+            // both.
             if let Some(target) = app.conn.mode_pending {
                 app.note(format!(
-                    "The switch to {} is pending: /effort will answer once it completes",
+                    "The switch to {} is pending: if a prompt waits on it, /effort answers once it completes",
                     target.label()
                 ));
             }
