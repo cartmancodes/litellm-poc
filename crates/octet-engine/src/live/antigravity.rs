@@ -35,9 +35,11 @@ pub use trust::{
 
 /// The Antigravity versions Octet has been checked against.
 ///
-/// 1.5.21: all ten protocol-gate scenarios passed on 2026-12-19, `subagent`
-/// twice by its `surfaced` path, and a subagent's approval was denied and
-/// allowed through `--rpc`.
+/// 1.5.21, checked on 2026-12-19 with one sample each: the ten protocol-gate
+/// scenarios (all in mode `default`) passed, `subagent` twice by its
+/// `surfaced` path; through `--rpc`, a subagent's command was denied and
+/// allowed in `ask` and denied in `accept-edits`, its edit was denied in
+/// `ask`, and in `accept-edits` its edit ran unasked, as that mode allows.
 pub const ANTIGRAVITY_VERIFIED_VERSIONS: &[&str] = &["1.5.5", "1.5.21"];
 
 /// Antigravity's row in the provider table.
