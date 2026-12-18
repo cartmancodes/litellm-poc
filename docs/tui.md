@@ -255,7 +255,9 @@ Keys typed right after either, even in the same burst as its Enter, reach the
 prompt box of the session that follows. A reconnect that resumes the vendor
 session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
 `/resume`) waits for the old CLI to exit before the new one starts; meanwhile
-its notice shows at once and typing edits the draft. Ctrl+C twice quits
+its notice shows at once and typing edits the draft. `/resume N` opens a fresh
+screen instead, so while it waits the status line says "Waiting for ENGINE to
+stop…" and every key waits for the new session. Ctrl+C twice quits
 without opening the new session (once the old CLI is gone), and Esc does
 nothing. Any other key waits, in order, for the new session.
 

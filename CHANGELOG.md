@@ -549,8 +549,9 @@ Claude Code and Codex CLIs.
   session, so they reach the prompt box of the next one.
 - The interface froze for 0.5–1 s on a reconnect that resumes the vendor
   session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
-  `/resume`) while the old CLI exited. Its notice now shows at once, the
-  screen keeps drawing and typing edits the draft; other keys wait, in
+  `/resume`) while the old CLI exited. The screen now keeps drawing; except
+  for `/resume N`, whose fresh screen takes every key once it opens, the
+  notice shows at once and typing edits the draft. Other keys wait, in
   order, for the new session, which still starts only once the old CLI is
   gone. Ctrl+C twice meanwhile quits without opening it; Esc does nothing.
 - Choosing `opus` in the `/model` picker showed "Default (recommended)" in
