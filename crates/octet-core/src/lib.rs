@@ -19,7 +19,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout, timeout_at},
+};
 /// The journal's first record: what the session is. Claude's also records
 /// its sign-in (never the key), so a resume can sign in the same way.
 fn header(config: &Config) -> Value {
@@ -160,26 +163,38 @@ async fn pump(
         }
         // A turn's end and the session's are the records that end a session
         // normally: they may use the room the journal keeps for that.
+        let deadline = Instant::now() + JOURNAL_WRITE;
         let written = if matches!(event, Event::Finished { .. } | Event::Stopped) {
-            timeout(JOURNAL_WRITE, journal.append_closing(kind, data)).await
+            timeout_at(deadline, journal.append_closing(kind, data)).await
         } else {
-            timeout(JOURNAL_WRITE, journal.append(kind, data, false)).await
+            timeout_at(deadline, journal.append(kind, data, false)).await
         };
         if !matches!(written, Ok(Ok(()))) {
             let reason = match written {
                 Ok(Err(e)) => e.to_string(),
                 _ => "Journal write timed out".into(),
             };
-            let message = format!(
-                "Storage failure: {reason}. Session stopped; journal may have an incomplete tail."
-            );
+            let mut message = format!("Storage failure: {reason}. Session stopped");
             // The journal says why it ends, in the room it keeps for that
             // (the limit leaves it), when it can still be written at all.
-            let _ = timeout(JOURNAL_WRITE, async {
-                journal.append_closing("error", json!(message)).await?;
-                journal.append_closing("stopped", Value::Null).await
-            })
-            .await;
+            // A write that timed out may still hold the file, and the session
+            // stops within one write's limit: the closing records get what
+            // is left of it.
+            let closed = matches!(
+                timeout_at(deadline, async {
+                    journal
+                        .append_closing("error", json!(format!("{message}.")))
+                        .await?;
+                    journal.append_closing("stopped", Value::Null).await
+                })
+                .await,
+                Ok(Ok(()))
+            );
+            message.push_str(if closed {
+                "."
+            } else {
+                "; journal may have an incomplete tail."
+            });
             let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
             break;
         }
@@ -455,8 +470,10 @@ mod tests {
             .expect("the pump stopped")
             .unwrap();
         let last = reader.await.unwrap();
+        // Its last records were written: the journal's tail is whole.
         assert!(
-            matches!(&last, Some(Event::Error(error)) if error.contains("64 MiB")),
+            matches!(&last, Some(Event::Error(error))
+                if error.contains("64 MiB") && !error.contains("incomplete tail")),
             "{last:?}"
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -475,6 +492,49 @@ mod tests {
                 .contains("64 MiB session journal limit"),
             "{}",
             tail[1]["data"]
+        );
+    }
+    #[test]
+    fn a_journal_write_that_hangs_stops_the_session_within_one_write_limit() {
+        // One blocking thread, held: the journal's writes wait behind it, as
+        // they would on a disk that has stopped answering.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let temp = octet_testkit::TempDir::new("octet-core-hung");
+        let (elapsed, last) = runtime.block_on(async {
+            let journal = Journal::create(temp.path()).await.unwrap();
+            let config = Config::new(Engine::DEMO, "demo", temp.path());
+            let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+            let (engine_tx, engine_rx) = mpsc::channel(8);
+            let (tx, mut rx) = mpsc::channel(8);
+            let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
+            tokio::task::spawn_blocking(move || {
+                let _ = held_rx.recv_timeout(Duration::from_secs(20));
+            });
+            let started = tokio::time::Instant::now();
+            let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+            engine_tx.send(Event::Text("a".into())).await.unwrap();
+            let mut last = None;
+            while let Some(event) = rx.recv().await {
+                last = Some(event);
+            }
+            pump.await.unwrap();
+            let elapsed = started.elapsed();
+            drop(held_tx);
+            (elapsed, last)
+        });
+        runtime.shutdown_timeout(Duration::from_secs(1));
+        assert!(
+            matches!(&last, Some(Event::Error(error)) if error.contains("incomplete tail")),
+            "{last:?}"
+        );
+        assert!(
+            elapsed < JOURNAL_WRITE + LAST_WORDS,
+            "the session took {elapsed:?} to stop"
         );
     }
     /// A journal filled to `room` bytes short of the room kept for the

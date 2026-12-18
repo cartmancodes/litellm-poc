@@ -388,7 +388,9 @@ Claude Code and Codex CLIs.
   a plain `text` record, so "see its journal" led nowhere. The journal now
   keeps its last 16 KiB for the records that end a turn or a session, and
   ends with the `error` that says why and `stopped`; a session that ends
-  normally in that room is journaled as it ended.
+  normally in that room is journaled as it ended. The error says the journal
+  may have an incomplete tail only when those records could not be written,
+  and a journal write that hangs still stops the session within 3 seconds.
 - A Codex model its model list does not hold (a `config.toml` default such as
   a retired model) showed as ready and failed only on the first turn. Octet
   now says once at connect that the model is not in Codex's list, naming it
