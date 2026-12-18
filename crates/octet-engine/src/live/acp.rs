@@ -670,12 +670,14 @@ pub(super) fn approval(
         .iter()
         .filter_map(|key| input[key].as_str())
         .find(|folder| !folder.is_empty());
-    let cwd = named
-        .map_or_else(|| cwd.to_owned(), |folder| cwd.join(folder))
-        .components()
-        .collect::<std::path::PathBuf>()
-        .display()
-        .to_string();
+    let cwd = named.map_or_else(
+        || cwd.display().to_string(),
+        |folder| {
+            // `.` parts dropped: opencode's `workdir` may be `.`.
+            let folder: std::path::PathBuf = cwd.join(folder).components().collect();
+            folder.display().to_string()
+        },
+    );
     let summary = ApprovalSummary {
         cwd: Some(cwd),
         ..summary
