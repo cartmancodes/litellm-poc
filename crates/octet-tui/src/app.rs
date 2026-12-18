@@ -413,6 +413,9 @@ pub(crate) struct App {
     /// The command running now was refused (`App::refuse`), so its typed
     /// line stays; reset before each command.
     pub(crate) refused: bool,
+    /// The journals of this interface's earlier connections, oldest first:
+    /// the conversation it shows began in them (`/export` takes them too).
+    pub(crate) earlier_journals: Vec<PathBuf>,
 }
 /// A skill to run on a provider the interface is switching to.
 #[derive(Debug, Clone)]
@@ -483,6 +486,7 @@ impl App {
             last_width: 0,
             mode_chosen: config.mode,
             refused: false,
+            earlier_journals: Vec::new(),
         }
     }
     pub(crate) fn connection(&mut self, config: &octet_core::Config, journal: PathBuf) {
@@ -490,6 +494,10 @@ impl App {
         // A `!` command belongs to its session: dropping it kills its group.
         if self.shell.take().is_some() {
             self.note("The running command stopped when the session changed");
+        }
+        if self.conn.journal != journal {
+            self.earlier_journals
+                .push(std::mem::take(&mut self.conn.journal));
         }
         // Only the last /sessions listing outlives a connection.
         let listed = std::mem::take(&mut self.conn.listed);
@@ -521,6 +529,12 @@ impl App {
         self.pending_handoff =
             crate::handoff::render(&self.chat.entries, crate::handoff::HANDOFF_BUDGET);
         self.pending_handoff.is_some()
+    }
+    /// Every journal of the conversation this interface shows, oldest first.
+    pub(crate) fn journals(&self) -> Vec<PathBuf> {
+        let mut journals = self.earlier_journals.clone();
+        journals.push(self.conn.journal.clone());
+        journals
     }
     /// A `!` command is running.
     pub(crate) fn shell_running(&self) -> bool {

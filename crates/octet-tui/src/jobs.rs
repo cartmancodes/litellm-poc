@@ -5,7 +5,12 @@
 //! (an `/export`) carries its [`Asker`], who is answered when it ends.
 use crate::{app::App, pairing::Control, remote};
 use octet_core::{ExportError, RecentSession};
-use std::{future::Future, path::PathBuf, pin::Pin, time::Duration};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    pin::Pin,
+    time::Duration,
+};
 use tokio::task::JoinHandle;
 
 /// How long quitting waits for an export.
@@ -27,6 +32,8 @@ pub(crate) enum Done {
     },
     Exported {
         path: PathBuf,
+        /// How many journals went into it, one per connection.
+        journals: usize,
         result: Result<(), ExportError>,
     },
 }
@@ -107,18 +114,64 @@ impl Job {
             }),
         }
     }
-    /// A copy of the journal, for `/export`.
-    pub(crate) fn export(journal: PathBuf, path: PathBuf) -> Self {
+    /// A copy of the conversation's `journals`, oldest first, for `/export`.
+    pub(crate) fn export(journals: Vec<PathBuf>, path: PathBuf) -> Self {
         Self {
             label: "Exporting the journal…",
             must_finish: true,
             asker: None,
             work: Box::pin(async move {
-                let result = octet_core::export_journal(&journal, &path).await;
-                Done::Exported { path, result }
+                let result = export_all(&journals, &path).await;
+                Done::Exported {
+                    path,
+                    journals: journals.len(),
+                    result,
+                }
             }),
         }
     }
+}
+
+/// Writes `journals` to a new file at `path`, one after another: the first
+/// as `octet_core::export_journal` copies it, then each later one appended
+/// as it is now. A failure leaves no file.
+async fn export_all(journals: &[PathBuf], path: &Path) -> Result<(), ExportError> {
+    let Some((first, later)) = journals.split_first() else {
+        return Ok(());
+    };
+    octet_core::export_journal(first, path).await?;
+    for journal in later {
+        if let Err(error) = append(journal, path).await {
+            let _ = tokio::fs::remove_file(path).await;
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Appends `source`, as it is now, to `target`.
+async fn append(source: &Path, target: &Path) -> Result<(), ExportError> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let read = |error| ExportError::Read {
+        path: source.to_owned(),
+        error,
+    };
+    let write = |error| ExportError::Write {
+        path: target.to_owned(),
+        error,
+    };
+    let input = tokio::fs::File::open(source).await.map_err(read)?;
+    let size = input.metadata().await.map_err(read)?.len();
+    let mut output = tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(target)
+        .await
+        .map_err(write)?;
+    tokio::io::copy(&mut input.take(size), &mut output)
+        .await
+        .map_err(write)?;
+    output.flush().await.map_err(write)?;
+    output.sync_data().await.map_err(write)
 }
 
 /// The job running off the loop.
@@ -213,7 +266,16 @@ pub(crate) fn apply(app: &mut App, ended: Ended) {
                 app.note(note);
             }
         }
-        Done::Exported { path, result } => match result {
+        Done::Exported {
+            path,
+            journals,
+            result,
+        } => match result {
+            Ok(()) if journals > 1 => app.note(format!(
+                "Exported the conversation's journals, from its {journals} connections, \
+                 to {}",
+                path.display()
+            )),
             Ok(()) => app.note(format!("Exported journal to {}", path.display())),
             Err(error) => app.error(export_failure(&error)),
         },

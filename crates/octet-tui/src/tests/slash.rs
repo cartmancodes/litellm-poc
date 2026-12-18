@@ -1196,6 +1196,7 @@ fn job_after(delay: Option<Duration>, done: fn() -> crate::jobs::Done) -> crate:
 fn exported() -> crate::jobs::Done {
     crate::jobs::Done::Exported {
         path: "out.jsonl".into(),
+        journals: 1,
         result: Ok(()),
     }
 }
@@ -1326,6 +1327,46 @@ async fn export_resolves_against_the_workspace() {
         "{}",
         app.entries_text()
     );
+}
+#[tokio::test]
+async fn export_after_a_reconnect_holds_the_whole_conversation_shown() {
+    let workspace = octet_testkit::TempDir::new("octet-export-reconnected");
+    std::fs::create_dir_all(workspace.path()).unwrap();
+    let first = workspace.path().join("session-1.jsonl");
+    let second = workspace.path().join("session-2.jsonl");
+    std::fs::write(
+        &first,
+        b"{\"type\":\"session\",\"seq\":0}\n{\"type\":\"user\",\"seq\":1}\n",
+    )
+    .unwrap();
+    std::fs::write(&second, b"{\"type\":\"session\",\"seq\":0}\n").unwrap();
+    let config = Config::new(Engine::CODEX, "codex", workspace.path());
+    let mut app = App::new(&config, first.clone());
+    app.composer.root = workspace.path().to_path_buf();
+    // `/reconnect` keeps this interface and its transcript, on a new journal.
+    app.connection(&config, second.clone());
+    let action = command(&mut app, "/export saved.jsonl").await;
+    run_job(&mut app, action).await;
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+    let saved = read(&workspace.path().join("saved.jsonl"));
+    assert_eq!(
+        saved,
+        read(&first) + &read(&second),
+        "{}",
+        app.entries_text()
+    );
+    assert!(
+        app.entries_text().contains("2 connections"),
+        "{}",
+        app.entries_text()
+    );
+    // A fresh interface (`/new`) shows only its own connection.
+    let mut fresh = App::new(&config, second.clone());
+    fresh.composer.root = workspace.path().to_path_buf();
+    fresh.connection(&config, second.clone());
+    let action = command(&mut fresh, "/export fresh.jsonl").await;
+    run_job(&mut fresh, action).await;
+    assert_eq!(read(&workspace.path().join("fresh.jsonl")), read(&second));
 }
 #[tokio::test]
 async fn reconnecting_commands_share_one_guard() {

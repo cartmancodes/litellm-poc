@@ -314,7 +314,7 @@ pub(crate) async fn handle_remote(
 pub(crate) fn answer_job(app: &mut App, ended: Ended, asker: &Asker) -> Result<String, String> {
     let by = device_name(&asker.by);
     let exported = match ended {
-        Ended::Done(Done::Exported { path, result }) => result
+        Ended::Done(Done::Exported { path, result, .. }) => result
             .map(|()| path)
             .map_err(|error| export_failure(&error)),
         Ended::Done(other) => {
@@ -534,7 +534,7 @@ fn remote_command(
                 return Err(wait_for(running));
             }
             let path = export_path(app, "");
-            *action = Action::Job(Job::export(app.conn.journal.clone(), path));
+            *action = Action::Job(Job::export(app.journals(), path));
             Ok(("Export".into(), String::new()))
         }
     }

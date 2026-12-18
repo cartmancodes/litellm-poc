@@ -568,5 +568,8 @@ Claude Code and Codex CLIs.
   session, which says both as the vendor reported them ("Reasoning effort:
   high, the model's default. Antigravity's model gemini-helium takes low,
   medium, high or xhigh.").
+- After `/reconnect` or `/trust`, `/export` wrote only the current
+  connection's journal, not the conversation still on screen. It now writes
+  every journal of that conversation, oldest first, and says how many.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

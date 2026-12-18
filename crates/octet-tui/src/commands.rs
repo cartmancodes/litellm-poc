@@ -901,7 +901,7 @@ pub(crate) fn export_path(app: &App, argument: &str) -> std::path::PathBuf {
     }
 }
 fn export_job(app: &App, argument: &str) -> Job {
-    Job::export(app.conn.journal.clone(), export_path(app, argument))
+    Job::export(app.journals(), export_path(app, argument))
 }
 pub(crate) async fn command(app: &mut App, vendor: &dyn Vendor, input: &str) -> Action {
     try_command(app, vendor, input)

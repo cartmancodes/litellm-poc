@@ -240,6 +240,10 @@ in the prompt box. A job outlives a reconnect (`/new`, `/reconnect`, `/model`,
 waits up to 5 seconds for an export, so it is never cut short, and stops any
 other job at once. `/export PATH` is relative to the workspace (`~/` is your
 home folder); with no path it writes the journal's name into the workspace.
+The export holds the whole conversation the screen shows: after a reconnect
+that keeps it (`/reconnect`, `/trust`, `/model`, `/effort`, `/fork`), each
+connection's journal follows the one before it, oldest first, every one
+starting with its own `session` record, and the notice says how many went in.
 
 In the demo, a prompt
 sent with `!` attachments (or by a goal) gets a reply that also shows the
