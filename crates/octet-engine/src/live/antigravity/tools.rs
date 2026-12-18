@@ -17,10 +17,12 @@ const SUBAGENT_TOOL: &str = "invoke_subagent";
 
 /// What Octet says when Antigravity starts a subagent while the mode asks.
 /// A subagent asks for what the mode asks for: on 1.5.21 its request comes
-/// to Octet (labelled by [`label_subagent`]); on 1.5.5 it waits unseen.
+/// to Octet (labelled by [`label_subagent`]); on 1.5.5 it waits unseen. In
+/// `accept-edits` on 1.5.21 its edits ran with no tool call reported.
 pub(super) const SUBAGENT_NOTICE: &str = concat!(
     "Antigravity started a subagent. What it must ask for in this mode either comes to Octet as an ",
-    "approval marked \"Subagent:\", or waits unseen and does not run, depending on the Antigravity version"
+    "approval marked \"Subagent:\", or waits unseen and does not run, depending on the Antigravity version. ",
+    "In accept-edits its edits run unseen: Antigravity reports no tool call for them"
 );
 
 /// `summary` for the approval of `tool_call`, its action starting

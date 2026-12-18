@@ -57,6 +57,7 @@ pub(super) const PROVIDER: Provider = Provider {
         concat!(
             "Edits proceed; commands and other actions ask; a subagent asks the same, marked ",
             "Subagent:, or on some Antigravity versions waits unseen and does not run; ",
+            "a subagent's edits run unseen, with no tool call reported; ",
             "Octet has not checked MCP tools (mode accept-edits)"
         ),
         concat!(
@@ -1260,6 +1261,7 @@ mod tests {
                  and does not run; Octet has not checked MCP tools (mode default)",
                 "Edits proceed; commands and other actions ask; a subagent asks the same, marked \
                  Subagent:, or on some Antigravity versions waits unseen and does not run; \
+                 a subagent's edits run unseen, with no tool call reported; \
                  Octet has not checked MCP tools (mode accept-edits)",
                 "Antigravity's own checker and sandbox decide; it asks rarely \
                  (network and delete commands ran unasked when tested) (mode auto)",
