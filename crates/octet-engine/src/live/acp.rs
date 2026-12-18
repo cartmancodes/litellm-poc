@@ -590,7 +590,7 @@ pub(super) fn frame_target(update: &Value) -> Option<String> {
 /// the target its tool call named earlier: opencode 1.18.25 asks to read a
 /// file without naming it. `vendor` names the CLI where a read names no
 /// file. `cwd` is the session's folder: the request runs there unless its
-/// input names another (ACP requests name none, and the dialog says where).
+/// input names another (ACP itself names none, and the dialog says where).
 pub(super) fn approval(
     tool_call: &Value,
     known: Option<&str>,
@@ -663,9 +663,19 @@ pub(super) fn approval(
         }
         _ => ApprovalSummary::new("Use a tool"),
     };
-    let cwd = input["cwd"]
-        .as_str()
-        .map_or_else(|| cwd.display().to_string(), str::to_owned);
+    // The folder the input names (opencode's bash tool says `workdir`,
+    // Antigravity's `run_command` `Cwd`), taken from the session's folder
+    // when relative; else the session's folder.
+    let named = ["cwd", "workdir", "Cwd"]
+        .iter()
+        .filter_map(|key| input[key].as_str())
+        .find(|folder| !folder.is_empty());
+    let cwd = named
+        .map_or_else(|| cwd.to_owned(), |folder| cwd.join(folder))
+        .components()
+        .collect::<std::path::PathBuf>()
+        .display()
+        .to_string();
     let summary = ApprovalSummary {
         cwd: Some(cwd),
         ..summary
@@ -968,6 +978,27 @@ mod tests {
             Path::new("/w"),
         );
         assert_eq!(summary.cwd.as_deref(), Some("/tmp"));
+        // opencode's bash tool names its folder `workdir`, Antigravity's
+        // `run_command` names it `Cwd`; a relative one is the session's
+        // folder's.
+        for (input, folder) in [
+            (
+                json!({"command": "rm -rf build", "workdir": "/x/other"}),
+                "/x/other",
+            ),
+            (json!({"command": "ls", "workdir": "sub/dir"}), "/w/sub/dir"),
+            (json!({"command": "ls", "workdir": "."}), "/w"),
+            (json!({"command": "ls", "workdir": ""}), "/w"),
+            (json!({"CommandLine": "ls", "Cwd": "/x/other"}), "/x/other"),
+        ] {
+            let (_, summary) = approval(
+                &json!({"kind": "execute", "title": "ls", "rawInput": input}),
+                None,
+                "opencode",
+                Path::new("/w"),
+            );
+            assert_eq!(summary.cwd.as_deref(), Some(folder), "{input}");
+        }
 
         let (detail, summary) = approval(
             &json!({
