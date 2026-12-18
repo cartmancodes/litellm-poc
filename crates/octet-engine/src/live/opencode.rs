@@ -1231,7 +1231,12 @@ async fn server_request(core: &mut Core, v: Value, known: Option<&str>) -> Resul
     let method = v["method"].as_str().unwrap_or_default();
     let this_session = acp::names_session(&v, &core.session);
     if method == "session/request_permission" && this_session && core.phase == Phase::InTurn {
-        let (detail, summary) = acp::approval(&v["params"]["toolCall"], known, PROVIDER.title);
+        let (detail, summary) = acp::approval(
+            &v["params"]["toolCall"],
+            known,
+            PROVIDER.title,
+            &core.config.cwd,
+        );
         return core.queue_approval(v, detail, summary).await;
     }
     // opencode 1.18.25 asks the client to write every edit it was allowed,

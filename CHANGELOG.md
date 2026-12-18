@@ -372,6 +372,10 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- Antigravity and opencode approvals carried no working directory, so the
+  dialog had no `in {cwd}` line and the `approval` record's `summary.cwd`
+  was `null`. It is now the session's workspace, or the folder the request's
+  input names.
 - Each Antigravity tool call produced three identical `tool` running events
   (announced, waiting for permission, started). Antigravity and opencode now
   show and journal a call again only when what it shows changes.

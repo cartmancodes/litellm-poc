@@ -2902,6 +2902,9 @@ async fn opencode_approval_allowed_sends_allow_once() {
     assert!(detail.contains("\"command\": \"echo fixture\""), "{detail}");
     assert_eq!(summary.action, "Run a shell command");
     assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+    // opencode names no folder: the command runs in the session's.
+    let cwd = opencode().cwd.display().to_string();
+    assert_eq!(summary.cwd.as_deref(), Some(cwd.as_str()));
     handle.send(Command::Answer { id, allow: true }).unwrap();
     let text = turn_text(&mut events).await;
     assert!(text.contains("once"), "{text}");
@@ -6219,6 +6222,7 @@ async fn antigravity_a_session_reply_without_options_still_gets_the_level_asked_
 /// from a session of `c`; its approval is answered with `answer`, or left
 /// for its window to close when that is `None`.
 async fn agy_answered(c: Config, answer: Option<bool>) -> (String, Vec<ToolCall>, Vec<String>) {
+    let cwd = c.cwd.display().to_string();
     let (handle, mut events, task) = spawn(c);
     wait_for(&mut events, |e| matches!(e, Event::ModeChanged(_))).await;
     handle
@@ -6230,6 +6234,8 @@ async fn agy_answered(c: Config, answer: Option<bool>) -> (String, Vec<ToolCall>
             Event::Approval { id, summary, .. } => {
                 assert_eq!(summary.action, "Run a shell command");
                 assert_eq!(summary.command.as_deref(), Some("echo fixture"));
+                // Antigravity names no folder: the command runs in the session's.
+                assert_eq!(summary.cwd, Some(cwd.clone()));
                 if let Some(allow) = answer {
                     handle.send(Command::Answer { id, allow }).unwrap();
                 }

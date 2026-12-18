@@ -589,11 +589,13 @@ pub(super) fn frame_target(update: &Value) -> Option<String> {
 /// (`kind · title`, then its `rawInput` in full) and its summary. `known` is
 /// the target its tool call named earlier: opencode 1.18.25 asks to read a
 /// file without naming it. `vendor` names the CLI where a read names no
-/// file.
+/// file. `cwd` is the session's folder: the request runs there unless its
+/// input names another (ACP requests name none, and the dialog says where).
 pub(super) fn approval(
     tool_call: &Value,
     known: Option<&str>,
     vendor: &str,
+    cwd: &Path,
 ) -> (String, ApprovalSummary) {
     let kind = tool_call["kind"].as_str().unwrap_or("other");
     let title = tool_call["title"].as_str().unwrap_or("tool");
@@ -660,6 +662,13 @@ pub(super) fn approval(
             }
         }
         _ => ApprovalSummary::new("Use a tool"),
+    };
+    let cwd = input["cwd"]
+        .as_str()
+        .map_or_else(|| cwd.display().to_string(), str::to_owned);
+    let summary = ApprovalSummary {
+        cwd: Some(cwd),
+        ..summary
     };
     (detail, summary)
 }
@@ -940,6 +949,7 @@ mod tests {
             }),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(
             detail,
@@ -948,6 +958,16 @@ mod tests {
         assert_eq!(summary.action, "Run a shell command");
         assert_eq!(summary.command.as_deref(), Some("rm -rf build"));
         assert!(summary.files.is_empty());
+        // ACP names no folder: the request runs in the session's, unless
+        // its input names another.
+        assert_eq!(summary.cwd.as_deref(), Some("/w"));
+        let (_, summary) = approval(
+            &json!({"kind": "execute", "title": "ls", "rawInput": {"cwd": "/tmp"}}),
+            None,
+            "opencode",
+            Path::new("/w"),
+        );
+        assert_eq!(summary.cwd.as_deref(), Some("/tmp"));
 
         let (detail, summary) = approval(
             &json!({
@@ -956,16 +976,20 @@ mod tests {
             }),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(detail, "edit · src/a.rs");
         assert_eq!(summary.action, "Edit files");
         assert_eq!(summary.files, ["/w/src/a.rs", "/w/src/b.rs"]);
         assert_eq!(summary.command, None);
 
-        let (_, summary) = approval(&json!({}), None, "opencode");
+        let (_, summary) = approval(&json!({}), None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Use a tool");
         assert_eq!(summary.command, None);
-        assert_eq!(approval(&json!({}), None, "opencode").0, "other · tool");
+        assert_eq!(
+            approval(&json!({}), None, "opencode", Path::new("/w")).0,
+            "other · tool"
+        );
     }
 
     #[test]
@@ -973,16 +997,16 @@ mod tests {
         // opencode 1.18.25 sends a read's request with no path at all; the
         // path is the one its tool call named.
         let request = json!({"kind": "read", "title": "read", "locations": [], "rawInput": {}});
-        let (detail, summary) = approval(&request, Some("/w/.env"), "opencode");
+        let (detail, summary) = approval(&request, Some("/w/.env"), "opencode", Path::new("/w"));
         assert_eq!(detail, "read · read\n{}");
         assert_eq!(summary.action, "Read .env");
         assert_eq!(summary.files, ["/w/.env"]);
-        let (_, summary) = approval(&request, None, "opencode");
+        let (_, summary) = approval(&request, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Read a file opencode did not name");
         assert!(summary.files.is_empty());
         // A path the request names wins.
         let named = json!({"kind": "read", "title": "a.rs", "locations": [{"path": "/w/a.rs"}]});
-        let (_, summary) = approval(&named, Some("/w/.env"), "opencode");
+        let (_, summary) = approval(&named, Some("/w/.env"), "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Read a.rs");
         assert_eq!(summary.files, ["/w/a.rs"]);
     }
@@ -991,13 +1015,14 @@ mod tests {
     fn a_fetch_approval_names_its_address() {
         let request = json!({"kind": "fetch", "title": "https://example.com", "locations": [],
             "rawInput": {"url": "https://example.com/a", "format": "text"}});
-        let (_, summary) = approval(&request, None, "opencode");
+        let (_, summary) = approval(&request, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Fetch https://example.com/a");
         assert!(summary.files.is_empty());
         let (_, summary) = approval(
             &json!({"kind": "fetch", "title": "https://b.example"}),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(summary.action, "Fetch https://b.example");
     }
@@ -1008,7 +1033,7 @@ mod tests {
         let read = json!({"kind": "other", "title": "/etc",
             "locations": [{"path": "/etc/hosts"}, {"path": "/etc"}],
             "rawInput": {"filepath": "/etc/hosts", "parentDir": "/etc"}});
-        let (_, summary) = approval(&read, Some("/etc/hosts"), "opencode");
+        let (_, summary) = approval(&read, Some("/etc/hosts"), "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Reach /etc/hosts, outside the workspace");
         assert_eq!(summary.files, ["/etc/hosts", "/etc"]);
         assert_eq!(summary.command, None);
@@ -1016,7 +1041,7 @@ mod tests {
         let command = json!({"kind": "other", "title": "touch /h/x.txt",
             "locations": [{"path": "/h"}],
             "rawInput": {"command": "touch /h/x.txt", "directories": ["/h"], "patterns": ["/h/*"]}});
-        let (_, summary) = approval(&command, None, "opencode");
+        let (_, summary) = approval(&command, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Reach /h, outside the workspace");
         assert_eq!(summary.command.as_deref(), Some("touch /h/x.txt"));
         assert_eq!(summary.files, ["/h"]);

@@ -347,7 +347,9 @@ or otherwise) is marked `· stopped`. Ctrl+O shows or hides the detail of every 
 
 **Approvals.** The dialog leads with what is being asked: the action (for
 example `Edit 2 files`), the command as `$ command`, the files (five at most,
-then `+N more`), `in {cwd}`, and `Allows: This request only, once`. Below
+then `+N more`), `in {cwd}` (for Antigravity and opencode, whose requests
+name no folder, the session's workspace unless the request's input names
+another), and `Allows: This request only, once`. Below
 that, under the heading "Full request · PgUp/PgDn", is the complete request as
 the vendor sent it, then the keys row. Headless, the denial warning names the
 action and the command's first line.

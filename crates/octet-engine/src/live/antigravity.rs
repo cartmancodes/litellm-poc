@@ -907,7 +907,12 @@ impl AntigravityProtocol {
             let known = self.tools.known_target(tool_call);
             self.tools.mark_asked(tool_call, core.mode);
             if core.phase == Phase::InTurn {
-                let (detail, summary) = acp::approval(tool_call, known.as_deref(), PROVIDER.title);
+                let (detail, summary) = acp::approval(
+                    tool_call,
+                    known.as_deref(),
+                    PROVIDER.title,
+                    &core.config.cwd,
+                );
                 return core.queue_approval(v, detail, summary).await;
             }
         }
