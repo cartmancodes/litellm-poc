@@ -560,5 +560,8 @@ Claude Code and Codex CLIs.
   provider prefix (`nemotron-3.5-light` for
   `opencode/nemotron-3.5-lightning-free`), so Enter sent the partial name and
   opencode stopped the session. It now matches what follows the prefix too.
+- A refused `/fork` (on Antigravity, the demo, or before the session has an
+  ID) or `/mode` (an unknown mode, or a switch already pending) cleared the
+  prompt box. Its line now stays, as for other refused commands.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

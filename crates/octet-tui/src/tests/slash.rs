@@ -1601,6 +1601,40 @@ async fn fork_is_refused_where_the_provider_cannot_fork() {
     );
 }
 #[tokio::test]
+async fn a_refused_fork_or_mode_keeps_its_line_in_the_prompt_box() {
+    let dir = octet_testkit::TempDir::new("octet-tui-refused-draft");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let agy = antigravity_app(dir.path(), dir.path());
+    let mut fresh = app();
+    fresh.conn.session.clear();
+    let mut demo = crate::test_support::app_for(octet_core::Engine::DEMO);
+    crate::test_support::idle(&mut demo);
+    for (mut app, line, why) in [
+        (agy, "/fork", "Antigravity cannot fork a session"),
+        (fresh, "/fork", "No vendor session to fork yet"),
+        (demo, "/fork", "The offline demo has no context to fork"),
+        (app(), "/mode plan", "Unknown mode plan"),
+    ] {
+        let vendor = RecordingVendor::default();
+        app.composer.editor.set(line.into());
+        let action = crate::input::key_action(&mut app, &vendor, key(KeyCode::Enter)).await;
+        assert!(matches!(action, Action::Continue), "{line}");
+        assert!(
+            app.entries_text().contains(why),
+            "{line}: {}",
+            app.entries_text()
+        );
+        assert_eq!(app.composer.editor.text(), line, "{why}");
+    }
+    // A pending switch refuses another, and keeps it too.
+    let mut app = app();
+    app.conn.mode_pending = Some(octet_core::Mode::Auto);
+    app.composer.editor.set("/mode ask".into());
+    let vendor = RecordingVendor::default();
+    let _ = crate::input::key_action(&mut app, &vendor, key(KeyCode::Enter)).await;
+    assert_eq!(app.composer.editor.text(), "/mode ask");
+}
+#[tokio::test]
 async fn trust_records_the_workspace_and_reconnects() {
     let (_dir, ws, data) = untrusted_workspace("octet-tui-trust");
     let found = octet_core::antigravity_workspace_config(&ws)

@@ -989,6 +989,11 @@ impl App {
         self.hint(refusal);
         self.refused = true;
     }
+    /// Refuses a command with a notice saying why; its line stays in the prompt box.
+    pub(crate) fn refuse_with_note(&mut self, why: impl Into<String>) {
+        self.note(why);
+        self.refused = true;
+    }
     /// Shows `text` on the status line as a `kind` of message.
     pub(crate) fn status(&mut self, kind: StatusKind, text: &str) {
         self.status_line = clean(text);

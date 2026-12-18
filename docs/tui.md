@@ -228,7 +228,9 @@ refuse). It never starts or installs the hub; with no hub running it says to run
 The preview also supports persistent multi-turn goals through `/goal`.
 Changing sessions or exporting requires an idle turn, and `/compact` a
 connected one; a refused command explains why on the status line and its
-line stays in the prompt box, to send again.
+line stays in the prompt box, to send again or correct. So does `/fork` where
+it cannot fork (Antigravity, the demo, a session not yet named) and `/mode`
+with a mode Octet does not know or while a switch is pending.
 
 `/sessions`, `/export` and `/remote-control` run in the background: the
 status line names the job, and replies, approvals and keys keep working.

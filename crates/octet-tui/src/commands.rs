@@ -59,7 +59,7 @@ pub(crate) async fn try_command(app: &mut App, vendor: &dyn Vendor, input: &str)
         Cmd::Queue => queue_command(app, argument),
         Cmd::Effort => return unless_refused(app, |app| effort_command(app, vendor, argument)),
         Cmd::Auth => return unless_refused(app, |app| auth_command(app, argument)),
-        Cmd::Fork => return Some(fork_command(app)),
+        Cmd::Fork => return unless_refused(app, fork_command),
         Cmd::Compact => compact_command(app, vendor),
         // A failed /image leaves the line in the prompt box to correct.
         Cmd::Image if !image_command(app, argument).await => return None,
@@ -342,11 +342,11 @@ pub(crate) fn can_reconnect(app: &App) -> Result<(), &'static str> {
 /// `/fork`: reconnect as a new vendor session that continues this one.
 fn fork_command(app: &mut App) -> Action {
     if app.conn.engine.offline() {
-        app.note("The offline demo has no context to fork");
+        app.refuse_with_note("The offline demo has no context to fork");
     } else if !app.conn.engine.provider().forks {
-        app.note(format!("{} cannot fork a session", app.conn.engine.title()));
+        app.refuse_with_note(format!("{} cannot fork a session", app.conn.engine.title()));
     } else if app.conn.session.is_empty() {
-        app.note("No vendor session to fork yet; send a prompt first");
+        app.refuse_with_note("No vendor session to fork yet; send a prompt first");
     } else {
         return Action::Exit(Exit::Fork);
     }
@@ -816,10 +816,10 @@ pub(crate) fn mode_command(app: &mut App, vendor: &dyn Vendor, argument: &str) -
     if argument.is_empty() {
         app.note(app.mode_details());
     } else if app.conn.mode_pending.is_some() {
-        app.note("Mode change pending; wait for the vendor to confirm");
+        app.refuse_with_note("Mode change pending; wait for the vendor to confirm");
     } else {
         match Mode::parse(argument) {
-            None => app.note(format!(
+            None => app.refuse_with_note(format!(
                 "Unknown mode {argument}. Use ask, accept-edits, auto or full-access."
             )),
             Some(target) if target == app.conn.mode && target == Mode::FullAccess => {
