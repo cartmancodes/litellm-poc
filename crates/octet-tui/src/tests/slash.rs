@@ -1448,7 +1448,10 @@ fn an_export_of_many_journals_holds_one_open_at_a_time() {
             runtime.block_on(export_job(journals.clone(), saved.clone()));
         result.unwrap();
         assert_eq!((count, skipped), (120, 0));
-        let want: String = (0..120).map(|n| format!("{{\"seq\":{n}}}\n")).collect();
+        let want = (0..120)
+            .map(|n| format!("{{\"seq\":{n}}}\n"))
+            .collect::<Vec<_>>()
+            .concat();
         assert_eq!(std::fs::read_to_string(&saved).unwrap(), want);
     });
 }
