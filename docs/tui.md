@@ -670,7 +670,7 @@ before it tries it, so its `model_selected` event comes once Claude has
 answered with that model, not before. When Codex's full model list (the one
 it lists for the picker) does not hold the session's model, Octet says so
 once at connect, naming the model and where it came from (`--model` or
-`/model`, the model a resumed thread used, or Codex's own config default
+`/model`, the model Codex resumed a thread on, or Codex's own config default
 when none was given); the model is
 still used, since the list leaves out hidden models.
 

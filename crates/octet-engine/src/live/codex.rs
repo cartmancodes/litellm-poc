@@ -349,10 +349,12 @@ impl CodexProtocol {
         }
         let (model, from) = match (&core.config.model, &self.thread_model) {
             (Some(model), _) => (model, "asked for with --model or /model"),
-            // A resumed thread runs on the model it ran on before.
-            (None, Some(model)) if core.config.resume.is_some() => {
-                (model, "the model the resumed thread used")
-            }
+            // Codex resumes a thread on the model it recorded or on its
+            // config's (it warns when they differ): the reply names which.
+            (None, Some(model)) if core.config.resume.is_some() => (
+                model,
+                "the model Codex resumed the thread on, as no --model was given",
+            ),
             (None, Some(model)) => (
                 model,
                 "Codex's own default, from its config, as no --model was given",

@@ -7988,7 +7988,8 @@ async fn codex_a_configured_model_its_catalog_does_not_list_is_noted_once() {
 async fn codex_a_resumed_threads_model_its_catalog_does_not_list_is_noted_as_the_threads() {
     let dir = octet_testkit::TempDir::new("octet-live-codex-unlisted-resumed");
     std::fs::create_dir_all(dir.path()).unwrap();
-    // The model the resumed thread ran on, which Codex names as it opens it.
+    // The model Codex resumes the thread on (the one it recorded, or its
+    // config's), which it names as it opens it.
     std::fs::write(dir.path().join("config-model"), "gpt-unlisted-fixture").unwrap();
     let notices = codex_notices(dir.path(), None, Some("fixture-thread")).await;
     let unlisted: Vec<&String> = notices
@@ -7997,7 +7998,7 @@ async fn codex_a_resumed_threads_model_its_catalog_does_not_list_is_noted_as_the
         .collect();
     assert_eq!(unlisted.len(), 1, "{notices:?}");
     assert!(
-        unlisted[0].contains("the model the resumed thread used")
+        unlisted[0].contains("the model Codex resumed the thread on, as no --model was given")
             && !unlisted[0].contains("config"),
         "{unlisted:?}"
     );
