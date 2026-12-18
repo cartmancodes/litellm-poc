@@ -27,7 +27,7 @@ use launch::{mode_id, mode_of};
 use serde_json::{Value, json};
 use std::{ffi::OsString, path::Path, time::Duration};
 use tokio::time::Instant;
-pub use tools::antigravity_subagent_call;
+pub use tools::antigravity_subagent_conversation;
 pub use trust::{
     TrustedAtStart, WorkspaceConfig, antigravity_trust, antigravity_trusted,
     antigravity_workspace_config,

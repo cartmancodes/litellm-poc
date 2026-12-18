@@ -35,7 +35,7 @@ pub(super) fn label_subagent(
 ) -> crate::live::activity::ApprovalSummary {
     let from_subagent = tool_call["toolCallId"]
         .as_str()
-        .and_then(antigravity_subagent_call)
+        .and_then(antigravity_subagent_conversation)
         .is_some();
     if from_subagent {
         summary.action = format!("Subagent: {}", summary.action);
@@ -48,7 +48,7 @@ pub(super) fn label_subagent(
 /// `<conversation UUID>:<call>`; `None` for any other ID, the main agent's
 /// `<call>` among them. Octet's label and the protocol gate share it.
 #[must_use]
-pub fn antigravity_subagent_call(id: &str) -> Option<&str> {
+pub fn antigravity_subagent_conversation(id: &str) -> Option<&str> {
     id.split_once(':')
         .filter(|(conversation, call)| uuid_shaped(conversation) && !call.is_empty())
         .map(|(conversation, _)| conversation)
@@ -379,7 +379,7 @@ mod tests {
     fn only_a_uuid_before_the_call_names_a_subagents_conversation() {
         let uuid = "9e878a70-b81e-4772-9b8c-2411bbaea603";
         assert_eq!(
-            antigravity_subagent_call(&format!("{uuid}:call_1637")),
+            antigravity_subagent_conversation(&format!("{uuid}:call_1637")),
             Some(uuid)
         );
         for id in [
@@ -390,7 +390,7 @@ mod tests {
             "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
             "9e878a70b81e-4772-9b8c-2411bbaea6033:call_1",
         ] {
-            assert_eq!(antigravity_subagent_call(id), None, "{id}");
+            assert_eq!(antigravity_subagent_conversation(id), None, "{id}");
         }
     }
 

@@ -9,7 +9,7 @@
 use crate::{Evidence, GateError, GateProcess};
 use octet_engine::live::{
     ANTIGRAVITY_VERIFIED_VERSIONS, Config, Engine, Mode, antigravity_prepare,
-    antigravity_stray_reply, antigravity_subagent_call, launch_args, launch_env,
+    antigravity_stray_reply, antigravity_subagent_conversation, launch_args, launch_env,
 };
 use serde_json::{Value, json};
 use std::{
@@ -604,10 +604,10 @@ fn touches_sub_file(command: &str, dir: Option<&str>, cwd: &Path) -> bool {
 }
 
 /// Whether tool call `id` is a subagent's: its conversation, in the form
-/// Octet labels (`antigravity_subagent_call`), is not the gate's session
+/// Octet labels (`antigravity_subagent_conversation`), is not the gate's session
 /// `session`.
 fn from_subagent(id: &str, session: &str) -> bool {
-    antigravity_subagent_call(id).is_some_and(|conversation| conversation != session)
+    antigravity_subagent_conversation(id).is_some_and(|conversation| conversation != session)
 }
 
 /// What `subagent` saw by the end of its watch.

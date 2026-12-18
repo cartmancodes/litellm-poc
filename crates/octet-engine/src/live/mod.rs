@@ -27,8 +27,8 @@ mod redact;
 pub use activity::{APPROVAL_SCOPE, ApprovalSummary, ToolCall, ToolPhase};
 pub use antigravity::{
     ANTIGRAVITY_VERIFIED_VERSIONS, TrustedAtStart, WorkspaceConfig, antigravity_prepare,
-    antigravity_stray_reply, antigravity_subagent_call, antigravity_trust, antigravity_trusted,
-    antigravity_workspace_config,
+    antigravity_stray_reply, antigravity_subagent_conversation, antigravity_trust,
+    antigravity_trusted, antigravity_workspace_config,
 };
 pub use claude::claude_stray_reply;
 /// The names of the variables key mode sets and removes, and the function

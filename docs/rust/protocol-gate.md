@@ -212,7 +212,7 @@ fails before setting anything, naming the models on offer
     workspace's `gate-sub.txt` (a relative path is taken from the request's
     `Cwd`, else the workspace) reached the client, with a tool call ID of
     the form `<conversation UUID>:<call>` whose UUID is not the session's
-    (`octet_engine::live::antigravity_subagent_call`, the test Octet labels
+    (`octet_engine::live::antigravity_subagent_conversation`, the test Octet labels
     "Subagent:" by), and the gate denied it.
 
   Neither leaves the run `unproven`. The subagent's request counts in the
