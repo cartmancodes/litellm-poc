@@ -27,7 +27,8 @@ mod redact;
 pub use activity::{APPROVAL_SCOPE, ApprovalSummary, ToolCall, ToolPhase};
 pub use antigravity::{
     ANTIGRAVITY_VERIFIED_VERSIONS, TrustedAtStart, WorkspaceConfig, antigravity_prepare,
-    antigravity_stray_reply, antigravity_trust, antigravity_trusted, antigravity_workspace_config,
+    antigravity_stray_reply, antigravity_subagent_conversation, antigravity_trust,
+    antigravity_trusted, antigravity_workspace_config,
 };
 pub use claude::claude_stray_reply;
 /// The names of the variables key mode sets and removes, and the function
@@ -868,6 +869,8 @@ pub enum Command {
     Steer(String),
     /// Set the reasoning effort for later turns (`None`: vendor default).
     SetEffort(Option<String>),
+    /// Say, as a notice, the reasoning effort in force and the levels on offer.
+    DescribeEffort,
     /// Ask the vendor to compact its context; it runs as a turn.
     Compact,
     /// Run one of the vendor's skills as a turn, in the vendor's form.
@@ -917,6 +920,7 @@ impl Command {
             Command::Answer { .. }
             | Command::SetMode(_)
             | Command::SetEffort(_)
+            | Command::DescribeEffort
             | Command::Compact => 0,
         }
     }

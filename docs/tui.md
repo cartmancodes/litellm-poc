@@ -83,7 +83,15 @@ octet --rpc                                              # JSON-line commands on
   lines. Commands: `{"type":"prompt","text":…}`,
   `{"type":"answer","id":N,"allow":true|false}`, `{"type":"interrupt"}`,
   `{"type":"mode","mode":"auto"}`, `{"type":"effort","level":"high"}` (or
-  `null` for the vendor default) and `{"type":"quit"}`. An approval arrives
+  `null` for the vendor default), `{"type":"compact"}` and `{"type":"quit"}`.
+  `compact` runs the same compaction as `/compact`, as a turn of its own
+  (journaled as the prompt `/compact`); a completed one ends with the event
+  `{"type":"notice","data":"Context compacted"}` before `finished`. A
+  provider that cannot compact refuses it with an `error` line: the offline
+  demo at once, Antigravity in a session that lists no `compact` command as
+  a failed turn. A `/compact` sent as a prompt's text is only text: Claude
+  and Antigravity may run it as their own command, Codex reads it as a
+  message, and none of them gets the notice. An approval arrives
   as an `approval` event with its `id`; unanswered, it is denied when the
   approval window ends. A command that cannot be read gets an `error` line.
   Commands sent before the `ready` event, and prompts sent while a turn
@@ -108,8 +116,9 @@ The warm charcoal background, muted crimson accents and amber approval state ada
 to narrow terminals; a Task sidebar (goal, what the agent is doing now, the
 queue) appears from 112 columns, and F2 hides it. Engine, model and session are
 in the header and `/session`. Under 30 rows the layout turns compact: a one-row
-header (`◆ Octet · mode · engine / model  workspace   ● status · usage`), no
-vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
+header (`◆ Octet · mode · engine / model  workspace   ● status · usage`, where
+the workspace path takes the room left and is cut from its front, so the engine
+and model always show), no vertical margin, and a standing hint, ` F1 help · Ctrl+C ×2 quit`. NO_COLOR is
 respected. The minimum usable size is 38 columns by 12 rows.
 
 | Key | Action |
@@ -227,7 +236,9 @@ refuse). It never starts or installs the hub; with no hub running it says to run
 The preview also supports persistent multi-turn goals through `/goal`.
 Changing sessions or exporting requires an idle turn, and `/compact` a
 connected one; a refused command explains why on the status line and its
-line stays in the prompt box, to send again.
+line stays in the prompt box, to send again or correct. So does `/fork` where
+it cannot fork (Antigravity, the demo, a session not yet named) and `/mode`
+with a mode Octet does not know or while a switch is pending.
 
 `/sessions`, `/export` and `/remote-control` run in the background: the
 status line names the job, and replies, approvals and keys keep working.
@@ -237,6 +248,17 @@ in the prompt box. A job outlives a reconnect (`/new`, `/reconnect`, `/model`,
 waits up to 5 seconds for an export, so it is never cut short, and stops any
 other job at once. `/export PATH` is relative to the workspace (`~/` is your
 home folder); with no path it writes the journal's name into the workspace.
+The export holds the whole conversation the screen shows: after a reconnect
+that keeps it (`/reconnect`, `/trust`, `/model`, `/effort`, `/fork`), each
+connection's journal follows the one before it, oldest first, every one
+starting with its own `session` record (on a line of its own, even after a
+journal that a crash cut off mid-record), and the notice says how many went
+in. Each journal is copied as far as it reached when the export began, into a
+new owner-only file; an existing file or link at that path is never written.
+The journals are opened one at a time, so a conversation of any length can be
+exported. An earlier journal that has been deleted or moved is left out, and the
+notice says so; the connection in use must be readable, or the export fails and
+leaves no file.
 
 In the demo, a prompt
 sent with `!` attachments (or by a goal) gets a reply that also shows the
@@ -244,6 +266,15 @@ full text a model would receive. `/approval-demo` exercises
 the dialog in offline demo mode. Unknown preview commands return a visible error and leave the draft in place. A
 prompt may start with a path such as `/usr/lib`; it is sent, not treated as a command.
 `/reconnect` keeps the visible conversation and prompt history; `/new` clears them.
+Keys typed right after either, even in the same burst as its Enter, reach the
+prompt box of the session that follows. A reconnect that resumes the vendor
+session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+`/resume`) waits for the old CLI to exit before the new one starts; meanwhile
+its notice shows at once and typing edits the draft. `/resume N` opens a fresh
+screen instead, so while it waits the status line says "Waiting for ENGINE to
+stop…" and every key waits for the new session. Ctrl+C twice quits
+without opening the new session (once the old CLI is gone), and Esc does
+nothing. Any other key waits, in order, for the new session.
 
 ## During and between turns
 
@@ -293,6 +324,12 @@ Antigravity model takes no thinking level" for a model with none);
 `/effort default` goes back to the level the model opened at.
 Claude takes it at launch, so a change reconnects to the same session. The
 level carries across `/model`, `/new` and `/reconnect`.
+`/effort` alone names the level in force and the levels on offer. On opencode
+and Antigravity that is what the vendor reported for the current model
+("Reasoning effort: high, the model's default. Antigravity's model
+gemini-helium takes low, medium, high or xhigh."); before it has reported them,
+and on Codex and Claude, it names the level Octet set (else the vendor
+default) and the levels Octet knows the provider takes.
 
 **Fork.** `/fork` continues this conversation in a new vendor session and
 leaves the original as it was (Codex `thread/fork`, Claude
@@ -339,7 +376,10 @@ or otherwise) is marked `· stopped`. Ctrl+O shows or hides the detail of every 
 
 **Approvals.** The dialog leads with what is being asked: the action (for
 example `Edit 2 files`), the command as `$ command`, the files (five at most,
-then `+N more`), `in {cwd}`, and `Allows: This request only, once`. Below
+then `+N more`), `in {cwd}` (for Antigravity and opencode, the folder the
+request's input names, as opencode's `workdir` or Antigravity's `Cwd`, taken
+from the session's workspace when relative; else the session's workspace),
+and `Allows: This request only, once`. Below
 that, under the heading "Full request · PgUp/PgDn", is the complete request as
 the vendor sent it, then the keys row. Headless, the denial warning names the
 action and the command's first line.
@@ -507,8 +547,8 @@ never writes to your Antigravity settings, and a journal directory inside
 own data folder (`~/.gemini/antigravity-cli`), so Octet names it by climbing
 to the root first: 32 `../`, then the folder's absolute path without its
 leading `/`. Antigravity keeps its own `cache` and `log` folders inside the
-settings folder of the mode in use (checked against Antigravity 1.5.5 for
-`antigravity/review`). The model list is fetched in
+settings folder of the mode in use (checked against Antigravity 1.5.5 and
+1.5.21 for `antigravity/review`). The model list is fetched in
 a scratch home Octet makes under the journal directory and removes afterwards,
 so listing models adds no session to Antigravity's history.
 
@@ -519,10 +559,18 @@ permission checks. `/mode` shows each description. Octet has not checked
 MCP tools: whether a tool from a trusted `.agents/mcp_config.json`, or from
 an MCP server you set up for all workspaces, asks first in `ask` or
 `accept-edits` is unknown, and the check below does not cover such a tool.
-In `ask` and `accept-edits`, a subagent's approval requests never reach
-Octet, so Octet says
-once per turn when Antigravity starts one: what it must ask for waits and does
-not run.
+In `ask` and `accept-edits`, a subagent must ask for what the mode makes
+Antigravity ask for. Depending on the Antigravity version, its request either
+comes to Octet as an approval whose action starts "Subagent:" ("Subagent: Run
+a shell command"), as on 1.5.21, or waits unseen and does not run, as on
+1.5.5. Octet says so once per turn when Antigravity starts a subagent. On
+1.5.21 this was checked for a subagent's command in `ask` and `accept-edits`
+and for its edit in `ask`; in `accept-edits` its edit ran without asking, as
+the mode allows, and Antigravity reported no tool call for it, so Octet shows
+none. Octet answers a subagent's request only while the turn runs. One that
+arrives after the turn has ended is rejected, with a notice that Antigravity
+asked for a permission outside the running turn; in every run checked, the
+turn waited for its subagent.
 
 Octet checks that Antigravity asks, and the check comes after the fact: once
 a call has run without asking, Octet cancels the turn. This applies to a
@@ -532,9 +580,13 @@ command without asking while Octet shows ask: …"), and sends nothing more in
 that session: later prompts fail unsent and say to start a new session. What
 ran cannot be undone. A call is judged by the loosest mode in force while it
 ran, and a turn with more tool calls than Octet can track (1024) is stopped in
-those modes. The check was made against `agy` 1.5.5; for another version Octet
-shows one notice at connect, saying so and that it will still cancel the turn
-if a command or an edit runs unasked.
+those modes. The check was made against `agy` 1.5.5 and 1.5.21; for another
+version Octet shows one notice the first time it connects to that version,
+saying so and that it will still cancel the turn if a command or an edit runs
+unasked. A
+reconnect, `/new`, `/model`, `/trust` or `/resume` in the same Octet process
+does not repeat it, so only the journal of the session that first connected
+records the notice.
 
 Antigravity has a `plan` mode of its own that Octet never selects. If
 Antigravity moves itself to a mode other than Octet's, Octet says so ("Antigravity
@@ -620,7 +672,8 @@ carries nothing; `/new` starts fresh, and `/resume N` reopens that session's own
 history. Earlier messages and prompt history remain visible, and the previous
 journal is retained; the new connection writes a new journal.
 The header and sidebar show the provider-reported name and full ID where space
-permits. `/session` and `/model` print complete, scrollable details: requested
+permits. Where two list entries share an ID (Claude's `default` and `opus`), they
+name the one you chose. `/session` and `/model` print complete, scrollable details: requested
 selection, catalog ID, confirmed session model ID, name and description. An alias
 or default is marked unconfirmed until the runtime reports the active model. A
 resumed session asked for no model runs on its own, which Claude names only with
@@ -648,13 +701,30 @@ provider's, and the explicit forms (`/model codex X`, `claude/X`) work as
 before. A model the provider refuses when the session connects (a typo, or
 one opencode does not list) stops the session with an error naming the model
 and the provider's reason, as `--model` does in `--print` and `--rpc` (exit
-1): Octet never runs your prompts on the provider's default instead.
+1): Octet never runs your prompts on the provider's default instead. Claude
+and Codex take any model at connect and refuse it only when a turn uses it
+("There's an issue with the selected model …", "The '…' model is not
+supported when using Codex with …"); that refusal stops the session the same
+way, reported once, as an error and not as the reply. Both stop it only
+before the model has answered on the connection (for Claude a reply, a
+streamed event or a tool's result; for Codex a completed turn): after that,
+such a refusal fails that turn alone. A
+local command such as `/context` does not confirm the model. Claude names the model it was asked for
+before it tries it, so its `model_selected` event comes once Claude has
+answered with that model, not before. When Codex's full model list (the one
+it lists for the picker) does not hold the session's model, Octet says so
+once at connect, naming the model and where it came from (`--model` or
+`/model`, the model Codex resumed a thread on, or Codex's own config default
+when none was given); the model is
+still used, since the list leaves out hidden models.
 
 `/model` alone, or typing `/model ` (with the space), opens the model picker
 above the prompt box: every provider's models, the current provider's first,
 each as `name · provider · display name`, with the model in use marked `●`
-and highlighted. Typing after `/model ` filters it (by selection, full ID or
-name). Up/Down move, Enter switches to the highlighted model at once (it
+and highlighted. Typing after `/model ` filters it (by the start of a
+selection or full ID, or of what follows its `provider/` prefix, so
+`nemotron-3.5-light` finds `opencode/nemotron-3.5-lightning-free`; or by any
+part of the name). Up/Down move, Enter switches to the highlighted model at once (it
 sends `/model <provider> <name>`, so the provider shown is the one used), Tab
 puts the name in the draft (as `provider name` when the name alone would go to
 another provider), and Esc closes the picker. Without the picker, Tab after
@@ -943,10 +1013,16 @@ Reconnection does not load the earlier local transcript into the viewport yet.
 
 Tool activity is journaled as `tool` records, `{id, name, target, phase,
 detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
-and end share an `id`. An `approval` record carries `id`, `detail` and a
+and end share an `id`; a vendor frame that changes nothing a call shows (Antigravity
+repeats a call's running state up to three times) is neither shown nor journaled
+again. An `approval` record carries `id`, `detail` and a
 `summary`, `{action, command, files, cwd, scope}`, the same facts the dialog
 leads with. Claude ends a call when its tool result arrives, so a failure
-shows as soon as the vendor reports it.
+shows as soon as the vendor reports it. Within one journal (one connection), a
+`skills` record is written only when the list differs from the last one that
+journal holds: vendors list their skills again on every mode change. Each
+journal stands alone, so a reconnect's new journal records the list once, and an
+export of several connections holds it once per connection.
 
 Preview journals are separate append-only JSONL files under
 `$XDG_DATA_HOME/octet/rust-preview`, or `~/.local/share/octet/rust-preview`
@@ -961,7 +1037,10 @@ The viewport retains at most 160 blocks / 512 KiB of text, with 64 KiB per block
 earlier content remains in the journal. Wrapping is cached by block and width.
 Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer.
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
-and each session journal to 64 MiB. Tool activity is a preview: each tool entry is
+and each session journal to 64 MiB. A session that reaches the journal limit stops
+with an error, and its journal still ends with that `error` record and `stopped`
+(the last 16 KiB are kept for them, and for `finished`, `stopped` and an `error` of
+up to 3 KiB, so a session that ends there is journaled, and shown, as it ended). Tool activity is a preview: each tool entry is
 cut at 32 KiB, in the journal as well, and the vendor keeps the full output. A Codex
 command shows what ran, its status and exit code, then the end of its output. Bounded
 event queues never silently discard output. While the interface is briefly behind, Octet
@@ -1069,7 +1148,9 @@ three lines:
 - the activity name, then the workspace path.
 
 Under 30 rows the banner gives way to a one-row header with the same facts:
-`◆ Octet · mode · engine / model  workspace   ● status · usage`.
+`◆ Octet · mode · engine / model  workspace   ● status · usage`. A long
+workspace path is cut from its front (`…/repo`) so the engine and model stay
+in view at any width.
 
 Status and usage stay at the right edge, sized to their text so a narrow
 terminal never cuts them. The usage is what the provider reports: Claude's

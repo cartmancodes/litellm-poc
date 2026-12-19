@@ -537,6 +537,14 @@ impl<P: Protocol> Driver<P> {
             Command::SetMode(target) => self.set_mode(target).await,
             Command::Steer(text) => self.steer(text).await,
             Command::SetEffort(effort) => self.set_effort(effort).await,
+            Command::DescribeEffort => {
+                let set = self.core.config.effort.as_deref();
+                let summary = self
+                    .protocol
+                    .effort_summary(set)
+                    .unwrap_or_else(|| effort_summary(self.core.config.engine, set));
+                self.core.emit(Event::Notice(summary))
+            }
             Command::Compact => self.compact().await,
             Command::Skill {
                 name,
@@ -722,6 +730,18 @@ pub(super) fn with_stderr(error: DriverError, engine: Engine, tail: &[u8]) -> St
     } else {
         format!("{error}\n{engine} stderr: {text}")
     }
+}
+/// What `/effort` alone says where the vendor reported no levels: the level
+/// Octet `set` (else the vendor's default), and the levels `engine` lists.
+fn effort_summary(engine: Engine, set: Option<&str>) -> String {
+    let levels = match engine.provider().efforts {
+        [] => "the levels your model offers".to_owned(),
+        levels => levels.join(", "),
+    };
+    format!(
+        "Reasoning effort: {}. Use /effort <level> ({levels}) or /effort default.",
+        set.unwrap_or("vendor default")
+    )
 }
 /// What Octet says once the reasoning effort is `effort` (`None`: the
 /// vendor's default), from the next turn when one is `running`.

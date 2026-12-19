@@ -792,6 +792,39 @@ async fn a_whole_name_after_a_sub_provider_goes_by_the_prefix_rule() {
     );
 }
 #[tokio::test]
+async fn a_partial_name_without_its_provider_prefix_finds_the_model() {
+    let mut app = crate::test_support::app_for(octet_core::Engine::OPENCODE);
+    crate::test_support::idle(&mut app);
+    let m = |id: &str, name: &str| octet_core::ModelInfo {
+        selection: id.into(),
+        id: Some(id.into()),
+        name: name.into(),
+        description: String::new(),
+    };
+    app.event(octet_core::Event::Models(vec![
+        m("opencode/deepseek-v4-flash-free", "DeepSeek V4 Flash Free"),
+        m(
+            "opencode/nemotron-3.5-lightning-free",
+            "Nemotron 3.5 Lightning Free",
+        ),
+    ]));
+    let vendor = RecordingVendor::default();
+    type_keys(&mut app, &vendor, "/model nemotron-3.5-light").await;
+    let items = picker(&app).items.clone();
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0].starts_with("opencode/nemotron-3.5-lightning-free"));
+    let Action::Exit(Exit::Model(selection)) =
+        key_action(&mut app, &vendor, key(KeyCode::Enter)).await
+    else {
+        panic!("expected a model switch");
+    };
+    assert_eq!(selection.provider, octet_core::Engine::OPENCODE);
+    assert_eq!(
+        selection.model.as_deref(),
+        Some("opencode/nemotron-3.5-lightning-free")
+    );
+}
+#[tokio::test]
 async fn a_row_arrowed_to_after_a_whole_name_is_the_one_picked() {
     // `gpt-5.5` alone goes to Codex by its prefix, but a user who arrows to
     // opencode's row has picked that one.

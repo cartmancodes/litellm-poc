@@ -413,6 +413,9 @@ pub(crate) struct App {
     /// The command running now was refused (`App::refuse`), so its typed
     /// line stays; reset before each command.
     pub(crate) refused: bool,
+    /// The journals of this interface's earlier connections, oldest first:
+    /// the conversation it shows began in them (`/export` takes them too).
+    pub(crate) earlier_journals: Vec<PathBuf>,
 }
 /// A skill to run on a provider the interface is switching to.
 #[derive(Debug, Clone)]
@@ -483,6 +486,7 @@ impl App {
             last_width: 0,
             mode_chosen: config.mode,
             refused: false,
+            earlier_journals: Vec::new(),
         }
     }
     pub(crate) fn connection(&mut self, config: &octet_core::Config, journal: PathBuf) {
@@ -490,6 +494,10 @@ impl App {
         // A `!` command belongs to its session: dropping it kills its group.
         if self.shell.take().is_some() {
             self.note("The running command stopped when the session changed");
+        }
+        if self.conn.journal != journal {
+            self.earlier_journals
+                .push(std::mem::take(&mut self.conn.journal));
         }
         // Only the last /sessions listing outlives a connection.
         let listed = std::mem::take(&mut self.conn.listed);
@@ -522,6 +530,12 @@ impl App {
             crate::handoff::render(&self.chat.entries, crate::handoff::HANDOFF_BUDGET);
         self.pending_handoff.is_some()
     }
+    /// Every journal of the conversation this interface shows, oldest first.
+    pub(crate) fn journals(&self) -> Vec<PathBuf> {
+        let mut journals = self.earlier_journals.clone();
+        journals.push(self.conn.journal.clone());
+        journals
+    }
     /// A `!` command is running.
     pub(crate) fn shell_running(&self) -> bool {
         self.shell.is_some()
@@ -541,10 +555,7 @@ impl App {
     fn refresh_model_label(&mut self) {
         self.conn.model = match &self.conn.resolved_model {
             Some(id) => self
-                .conn
-                .models
-                .iter()
-                .find(|m| m.id.as_ref() == Some(id))
+                .entry_for(id)
                 .map_or_else(|| id.clone(), |m| format!("{} · {}", clean(&m.name), id)),
             None if self.conn.engine.offline() => "offline · no model".into(),
             None => self.catalog_selection().map_or_else(
@@ -576,9 +587,25 @@ impl App {
         self.catalog_selection()
             .map(|m| (self.conn.engine, m.selection.clone()))
     }
+    /// The catalog entry for the confirmed model `id`. Where several share it
+    /// (Claude's default and `opus`), the one the user chose; else, when they
+    /// chose something, not the default alias.
+    fn entry_for(&self, id: &str) -> Option<&octet_core::ModelInfo> {
+        let requested = self.conn.requested_model.as_deref();
+        let sharing = || {
+            self.conn
+                .models
+                .iter()
+                .filter(move |m| m.id.as_deref() == Some(id))
+        };
+        sharing()
+            .find(|m| Some(m.selection.as_str()) == requested)
+            .or_else(|| requested.and_then(|_| sharing().find(|m| m.selection != "default")))
+            .or_else(|| sharing().next())
+    }
     fn catalog_selection(&self) -> Option<&octet_core::ModelInfo> {
         if let Some(id) = &self.conn.resolved_model {
-            self.conn.models.iter().find(|m| m.id.as_ref() == Some(id))
+            self.entry_for(id)
         } else if self.conn.requested_model.is_none() && self.conn.resumes {
             // A resumed session keeps its own model, which the vendor names
             // only with its first turn (Claude); the default is not it.
@@ -974,6 +1001,11 @@ impl App {
     /// `NOT_CONNECTED`): says why, and keeps a typed line in the prompt box.
     pub(crate) fn refuse(&mut self, refusal: &'static str) {
         self.hint(refusal);
+        self.refused = true;
+    }
+    /// Refuses a command with a notice saying why; its line stays in the prompt box.
+    pub(crate) fn refuse_with_note(&mut self, why: impl Into<String>) {
+        self.note(why);
         self.refused = true;
     }
     /// Shows `text` on the status line as a `kind` of message.

@@ -595,7 +595,9 @@ CLI 0.154.0, opencode 1.18.25 and Antigravity (`agy`) 1.5.5.
   opencode sessions a run creates; `opencode session delete <id>` does.
 - **Antigravity**: read-only steps run in scratch clones, which are new paths, so a project's
   `.agents` configuration does not load there. Octet runs `agy` with its own settings folder
-  under `<data_dir>/antigravity/`.
+  under `<data_dir>/antigravity/`. On an `agy` version Octet has not been checked against, the
+  notice saying so appears once per `octet fleet` run, in the output and journal of the first step
+  that connects, not in every step's.
 
 ## Not in v1
 

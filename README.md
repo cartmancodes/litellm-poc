@@ -235,7 +235,7 @@ octet --engine codex --cwd /path/to/project      # Codex (the default engine)
 | `/session` | Session ID, model details and journal path |
 | `/new` | Start fresh vendor context |
 | `/reconnect` | Reopen the current vendor session |
-| `/export [PATH]` | Copy the journal to a new file |
+| `/export [PATH]` | Copy the conversation's journals, oldest first, to a new file |
 | `/copy` | Copy the last reply to the clipboard |
 | `/queue [clear]` | Show or clear prompts queued during a turn |
 | `/steer TEXT` | Add to the running turn (Codex); queued as the next prompt for Claude |

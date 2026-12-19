@@ -188,6 +188,61 @@ fn print_exits_one_when_opencode_refuses_the_model() {
 }
 
 #[test]
+fn print_reports_a_refused_claude_model_once_and_exits_one() {
+    let model = octet_testkit::scenario::CLAUDE_UNKNOWN_MODEL;
+    let (code, stdout, stderr) = run(
+        &["--engine", "claude", "--model", model, "--print", "hello"],
+        "",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    // The refusal is no reply.
+    assert_eq!(stdout, "", "{stderr}");
+    assert_eq!(
+        stderr.matches("issue with the selected model").count(),
+        1,
+        "{stderr}"
+    );
+    assert!(stderr.contains(model), "{stderr}");
+}
+
+#[test]
+fn rpc_stops_when_the_provider_refuses_the_model() {
+    for (engine, model) in [
+        ("claude", octet_testkit::scenario::CLAUDE_UNKNOWN_MODEL),
+        ("codex", octet_testkit::scenario::CODEX_UNSUPPORTED_MODEL),
+    ] {
+        let input = concat!(
+            r#"{"type":"prompt","text":"hello"}"#,
+            "\n",
+            r#"{"type":"prompt","text":"hello"}"#,
+            "\n"
+        );
+        let (code, stdout, _) = run(&["--engine", engine, "--model", model, "--rpc"], input);
+        assert_eq!(code, 1, "{stdout}");
+        let types: Vec<String> = stdout
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["type"].to_string())
+            .collect();
+        assert_eq!(
+            types.iter().filter(|t| *t == "\"user\"").count(),
+            1,
+            "{stdout}"
+        );
+        assert_eq!(
+            types.last().map(String::as_str),
+            Some("\"stopped\""),
+            "{stdout}"
+        );
+        assert!(
+            !types
+                .iter()
+                .any(|t| t == "\"model_selected\"" && engine == "claude"),
+            "{stdout}"
+        );
+    }
+}
+
+#[test]
 fn print_refuses_an_untrusted_antigravity_workspace_naming_its_files() {
     let workspace = octet_testkit::TempDir::new("octet-headless-agents");
     std::fs::create_dir_all(workspace.path().join(".agents")).unwrap();
@@ -300,6 +355,36 @@ fn rpc_runs_prompts_and_answers_approvals() {
     );
     rpc.send(&json!({"type":"quit"}));
     assert_eq!(rpc.exit_code(), 0);
+}
+
+#[test]
+fn rpc_compacts_on_request_and_says_so() {
+    let mut rpc = Rpc::start();
+    rpc.until(|e| e["type"] == "ready");
+    rpc.send(&json!({"type":"compact"}));
+    rpc.until(|e| e == &json!({"type":"user","data":"/compact"}));
+    rpc.until(|e| e == &json!({"type":"notice","data":"Context compacted"}));
+    rpc.until(|e| e == &json!({"type":"finished","data":"completed"}));
+    rpc.send(&json!({"type":"quit"}));
+    assert_eq!(rpc.exit_code(), 0);
+}
+
+#[test]
+fn rpc_refuses_to_compact_where_the_provider_cannot() {
+    let input = concat!(r#"{"type":"compact"}"#, "\n");
+    let (code, stdout, stderr) = run(&["--engine", "demo", "--rpc"], input);
+    let error = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["type"] == "error")
+        .unwrap_or_else(|| panic!("no error line: {stdout}"));
+    let message = error["data"].as_str().unwrap();
+    assert!(
+        message.contains("compact") && !message.contains("Unknown command"),
+        "{error}"
+    );
+    assert!(!stdout.contains(r#""type":"started""#), "{stdout}");
+    assert_eq!(code, 0, "{stderr}");
 }
 
 #[test]

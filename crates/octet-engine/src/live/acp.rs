@@ -5,7 +5,7 @@
 //! prompt.
 use super::{
     ApprovalSummary, DriverError, Event, ImageAttachment, Mode, ModelInfo, Outcome, SkillInfo,
-    ToolPhase,
+    ToolCall, ToolPhase,
     activity::one_line,
     check_inline, limited,
     protocol::{Core, Phase},
@@ -108,6 +108,49 @@ pub(super) fn names_session(frame: &Value, session: &str) -> bool {
         && frame.pointer("/params/sessionId").and_then(Value::as_str) == Some(session)
 }
 
+/// The most tool calls a turn's [`Shown`] remembers; past it, a call not
+/// remembered is shown whatever it repeats.
+const MAX_SHOWN: usize = 256;
+
+/// What each tool call of the turn last showed, so a frame that changes
+/// nothing shown is not shown again: Antigravity repeats a call's running
+/// state when it is announced, when it waits for permission and when it
+/// starts. Only a digest of each call is kept.
+#[derive(Default)]
+pub(super) struct Shown(HashMap<String, u64>);
+
+impl Shown {
+    /// Whether `call` shows something its ID's last call did not (always,
+    /// for a call without an ID); it is then remembered as shown.
+    pub(super) fn changed(&mut self, call: &ToolCall) -> bool {
+        use std::hash::{Hash, Hasher};
+        if call.id.is_empty() {
+            return true;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&call.name, &call.target, call.phase.as_str(), &call.detail).hash(&mut hasher);
+        let digest = hasher.finish();
+        match self.0.get_mut(&call.id) {
+            Some(last) if *last == digest => false,
+            Some(last) => {
+                *last = digest;
+                true
+            }
+            None => {
+                if self.0.len() < MAX_SHOWN {
+                    self.0.insert(call.id.clone(), digest);
+                }
+                true
+            }
+        }
+    }
+
+    /// Forgets every call: a turn starts or ends.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// A tool call's `status` as its phase: `completed` is done, `failed`
 /// failed, anything else running.
 pub(super) fn tool_phase(status: &Value) -> ToolPhase {
@@ -170,6 +213,40 @@ pub(super) struct LevelOption {
 }
 
 impl Levels {
+    /// What `/effort` alone says: the level in force and the levels on offer
+    /// for `model` (as the provider names it, `Antigravity's model X`), with
+    /// `set` the level Octet asked for. `None` until the vendor reports its
+    /// options.
+    pub(super) fn summary(&self, model: &str, set: Option<&str>) -> Option<String> {
+        let option = match self {
+            Levels::Unknown => return None,
+            Levels::Absent => None,
+            Levels::Listed(option) => Some(option),
+        };
+        let Some((option, (last, rest))) =
+            option.and_then(|option| Some((option, option.values.split_last()?)))
+        else {
+            return Some(format!("{model} has no effort levels"));
+        };
+        let current = match (option.current.as_deref(), set) {
+            (Some(current), None) if option.current == option.default => {
+                format!("{current}, the model's default")
+            }
+            (Some(current), _) => current.to_owned(),
+            (None, Some(set)) => set.to_owned(),
+            (None, None) => "the vendor default".to_owned(),
+        };
+        let levels = if rest.is_empty() {
+            last.clone()
+        } else {
+            format!("{} or {last}", rest.join(", "))
+        };
+        Some(format!(
+            "Reasoning effort: {current}. {model} takes {levels}. \
+             Use /effort <level> or /effort default."
+        ))
+    }
+
     /// The model's level option, when it has one.
     pub(super) fn listed(&self) -> Option<&LevelOption> {
         match self {
@@ -546,11 +623,13 @@ pub(super) fn frame_target(update: &Value) -> Option<String> {
 /// (`kind · title`, then its `rawInput` in full) and its summary. `known` is
 /// the target its tool call named earlier: opencode 1.18.25 asks to read a
 /// file without naming it. `vendor` names the CLI where a read names no
-/// file.
+/// file. `cwd` is the session's folder: the request runs there unless its
+/// input names another (ACP itself names none, and the dialog says where).
 pub(super) fn approval(
     tool_call: &Value,
     known: Option<&str>,
     vendor: &str,
+    cwd: &Path,
 ) -> (String, ApprovalSummary) {
     let kind = tool_call["kind"].as_str().unwrap_or("other");
     let title = tool_call["title"].as_str().unwrap_or("tool");
@@ -618,6 +697,25 @@ pub(super) fn approval(
         }
         _ => ApprovalSummary::new("Use a tool"),
     };
+    // The folder the input names (opencode's bash tool says `workdir`,
+    // Antigravity's `run_command` `Cwd`), taken from the session's folder
+    // when relative; else the session's folder.
+    let named = ["cwd", "workdir", "Cwd"]
+        .iter()
+        .filter_map(|key| input[key].as_str())
+        .find(|folder| !folder.is_empty());
+    let cwd = named.map_or_else(
+        || cwd.display().to_string(),
+        |folder| {
+            // `.` parts dropped: opencode's `workdir` may be `.`.
+            let folder: std::path::PathBuf = cwd.join(folder).components().collect();
+            folder.display().to_string()
+        },
+    );
+    let summary = ApprovalSummary {
+        cwd: Some(cwd),
+        ..summary
+    };
     (detail, summary)
 }
 
@@ -680,6 +778,29 @@ pub(super) async fn image_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_call_is_shown_again_only_when_it_changes() {
+        let call = |id: &str, phase, detail: &str| ToolCall {
+            id: id.into(),
+            name: "run_command".into(),
+            target: "ls".into(),
+            phase,
+            detail: detail.into(),
+        };
+        let mut shown = Shown::default();
+        assert!(shown.changed(&call("a", ToolPhase::Running, "")));
+        assert!(!shown.changed(&call("a", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("b", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("a", ToolPhase::Running, "output")));
+        assert!(shown.changed(&call("a", ToolPhase::Done, "output")));
+        assert!(!shown.changed(&call("a", ToolPhase::Done, "output")));
+        // A call without an ID cannot be told from another.
+        assert!(shown.changed(&call("", ToolPhase::Running, "")));
+        assert!(shown.changed(&call("", ToolPhase::Running, "")));
+        shown.clear();
+        assert!(shown.changed(&call("a", ToolPhase::Done, "output")));
+    }
 
     /// `configOptions` whose `model` option offers `choices`.
     fn model_options(choices: &Value) -> Value {
@@ -874,6 +995,7 @@ mod tests {
             }),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(
             detail,
@@ -882,6 +1004,37 @@ mod tests {
         assert_eq!(summary.action, "Run a shell command");
         assert_eq!(summary.command.as_deref(), Some("rm -rf build"));
         assert!(summary.files.is_empty());
+        // ACP names no folder: the request runs in the session's, unless
+        // its input names another.
+        assert_eq!(summary.cwd.as_deref(), Some("/w"));
+        let (_, summary) = approval(
+            &json!({"kind": "execute", "title": "ls", "rawInput": {"cwd": "/tmp"}}),
+            None,
+            "opencode",
+            Path::new("/w"),
+        );
+        assert_eq!(summary.cwd.as_deref(), Some("/tmp"));
+        // opencode's bash tool names its folder `workdir`, Antigravity's
+        // `run_command` names it `Cwd`; a relative one is the session's
+        // folder's.
+        for (input, folder) in [
+            (
+                json!({"command": "rm -rf build", "workdir": "/x/other"}),
+                "/x/other",
+            ),
+            (json!({"command": "ls", "workdir": "sub/dir"}), "/w/sub/dir"),
+            (json!({"command": "ls", "workdir": "."}), "/w"),
+            (json!({"command": "ls", "workdir": ""}), "/w"),
+            (json!({"CommandLine": "ls", "Cwd": "/x/other"}), "/x/other"),
+        ] {
+            let (_, summary) = approval(
+                &json!({"kind": "execute", "title": "ls", "rawInput": input}),
+                None,
+                "opencode",
+                Path::new("/w"),
+            );
+            assert_eq!(summary.cwd.as_deref(), Some(folder), "{input}");
+        }
 
         let (detail, summary) = approval(
             &json!({
@@ -890,16 +1043,20 @@ mod tests {
             }),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(detail, "edit · src/a.rs");
         assert_eq!(summary.action, "Edit files");
         assert_eq!(summary.files, ["/w/src/a.rs", "/w/src/b.rs"]);
         assert_eq!(summary.command, None);
 
-        let (_, summary) = approval(&json!({}), None, "opencode");
+        let (_, summary) = approval(&json!({}), None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Use a tool");
         assert_eq!(summary.command, None);
-        assert_eq!(approval(&json!({}), None, "opencode").0, "other · tool");
+        assert_eq!(
+            approval(&json!({}), None, "opencode", Path::new("/w")).0,
+            "other · tool"
+        );
     }
 
     #[test]
@@ -907,16 +1064,16 @@ mod tests {
         // opencode 1.18.25 sends a read's request with no path at all; the
         // path is the one its tool call named.
         let request = json!({"kind": "read", "title": "read", "locations": [], "rawInput": {}});
-        let (detail, summary) = approval(&request, Some("/w/.env"), "opencode");
+        let (detail, summary) = approval(&request, Some("/w/.env"), "opencode", Path::new("/w"));
         assert_eq!(detail, "read · read\n{}");
         assert_eq!(summary.action, "Read .env");
         assert_eq!(summary.files, ["/w/.env"]);
-        let (_, summary) = approval(&request, None, "opencode");
+        let (_, summary) = approval(&request, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Read a file opencode did not name");
         assert!(summary.files.is_empty());
         // A path the request names wins.
         let named = json!({"kind": "read", "title": "a.rs", "locations": [{"path": "/w/a.rs"}]});
-        let (_, summary) = approval(&named, Some("/w/.env"), "opencode");
+        let (_, summary) = approval(&named, Some("/w/.env"), "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Read a.rs");
         assert_eq!(summary.files, ["/w/a.rs"]);
     }
@@ -925,13 +1082,14 @@ mod tests {
     fn a_fetch_approval_names_its_address() {
         let request = json!({"kind": "fetch", "title": "https://example.com", "locations": [],
             "rawInput": {"url": "https://example.com/a", "format": "text"}});
-        let (_, summary) = approval(&request, None, "opencode");
+        let (_, summary) = approval(&request, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Fetch https://example.com/a");
         assert!(summary.files.is_empty());
         let (_, summary) = approval(
             &json!({"kind": "fetch", "title": "https://b.example"}),
             None,
             "opencode",
+            Path::new("/w"),
         );
         assert_eq!(summary.action, "Fetch https://b.example");
     }
@@ -942,7 +1100,7 @@ mod tests {
         let read = json!({"kind": "other", "title": "/etc",
             "locations": [{"path": "/etc/hosts"}, {"path": "/etc"}],
             "rawInput": {"filepath": "/etc/hosts", "parentDir": "/etc"}});
-        let (_, summary) = approval(&read, Some("/etc/hosts"), "opencode");
+        let (_, summary) = approval(&read, Some("/etc/hosts"), "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Reach /etc/hosts, outside the workspace");
         assert_eq!(summary.files, ["/etc/hosts", "/etc"]);
         assert_eq!(summary.command, None);
@@ -950,7 +1108,7 @@ mod tests {
         let command = json!({"kind": "other", "title": "touch /h/x.txt",
             "locations": [{"path": "/h"}],
             "rawInput": {"command": "touch /h/x.txt", "directories": ["/h"], "patterns": ["/h/*"]}});
-        let (_, summary) = approval(&command, None, "opencode");
+        let (_, summary) = approval(&command, None, "opencode", Path::new("/w"));
         assert_eq!(summary.action, "Reach /h, outside the workspace");
         assert_eq!(summary.command.as_deref(), Some("touch /h/x.txt"));
         assert_eq!(summary.files, ["/h"]);

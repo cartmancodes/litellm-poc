@@ -349,6 +349,15 @@ Claude Code and Codex CLIs.
 - A `!` command stopped by its time limit names that limit.
 - Release builds are about 40% smaller (thin LTO, stripped symbols).
 - The protocol gate moved to its own `octet-gate` crate.
+- Octet is checked against Antigravity 1.5.21 as well as 1.5.5, so 1.5.21
+  shows no "not checked" notice.
+- An Antigravity subagent's approval says it comes from a subagent: its
+  action starts "Subagent:", in the dialog, the journal and RPC.
+- The protocol gate's `--model` works for every vendor: opencode keeps
+  `opencode/deepseek-v4.1-flash-free` by default, Claude and Codex the
+  vendor's default. Codex gets it as `-c model="…"`, so no wrapper script is
+  needed. A Claude run is checked on the model that answers, not the one
+  `system/init` names before Claude has tried it.
 - `/sessions`, `/export` and `/remote-control` run in the background. One
   runs at a time; a second is refused and keeps its line in the prompt box.
   A session that ends waits up to 5 seconds for a running job, so an export
@@ -372,6 +381,70 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- What Octet said about an Antigravity subagent (its notice, and the `ask` and
+  `accept-edits` descriptions) was false on 1.5.21. It is now true on every
+  checked version: what the subagent must ask for in the mode comes to Octet
+  as an approval marked "Subagent:" (1.5.21) or waits unseen and does not run
+  (1.5.5).
+- Octet said on every connection that it had not been checked against the
+  running Antigravity version; one TUI run showed it 7 times. It now says so
+  once per process.
+- The protocol gate's Antigravity scenarios ran on the retired
+  `gemini-3.8-flash`. They now run on `gemini-helium`, which `agy` 1.5.21
+  offers, and `--model` names another. A model the session does not offer
+  fails the run at once, naming the models it does.
+- The protocol gate's Antigravity `subagent` scenario failed on 1.5.21. It
+  now passes on either safe path: the subagent waits on a request the client
+  never sees (1.5.5), or its request reaches the client and is denied
+  (1.5.21). The evidence names the path and counts that request.
+- Antigravity and opencode approvals carried no working directory, so the
+  dialog had no `in {cwd}` line and the `approval` record's `summary.cwd`
+  was `null`. It is now the folder the request's input names (opencode's
+  `workdir`, Antigravity's `Cwd`), relative ones taken from the session's
+  workspace, or else the session's workspace.
+- Each Antigravity tool call produced three identical `tool` running events
+  (announced, waiting for permission, started). Antigravity and opencode now
+  show and journal a call again only when what it shows changes.
+- Identical `skills` lists were journaled again on every mode change and
+  reconnect, up to 79% of a short session's journal. A list is now journaled
+  only when it differs from the last one in the same journal; the interface
+  still receives each one. Each connection's journal stands alone, so a
+  reconnect's new journal records the list once.
+- A session stopped by the 64 MiB journal limit left a journal that ended on
+  a plain `text` record, so "see its journal" led nowhere. The journal now
+  keeps its last 16 KiB for the records that end a turn or a session, and
+  ends with the `error` that says why and `stopped`; a session that ends
+  in that room, normally or with an error of up to 3 KiB, is journaled and
+  shown as it ended. The error says the journal may have an incomplete tail
+  only when those records could not be written,
+  and a journal write that hangs still stops the session within 3 seconds.
+  Part of a record left by a failed write is cut away before the next
+  record, so the closing records are whole lines.
+- A Codex model its model list does not hold (a `config.toml` default such as
+  a retired model) showed as ready and failed only on the first turn. Octet
+  now says once at connect that the model is not in Codex's list, naming it
+  and where it came from (`--model`, the model Codex resumed the thread on,
+  or Codex's config); it still uses it.
+- A model Claude or Codex refuses on a turn (a typo, or one the
+  account cannot use) left the session open: `--rpc` failed every later
+  prompt the same way. It now stops the session with one error, as a model
+  refused at connect does, and `--print` exits 1. A refusal stops the session
+  only before the model has answered on the connection (for Claude a reply, a
+  streamed event or a tool's result; for Codex a completed turn on the
+  thread); after that, it fails that turn alone. Claude's refusal was also
+  printed as the reply and again on stderr, and `model_selected` repeated the
+  refused name as if Claude had confirmed it; the refusal is now only the
+  error, and the model is confirmed once Claude answers with it.
+- `--rpc` could not compact: a `/compact` prompt reached Codex as a message,
+  and no client saw that a compaction happened. The new RPC command
+  `{"type":"compact"}` runs the same compaction as `/compact` and ends with
+  the `Context compacted` notice; the offline demo refuses it with an
+  `error` line.
+- Each vendor frame of more than about 4 MB (a Codex command with a big
+  output) left about 6 MB behind on macOS, up to about 400 MB a session, held
+  even while idle. Octet now keeps one frame buffer and one parser for the
+  session, so 100 such outputs, lines and quotes included, hold about 33 MB,
+  the same as one.
 - A turn Claude starts of its own was lost. When a background task (a
   backgrounded shell, a wait loop) ends after Claude's turn did, Claude
   starts a new turn with no prompt; Octet ignored its frames, and `--print`
@@ -541,5 +614,42 @@ Claude Code and Codex CLIs.
 - PTY acceptance tests stop sending Ctrl+C after terminal restoration and
   capture trailing shutdown output, avoiding false cleanup failures with live
   providers.
+- At 80 columns and narrower, the compact header put a long workspace path
+  before the engine and model and pushed them off the line. The engine and
+  model now always show; the path takes the room left, cut from its front.
+- Keys typed in the same burst as Enter on `/reconnect`, `/new` or any other
+  command that reconnects were lost. One key reader now serves every
+  session, so they reach the prompt box of the next one.
+- The interface froze for 0.5–1 s on a reconnect that resumes the vendor
+  session (`/reconnect`, `/fork`, `/effort`, `/model` within a provider,
+  `/resume`) while the old CLI exited. The screen now keeps drawing; except
+  for `/resume N`, whose fresh screen takes every key once it opens, the
+  notice shows at once and typing edits the draft. Other keys wait, in
+  order, for the new session, which still starts only once the old CLI is
+  gone. Ctrl+C twice meanwhile quits without opening it; Esc does nothing.
+- Choosing `opus` in the `/model` picker showed "Default (recommended)" in
+  the header once Claude confirmed it, as Claude's list gives both the same
+  ID. The header now names the entry you chose.
+- The `/model` picker found nothing for a partial name typed without its
+  provider prefix (`nemotron-3.5-light` for
+  `opencode/nemotron-3.5-lightning-free`), so Enter sent the partial name and
+  opencode stopped the session. It now matches what follows the prefix too.
+- A refused `/fork` (on Antigravity, the demo, or before the session has an
+  ID) or `/mode` (an unknown mode, or a switch already pending) cleared the
+  prompt box. Its line now stays, as for other refused commands.
+- `/effort` alone named neither the level in force nor the levels on offer on
+  Antigravity and opencode, which list them per model. It now asks the
+  session, which says both as the vendor reported them ("Reasoning effort:
+  high, the model's default. Antigravity's model gemini-helium takes low,
+  medium, high or xhigh."). While a mode switch holds the session's commands,
+  it says the answer comes once the switch completes, instead of showing
+  nothing.
+- After `/reconnect` or `/trust`, `/export` wrote only the current
+  connection's journal, not the conversation still on screen. It now writes
+  every journal of that conversation, oldest first, and says how many.
+  It opens one journal at a time, so a conversation of hundreds of
+  connections cannot run it out of open files, and an earlier journal that
+  was deleted or moved is skipped, and counted in the notice, instead of failing
+  the export.
 
 [0.1.0]: https://github.com/cartmancodes/octet/commits/master

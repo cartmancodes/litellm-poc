@@ -828,6 +828,88 @@ fn reconnect_keeps_the_visible_conversation() {
 }
 
 #[test]
+fn keys_typed_with_a_reconnect_reach_the_next_session() {
+    for command in ["/reconnect", "/new"] {
+        let mut p = Pty::spawn();
+        p.wait(|p| p.count("ready") == 1);
+        // One burst, as a fast typist or a paste gives it.
+        p.send(format!("{command}\rabcdef").as_bytes());
+        p.wait(|p| p.count("ready") == 2);
+        p.settle();
+        let screen = p.screen().join("\n");
+        assert!(p.screen_shows("abcdef"), "{command}:\n{screen}");
+        p.quit();
+        p.finish();
+    }
+}
+/// The interface on a Claude stand-in that is slow to exit once its input
+/// closes: it ignores SIGTERM and sleeps, so Octet waits out the whole grace
+/// and then kills it (about 1.75 s, the longest Octet waits). One turn has
+/// named the vendor session, so a reconnect resumes it and must wait for this
+/// CLI to go first; `/reconnect` has been sent and its notice is on screen.
+/// Also the scratch folder, and the first CLI's process ID.
+fn reconnecting_from_a_slow_claude(name: &str) -> (Pty, PathBuf, libc::pid_t) {
+    let scratch = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let pids = scratch.join("pids");
+    let binary = octet_testkit::write_script(
+        &scratch,
+        "claude-slow-exit",
+        &format!(
+            "echo $$ >> '{}'\ntrap '' TERM\n'{}' \"$@\"\nsleep 10",
+            pids.display(),
+            provider_fixture().display()
+        ),
+    );
+    let mut p = Pty::spawn_with(&["--engine", "claude", "--binary", binary.to_str().unwrap()]);
+    p.wait(|p| p.count("ready") == 1);
+    p.send(b"hello\r");
+    p.wait(|p| p.count("finished") == 1);
+    p.settle();
+    let first = fs::read_to_string(&pids).unwrap();
+    let first: libc::pid_t = first.lines().next().unwrap().trim().parse().unwrap();
+    p.send(b"/reconnect\r");
+    p.wait(|p| p.screen_shows("Reconnecting to the same vendor session"));
+    (p, scratch, first)
+}
+/// Whether `pid` is still a process: running, or exited and not yet reaped.
+fn alive(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+#[test]
+fn a_reconnect_shows_its_notice_and_takes_keys_while_the_old_vendor_exits() {
+    let (mut p, scratch, old) = reconnecting_from_a_slow_claude("octet-slow-exit-keys");
+    assert!(alive(old), "the notice waited for the old vendor to exit");
+    p.send(b"qwx");
+    p.wait(|p| p.screen_shows("qwx"));
+    assert!(alive(old), "the keys waited for the old vendor to exit");
+    // Ctrl+U does more than edit, so it waits for the next session, and so
+    // does every key after it: there they clear the line, then type `z`.
+    p.send(b"\x15z");
+    // The old vendor is stopped and reaped before the next session opens.
+    p.wait(|p| p.count("session") == 2);
+    assert!(!alive(old), "the next session opened beside the old vendor");
+    p.wait(|p| p.row_shows(32, " z ") && !p.screen_shows("qwx"));
+    p.quit();
+    p.finish();
+    let _ = fs::remove_dir_all(&scratch);
+}
+#[test]
+fn ctrl_c_twice_while_the_old_vendor_exits_quits() {
+    let (mut p, scratch, old) = reconnecting_from_a_slow_claude("octet-slow-exit-quit");
+    p.send(b"\x03");
+    p.wait(|p| p.row_shows(35, "Press Ctrl+C again to quit"));
+    assert!(
+        alive(old),
+        "the first press came after the old vendor exited"
+    );
+    p.send(b"\x03");
+    p.finish();
+    assert!(!alive(old), "the old vendor outlived Octet");
+    assert_eq!(p.count("session"), 1, "a quit opened a new session");
+    let _ = fs::remove_dir_all(&scratch);
+}
+#[test]
 fn ctrl_c_twice_quits_and_the_first_press_only_warns() {
     let mut p = Pty::spawn();
     p.wait(|p| p.shows("● ready"));

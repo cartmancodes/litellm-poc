@@ -123,7 +123,7 @@ pub(super) async fn demo(
                         emit(tx, Event::Notice(NO_TURN.into()))?;
                         continue;
                     }
-                    Some(Command::SetEffort(_)) => {
+                    Some(Command::SetEffort(_) | Command::DescribeEffort) => {
                         emit(tx, Event::Notice("The offline demo has no reasoning effort".into()))?;
                         continue;
                     }
@@ -277,7 +277,7 @@ impl DemoTurn<'_> {
                         self.tx,
                         Event::Notice("The offline demo cannot steer the running turn".into()),
                     )?,
-                    Some(Command::SetEffort(_)) => emit(
+                    Some(Command::SetEffort(_) | Command::DescribeEffort) => emit(
                         self.tx,
                         Event::Notice("The offline demo has no reasoning effort".into()),
                     )?,

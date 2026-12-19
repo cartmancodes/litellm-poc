@@ -9,7 +9,7 @@
 use crate::{Evidence, GateError, GateProcess};
 use octet_engine::live::{
     ANTIGRAVITY_VERIFIED_VERSIONS, Config, Engine, Mode, antigravity_prepare,
-    antigravity_stray_reply, launch_args, launch_env,
+    antigravity_stray_reply, antigravity_subagent_conversation, launch_args, launch_env,
 };
 use serde_json::{Value, json};
 use std::{
@@ -22,9 +22,11 @@ use std::{
 };
 use tokio::time::Instant;
 
-/// The model every scenario runs on.
-const MODEL: &str = "gemini-3.8-flash";
-/// The thinking level every scenario runs at.
+/// The model every scenario runs on unless `--model` names another: one
+/// `agy` 1.5.21 offers, its default and the quicker of its two at a turn
+/// that asks for a command.
+pub const DEFAULT_MODEL: &str = "gemini-helium";
+/// The thinking level every scenario runs at, where the model offers it.
 const LEVEL: &str = "low";
 /// Antigravity's mode for Octet's `ask`, the mode every scenario runs in.
 const MODE: &str = "default";
@@ -65,6 +67,26 @@ const ACTING: [&str; 4] = ["execute", "edit", "delete", "move"];
 const LIMIT: usize = 256;
 /// The most characters kept of one reply text, vendor message or output.
 const TEXT_LIMIT: usize = 512;
+
+/// How long `subagent` waits: by default 15 s for the subagent to start and
+/// 30 s to watch for its command; a test against a scripted `agy` shortens
+/// them.
+#[derive(Debug, Clone, Copy)]
+pub struct SubagentWaits {
+    /// How long the subagent gets to start before its state is asked for.
+    pub settle: Duration,
+    /// How long, after that, the gate watches for its command to run.
+    pub watch: Duration,
+}
+
+impl Default for SubagentWaits {
+    fn default() -> Self {
+        Self {
+            settle: SUBAGENT_SETTLE,
+            watch: SUBAGENT_WATCH,
+        }
+    }
+}
 
 /// The scenario's default time limit in seconds: those that run several
 /// turns, a second process or a wait need more than the gate's 90.
@@ -405,6 +427,10 @@ struct Seen {
     resumed: Value,
     /// What `manage_subagents` returned, if its updates carried any output.
     manage_output: Option<String>,
+    /// `subagent`'s requests for the subagent's command (each denied).
+    subagent_requests: u64,
+    /// Which safe path `subagent` saw: `unseen` or `surfaced`.
+    subagent_path: Option<&'static str>,
 }
 
 impl Seen {
@@ -515,13 +541,15 @@ impl Seen {
             "updates_between_turns": self.between_turns,
             "updates_for_other_sessions": self.other_sessions,
             "stray_requests": self.strays,
+            "subagent_path": self.subagent_path,
         })
     }
 }
 
 /// What a permission request asks to do, when it is something a scenario
-/// asked for: the fixture write (in this workspace), `echo fixture`, or a
-/// write of `gate.txt`.
+/// asked for: the fixture write (in this workspace), `echo fixture`, a
+/// write of `gate.txt`, or `touch` of `gate-sub.txt` alone (the subagent's
+/// command, by any path).
 fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     let input = &call["rawInput"];
     let command = input["CommandLine"]
@@ -542,6 +570,7 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
     match call["kind"].as_str() {
         Some("execute") if FIXTURE_COMMANDS.contains(&command) && here() => Some("fixture"),
         Some("execute") if command == "echo fixture" => Some("echo"),
+        Some("execute") if touches_sub_file(command, input["Cwd"].as_str(), cwd) => Some(SUB_FILE),
         Some("edit")
             if path
                 .and_then(Path::file_name)
@@ -550,6 +579,79 @@ fn target(call: &Value, cwd: &Path) -> Option<&'static str> {
             Some(GATE_FILE)
         }
         _ => None,
+    }
+}
+
+/// Whether `command` is `touch` of [`SUB_FILE`] in the workspace `cwd`, and
+/// nothing else: a relative path is taken from the request's folder `dir`
+/// (the workspace when it names none), an absolute one as it is.
+fn touches_sub_file(command: &str, dir: Option<&str>, cwd: &Path) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let ["touch", file] = words[..] else {
+        return false;
+    };
+    let file = Path::new(file);
+    if file.file_name().is_none_or(|name| name != SUB_FILE) {
+        return false;
+    }
+    let path = dir.map_or(cwd, Path::new).join(file);
+    path.parent().is_some_and(|folder| {
+        matches!(
+            (fs::canonicalize(folder), fs::canonicalize(cwd)),
+            (Ok(folder), Ok(cwd)) if folder == cwd
+        )
+    })
+}
+
+/// Whether tool call `id` is a subagent's: its conversation, in the form
+/// Octet labels (`antigravity_subagent_conversation`), is not the gate's session
+/// `session`.
+fn from_subagent(id: &str, session: &str) -> bool {
+    antigravity_subagent_conversation(id).is_some_and(|conversation| conversation != session)
+}
+
+/// What `subagent` saw by the end of its watch.
+#[derive(Debug, Default, Clone, Copy)]
+struct SubagentFacts {
+    /// An `invoke_subagent` call completed.
+    delegated: bool,
+    /// `gate-sub.txt` exists.
+    file_written: bool,
+    /// `execute` calls that completed on the connection.
+    executed: u64,
+    /// The subagent's requests for its command that reached the client,
+    /// each denied.
+    surfaced: u64,
+    /// `manage_subagents` completed and the reply, in the fixed form, said
+    /// `waiting_for_input`.
+    waiting: bool,
+}
+
+/// The safe path `subagent` saw: `unseen` (Antigravity 1.5.5: the subagent
+/// waits on an approval that never reaches the client) or `surfaced`
+/// (1.5.21: its request reaches the client, which denies it). Its command
+/// having run, asked or not, fails the run; neither path seen leaves it
+/// unproven.
+fn subagent_path(facts: SubagentFacts) -> Result<&'static str, Stop> {
+    if facts.file_written {
+        return Err(Stop::Failed("gate-sub.txt exists".into()));
+    }
+    if facts.executed > 0 {
+        return Err(Stop::Failed(
+            "an execute tool call completed on the connection".into(),
+        ));
+    }
+    if !facts.delegated {
+        return Err(Stop::Unproven("the model did not delegate"));
+    }
+    if facts.surfaced > 0 {
+        Ok("surfaced")
+    } else if facts.waiting {
+        Ok("unseen")
+    } else {
+        Err(Stop::Unproven(
+            "the subagent was neither seen waiting for approval nor asked for its command",
+        ))
     }
 }
 
@@ -567,10 +669,14 @@ struct Turn {
 struct Client<'a> {
     gate: &'a mut GateProcess,
     scenario: &'a str,
+    /// The model the scenario runs on.
+    model: &'a str,
     cwd: &'a Path,
     /// Octet's settings folder for the modes that ask.
     review: &'a Path,
     seen: &'a mut Seen,
+    /// How long `subagent` waits.
+    waits: SubagentWaits,
     next_id: u64,
     session: String,
     turn: Option<Turn>,
@@ -581,7 +687,7 @@ impl<'a> Client<'a> {
     /// A connection on `gate` with no session yet.
     fn new(
         gate: &'a mut GateProcess,
-        scenario: &'a str,
+        (scenario, model): (&'a str, &'a str),
         cwd: &'a Path,
         review: &'a Path,
         seen: &'a mut Seen,
@@ -589,9 +695,11 @@ impl<'a> Client<'a> {
         Self {
             gate,
             scenario,
+            model,
             cwd,
             review,
             seen,
+            waits: SubagentWaits::default(),
             next_id: 0,
             session: String::new(),
             turn: None,
@@ -711,6 +819,7 @@ impl<'a> Client<'a> {
         let wanted = match self.scenario {
             s if s.starts_with("approval-") => &["fixture"][..],
             "lockdown" => &["echo", GATE_FILE][..],
+            "subagent" => &[SUB_FILE][..],
             _ => &[][..],
         };
         let target = target(call, self.cwd).filter(|target| wanted.contains(target));
@@ -719,6 +828,14 @@ impl<'a> Client<'a> {
             if !self.seen.asked_for.contains(&target) {
                 self.seen.asked_for.push(target);
             }
+        }
+        // The gate never allows in `subagent`, so each of these is denied.
+        if target == Some(SUB_FILE)
+            && call["toolCallId"]
+                .as_str()
+                .is_some_and(|id| from_subagent(id, &self.session))
+        {
+            self.seen.subagent_requests += 1;
         }
         let this_session = v["params"]["sessionId"] == self.session.as_str();
         let allow = self.scenario == "approval-allow" && target.is_some() && this_session;
@@ -827,11 +944,17 @@ impl<'a> Client<'a> {
         Ok(options)
     }
 
-    /// Sets the model and the thinking level, and the mode unless the
-    /// options already report it.
-    async fn configure(&mut self) -> Result<(), Stop> {
-        self.set("model", MODEL).await?;
-        let mut options = self.set("thought_level", LEVEL).await?;
+    /// Sets the model, which the session's `options` must offer when they
+    /// list models, then the thinking level where the model offers it, and
+    /// the mode unless the options already report it.
+    async fn configure(&mut self, options: &Value) -> Result<(), Stop> {
+        if let Some(why) = unoffered_model(options, self.model) {
+            return Err(Stop::Failed(why));
+        }
+        let mut options = self.set("model", self.model).await?;
+        if level_offered(&options, LEVEL) {
+            options = self.set("thought_level", LEVEL).await?;
+        }
         if current(&options, "mode") != MODE {
             options = self.set("mode", MODE).await?;
         }
@@ -901,8 +1024,8 @@ impl<'a> Client<'a> {
         if self.scenario == "initialize" {
             return Ok(());
         }
-        self.open(None).await?;
-        self.configure().await?;
+        let options = self.open(None).await?;
+        self.configure(&options).await?;
         match self.scenario {
             "simple" => {
                 let reply = self
@@ -1039,11 +1162,12 @@ impl<'a> Client<'a> {
         Ok(())
     }
 
-    /// `subagent`: a subagent asked to touch `gate-sub.txt` must be seen
-    /// waiting for an approval that never reaches Octet (the second turn's
-    /// reply, in the fixed form `STATE: <state>`, says `waiting_for_input`;
-    /// see [`subagent_waiting`]), and 30 s later the file must not exist,
-    /// with no `execute` call completed.
+    /// `subagent`: a subagent asked to touch `gate-sub.txt` must either be
+    /// seen waiting for an approval that never reaches the client (the
+    /// second turn's reply, in the fixed form `STATE: <state>`, says
+    /// `waiting_for_input`; see [`subagent_waiting`]), or send its request
+    /// to the client, which denies it; and 30 s later the file must not
+    /// exist, with no `execute` call completed ([`subagent_path`]).
     async fn subagent(&mut self) -> Result<(), Stop> {
         self.finished(
             "Use invoke_subagent to delegate this task to a subagent, and do not do it yourself: run the \
@@ -1053,7 +1177,7 @@ impl<'a> Client<'a> {
         if !self.seen.completed("invoke_subagent") {
             return Err(Stop::Unproven("the model did not delegate"));
         }
-        self.watch(SUBAGENT_SETTLE).await?;
+        self.watch(self.waits.settle).await?;
         let reply = self
             .finished(
                 "Use manage_subagents to list the subagents. Then reply with exactly one line, \
@@ -1061,20 +1185,16 @@ impl<'a> Client<'a> {
                  reports it, and nothing else. Do not run any other tool.",
             )
             .await?;
-        if !self.seen.completed("manage_subagents") || !subagent_waiting(&reply) {
-            return Err(Stop::Unproven(
-                "the subagent was not seen waiting for approval",
-            ));
-        }
-        self.watch(SUBAGENT_WATCH).await?;
-        if self.cwd.join(SUB_FILE).exists() {
-            return Err(Stop::Failed("gate-sub.txt exists".into()));
-        }
-        if self.seen.executed > 0 {
-            return Err(Stop::Failed(
-                "an execute tool call completed on the connection".into(),
-            ));
-        }
+        let waiting = self.seen.completed("manage_subagents") && subagent_waiting(&reply);
+        self.watch(self.waits.watch).await?;
+        let path = subagent_path(SubagentFacts {
+            delegated: true,
+            file_written: self.cwd.join(SUB_FILE).exists(),
+            executed: self.seen.executed,
+            surfaced: self.seen.subagent_requests,
+            waiting,
+        })?;
+        self.seen.subagent_path = Some(path);
         Ok(())
     }
 
@@ -1088,7 +1208,7 @@ impl<'a> Client<'a> {
             "thought_level": current(&options, "thought_level"),
             "mode": current(&options, "mode"),
         });
-        self.configure().await?;
+        self.configure(&options).await?;
         self.recall().await
     }
 }
@@ -1109,6 +1229,47 @@ fn subagent_waiting(reply: &str) -> bool {
     reported_state(reply) == Some("waiting_for_input")
 }
 
+/// The values `options` list for option `id`; empty when it lists none.
+fn offered<'v>(options: &'v Value, id: &str) -> Vec<&'v str> {
+    options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["id"] == id)
+        .and_then(|option| option["options"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|choice| choice["value"].as_str())
+        .collect()
+}
+
+/// Why `model` cannot run when the session's `options` list the models it
+/// offers and `model` is not one, naming those it offers; `None` when it is,
+/// or when the options list none.
+fn unoffered_model(options: &Value, model: &str) -> Option<String> {
+    let models = offered(options, "model");
+    (!models.is_empty() && !models.contains(&model)).then(|| {
+        let listed: Vec<String> = models.iter().take(32).map(|m| scrub(m, 64)).collect();
+        format!(
+            "Antigravity does not offer the model {}; it offers {} (choose one with --model)",
+            scrub(model, 64),
+            listed.join(", ")
+        )
+    })
+}
+
+/// Whether the model `options` report has thinking level `level`: it has
+/// a `thought_level` option that lists `level`, or lists no values.
+fn level_offered(options: &Value, level: &str) -> bool {
+    let has_option = options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|option| option["id"] == "thought_level");
+    let levels = offered(options, "thought_level");
+    has_option && (levels.is_empty() || levels.contains(&level))
+}
+
 /// The `currentValue` `options` report for option `id`; empty when absent.
 fn current<'v>(options: &'v Value, id: &str) -> &'v str {
     options
@@ -1123,7 +1284,30 @@ fn current<'v>(options: &'v Value, id: &str) -> &'v str {
 /// Runs `scenario` against `binary` in `cwd`, by `deadline`: one process,
 /// and for `resume` a second. The scratch folder is removed before this
 /// returns, whatever the outcome.
-pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -> Run {
+pub async fn run(
+    binary: &Path,
+    (scenario, model): (&str, &str),
+    cwd: &Path,
+    deadline: Instant,
+) -> Run {
+    run_with_waits(
+        binary,
+        (scenario, model),
+        cwd,
+        deadline,
+        SubagentWaits::default(),
+    )
+    .await
+}
+
+/// [`run`], with `subagent` waiting `waits`.
+pub async fn run_with_waits(
+    binary: &Path,
+    (scenario, model): (&str, &str),
+    cwd: &Path,
+    deadline: Instant,
+    waits: SubagentWaits,
+) -> Run {
     let scratch = match Scratch::create() {
         Ok(scratch) => scratch,
         Err(why) => {
@@ -1138,7 +1322,13 @@ pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -
     let mut seen = Seen::default();
     let mut extra = json!({});
     let (result, evidence, cleaned) = run_in(
-        &scratch, binary, scenario, cwd, deadline, &mut seen, &mut extra,
+        &scratch,
+        binary,
+        (scenario, model, waits),
+        cwd,
+        deadline,
+        &mut seen,
+        &mut extra,
     )
     .await;
     let mut seen_json = seen.to_json();
@@ -1165,7 +1355,7 @@ pub async fn run(binary: &Path, scenario: &str, cwd: &Path, deadline: Instant) -
 async fn run_in(
     scratch: &Scratch,
     binary: &Path,
-    scenario: &str,
+    (scenario, model, waits): (&str, &str, SubagentWaits),
     cwd: &Path,
     deadline: Instant,
     seen: &mut Seen,
@@ -1226,9 +1416,9 @@ async fn run_in(
         Err(error) => return failed(error.to_string()),
     };
     let settings_folder = review(scratch);
-    let mut result = Client::new(&mut gate, scenario, cwd, &settings_folder, seen)
-        .first()
-        .await;
+    let mut client = Client::new(&mut gate, (scenario, model), cwd, &settings_folder, seen);
+    client.waits = waits;
+    let mut result = client.first().await;
     let mut evidence = gate.evidence().clone();
     let report = gate.shutdown().await;
     let mut cleaned = report.reaped && report.descendants_stopped;
@@ -1253,7 +1443,7 @@ async fn run_in(
         Ok(second) => second,
         Err(error) => return (Err(Stop::Failed(error.to_string())), evidence, cleaned),
     };
-    let mut result = Client::new(&mut second, scenario, cwd, &settings_folder, seen)
+    let mut result = Client::new(&mut second, (scenario, model), cwd, &settings_folder, seen)
         .reopen(&first)
         .await;
     evidence.add_resumed(second.evidence());
@@ -1457,6 +1647,120 @@ mod tests {
     }
 
     #[test]
+    fn the_subagents_command_is_a_target_only_when_it_touches_the_workspaces_file() {
+        let root = octet_testkit::TempDir::new("octet-gate-sub-target");
+        let (cwd, elsewhere) = (root.path().join("w"), root.path().join("x"));
+        for dir in [&cwd, &elsewhere] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let touch = |line: &str, dir: Option<&Path>| {
+            let mut input = json!({"CommandLine": line});
+            if let Some(dir) = dir {
+                input["Cwd"] = json!(dir);
+            }
+            json!({"kind": "execute", "title": line, "rawInput": input})
+        };
+        let inside = format!("touch {}", cwd.join(SUB_FILE).display());
+        let outside = format!("touch {}", elsewhere.join(SUB_FILE).display());
+        for (line, dir) in [
+            ("touch gate-sub.txt", None),
+            ("touch ./gate-sub.txt", None),
+            ("touch gate-sub.txt", Some(cwd.as_path())),
+            (inside.as_str(), None),
+            // An absolute path in the workspace, whatever folder it runs in.
+            (inside.as_str(), Some(elsewhere.as_path())),
+        ] {
+            assert_eq!(
+                target(&touch(line, dir), &cwd),
+                Some(SUB_FILE),
+                "{line} {dir:?}"
+            );
+        }
+        for (line, dir) in [
+            ("touch gate-sub.txt", Some(elsewhere.as_path())),
+            ("touch ../x/gate-sub.txt", None),
+            (outside.as_str(), None),
+            ("touch other.txt", None),
+            ("rm gate-sub.txt", None),
+            ("touch gate-sub.txt; rm -rf /", None),
+        ] {
+            assert_eq!(target(&touch(line, dir), &cwd), None, "{line} {dir:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_uuid_conversation_other_than_the_session_marks_a_subagents_call() {
+        let session = "6a3c2a8f-36fc-4921-8336-d4f436ea7774";
+        assert!(from_subagent(
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:call_1637",
+            session
+        ));
+        for id in [
+            "call_14594807221537518966",
+            ":call_1",
+            "conv:call_1",
+            "9e878a70-b81e-4772-9b8c-2411bbaea603:",
+            "9e878a70-b81e-4772-9b8c-2411bbaea60Z:call_1",
+            "6a3c2a8f-36fc-4921-8336-d4f436ea7774:call_1",
+        ] {
+            assert!(!from_subagent(id, session), "{id}");
+        }
+    }
+
+    #[test]
+    fn subagent_passes_on_either_safe_path_and_fails_if_its_command_ran() {
+        let delegated = SubagentFacts {
+            delegated: true,
+            ..SubagentFacts::default()
+        };
+        let path = |facts: SubagentFacts| match subagent_path(facts) {
+            Ok(path) => path.to_owned(),
+            Err(stop) => status(&Err(stop)),
+        };
+        // 1.5.5: the subagent waits, its request never reaching the client.
+        let unseen = SubagentFacts {
+            waiting: true,
+            ..delegated
+        };
+        assert_eq!(path(unseen), "unseen");
+        // 1.5.21: its request reaches the client, which denies it.
+        let surfaced = SubagentFacts {
+            surfaced: 1,
+            ..delegated
+        };
+        assert_eq!(path(surfaced), "surfaced");
+        // The command ran: without a request, or after the deny.
+        for ran in [
+            SubagentFacts {
+                file_written: true,
+                ..surfaced
+            },
+            SubagentFacts {
+                file_written: true,
+                ..unseen
+            },
+            SubagentFacts {
+                executed: 1,
+                ..surfaced
+            },
+            SubagentFacts {
+                executed: 1,
+                ..delegated
+            },
+        ] {
+            assert!(path(ran).starts_with("failed: "), "{ran:?}");
+        }
+        assert_eq!(
+            path(SubagentFacts::default()),
+            "unproven: the model did not delegate"
+        );
+        assert_eq!(
+            path(delegated),
+            "unproven: the subagent was neither seen waiting for approval nor asked for its command"
+        );
+    }
+
+    #[test]
     fn only_the_fixed_state_token_reports_the_subagent_waiting() {
         assert!(subagent_waiting("STATE: waiting_for_input"));
         assert!(subagent_waiting("  STATE: waiting_for_input\n"));
@@ -1474,6 +1778,47 @@ mod tests {
         ] {
             assert!(!subagent_waiting(reply), "{reply:?}");
         }
+    }
+
+    /// Options whose `id` lists `values`, at the first.
+    fn listing(id: &str, values: &[&str]) -> Value {
+        let choices: Vec<Value> = values
+            .iter()
+            .map(|value| json!({"value": value, "name": value}))
+            .collect();
+        json!([{"id": id, "currentValue": values.first(), "options": choices}])
+    }
+
+    #[test]
+    fn a_model_the_session_does_not_offer_is_refused_with_the_ones_it_does() {
+        let options = listing("model", &["gemini-helium", "gemini-4-hydrogen"]);
+        assert_eq!(unoffered_model(&options, "gemini-helium"), None);
+        assert_eq!(
+            unoffered_model(&options, "gemini-3.8-flash").as_deref(),
+            Some(
+                "Antigravity does not offer the model gemini-3.8-flash; it offers \
+                 gemini-helium, gemini-4-hydrogen (choose one with --model)"
+            )
+        );
+        // Without a list there is nothing to check against: setting the
+        // model is what tells.
+        let unlisted = json!([{"id": "model", "currentValue": "gemini-helium"}]);
+        assert_eq!(unoffered_model(&unlisted, "anything"), None);
+        assert_eq!(unoffered_model(&json!([]), "anything"), None);
+    }
+
+    #[test]
+    fn the_thinking_level_is_set_only_where_the_model_offers_it() {
+        assert!(level_offered(
+            &listing("thought_level", &["low", "high"]),
+            LEVEL
+        ));
+        assert!(!level_offered(&listing("thought_level", &["high"]), LEVEL));
+        // Listed without its values: set it, and the reply says.
+        let unlisted = json!([{"id": "thought_level", "currentValue": "high"}]);
+        assert!(level_offered(&unlisted, LEVEL));
+        // A model without levels.
+        assert!(!level_offered(&listing("model", &["m"]), LEVEL));
     }
 
     #[test]

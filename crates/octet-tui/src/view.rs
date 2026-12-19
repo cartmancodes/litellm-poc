@@ -146,6 +146,25 @@ fn key_marker(app: &App) -> &'static str {
         ""
     }
 }
+/// `text` in at most `room` cells: whole if it fits, else its end after an ellipsis.
+fn tail_within(text: &str, room: usize) -> String {
+    if text.width() <= room {
+        return text.to_owned();
+    }
+    let Some(mut left) = room.checked_sub(1) else {
+        return String::new();
+    };
+    let mut tail: Vec<char> = Vec::new();
+    for c in text.chars().rev() {
+        let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if w > left {
+            break;
+        }
+        left -= w;
+        tail.push(c);
+    }
+    std::iter::once('…').chain(tail.into_iter().rev()).collect()
+}
 /// The compact header: mark, name, mode, model and workspace on the left; status and usage right.
 fn header_line(frame: &mut Frame, area: Rect, app: &App) {
     let status = status_text(app);
@@ -169,11 +188,14 @@ fn header_line(frame: &mut Frame, area: Rect, app: &App) {
         app.conn.model,
         key_marker(app)
     );
-    let (first, second) = if area.width < 80 {
-        (&app.conn.workspace, &model)
-    } else {
-        (&model, &app.conn.workspace)
-    };
+    let chip = mode_chip(app);
+    // The model always shows; the workspace takes what is left, cut from its
+    // front so the folder it names stays in view.
+    let used = cells(format!("{mark} Octet ·  · {model}  ").width() + chip.content.width());
+    let workspace = tail_within(
+        &app.conn.workspace,
+        usize::from(left.width.saturating_sub(used)),
+    );
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
@@ -182,8 +204,11 @@ fn header_line(frame: &mut Frame, area: Rect, app: &App) {
             ),
             Span::styled("Octet", Style::default().fg(ACCENT).bold()),
             Span::styled(" · ", Style::default().fg(MUTED)),
-            mode_chip(app),
-            Span::styled(format!(" · {first}  {second}"), Style::default().fg(MUTED)),
+            chip,
+            Span::styled(
+                format!(" · {model}  {workspace}"),
+                Style::default().fg(MUTED),
+            ),
         ])),
         left,
     );

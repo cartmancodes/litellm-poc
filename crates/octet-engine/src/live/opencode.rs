@@ -150,6 +150,8 @@ pub(super) struct OpencodeProtocol {
     effort: Efforts,
     /// Each tool call's name and target from its first frame, this turn.
     tools: HashMap<String, (String, String)>,
+    /// What each of this turn's tool calls last showed.
+    shown: acp::Shown,
     /// A probe's session is open and its commands are awaited until this
     /// moment; `None` once the probe has been answered.
     probe_wait: Option<Instant>,
@@ -197,6 +199,12 @@ fn subtask_refusal(name: Option<&str>, mode: Mode, done: &str) -> Option<String>
 }
 
 impl Protocol for OpencodeProtocol {
+    fn effort_summary(&self, set: Option<&str>) -> Option<String> {
+        let model = short(self.model.as_deref().unwrap_or("default"));
+        self.effort
+            .summary(&format!("opencode's model {model}"), set)
+    }
+
     fn launch_args(config: &Config) -> Vec<OsString> {
         launch_args(config)
     }
@@ -289,6 +297,7 @@ impl Protocol for OpencodeProtocol {
     fn turn_started(&mut self) {
         self.cancel_sent = false;
         self.tools.clear();
+        self.shown.clear();
         self.turn_mode = None;
         self.subtask_stopped = None;
         self.subagent_quiet = None;
@@ -1066,6 +1075,7 @@ impl OpencodeProtocol {
             return Ok(());
         }
         self.tools.clear();
+        self.shown.clear();
         self.subagent_quiet = None;
         if let Some(refusal) = self.subtask_stopped.take() {
             return core.finish_turn(Outcome::Failed, Some(refusal));
@@ -1097,13 +1107,17 @@ impl OpencodeProtocol {
             }
             (name, target)
         };
-        core.emit(Event::Tool(ToolCall {
+        let call = ToolCall {
             id,
             name,
             target,
             phase: acp::tool_phase(&update["status"]),
             detail: acp::content_text(&update["content"]),
-        }))
+        };
+        if self.shown.changed(&call) {
+            core.emit(Event::Tool(call))?;
+        }
+        Ok(())
     }
 }
 
@@ -1223,7 +1237,12 @@ async fn server_request(core: &mut Core, v: Value, known: Option<&str>) -> Resul
     let method = v["method"].as_str().unwrap_or_default();
     let this_session = acp::names_session(&v, &core.session);
     if method == "session/request_permission" && this_session && core.phase == Phase::InTurn {
-        let (detail, summary) = acp::approval(&v["params"]["toolCall"], known, PROVIDER.title);
+        let (detail, summary) = acp::approval(
+            &v["params"]["toolCall"],
+            known,
+            PROVIDER.title,
+            &core.config.cwd,
+        );
         return core.queue_approval(v, detail, summary).await;
     }
     // opencode 1.18.25 asks the client to write every edit it was allowed,

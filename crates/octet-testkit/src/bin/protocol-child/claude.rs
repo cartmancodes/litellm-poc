@@ -193,6 +193,14 @@ impl ClaudeFixture {
             .pointer("/message/content/0/text")
             .and_then(Value::as_str)
             .unwrap_or("");
+        if self.launched_with(scenario::CLAUDE_UNKNOWN_MODEL) {
+            refuse_model(sid, scenario::CLAUDE_UNKNOWN_MODEL);
+            return;
+        }
+        if text == scenario::MODEL_REFUSED {
+            refuse_model(sid, "claude-fixture-full-id");
+            return;
+        }
         match text {
             scenario::APPROVAL => {
                 emit(&claude_init(sid));
@@ -245,8 +253,21 @@ impl ClaudeFixture {
                 emit(&claude_result("s\u{1b}[2Jx", ""));
             }
             // A local command (`/context`): Claude marks its reply's model `<synthetic>`.
+            scenario::API_ERROR_REPLY => {
+                emit(&claude_init(sid));
+                emit(
+                    &json!({"type":"assistant","parent_tool_use_id":null,"error":"rate_limit",
+                    "message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error: slow down"}]}}),
+                );
+                emit(&claude_result(sid, "API Error: slow down"));
+            }
             scenario::SYNTHETIC => {
                 emit(&claude_init(sid));
+                // A local command: its output as a user message, then a
+                // reply no model wrote.
+                emit(
+                    &json!({"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":"<local-command-stdout>Context</local-command-stdout>"}}),
+                );
                 emit(
                     &json!({"type":"assistant","parent_tool_use_id":null,"message":{"model":"<synthetic>","content":[{"type":"text","text":"Context"}]}}),
                 );
@@ -455,6 +476,25 @@ fn env_echo(sid: &str) {
     }
     emit(&json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}}));
     emit(&claude_result(sid, ""));
+}
+
+/// A turn Claude refuses for its model, as Claude Code 2.1 does: `init`
+/// names the model, the reply is an API error message, then a failed result.
+fn refuse_model(sid: &str, model: &str) {
+    let refusal = format!(
+        "There's an issue with the selected model ({model}). It may not exist or you may \
+         not have access to it. Run /model to pick a different model."
+    );
+    emit(&json!({"type":"system","subtype":"init","session_id":sid,"model":model}));
+    emit(
+        &json!({"type":"assistant","parent_tool_use_id":null,"session_id":sid,
+        "error":"model_not_found","message":{"model":"<synthetic>","role":"assistant",
+        "content":[{"type":"text","text":refusal}]}}),
+    );
+    emit(
+        &json!({"type":"result","subtype":"success","is_error":true,"result":refusal,
+        "session_id":sid,"total_cost_usd":0.0}),
+    );
 }
 
 /// A failed result with error details.
