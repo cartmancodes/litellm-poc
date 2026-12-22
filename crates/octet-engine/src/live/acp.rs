@@ -697,26 +697,33 @@ pub(super) fn approval(
         }
         _ => ApprovalSummary::new("Use a tool"),
     };
-    // The folder the input names (opencode's bash tool says `workdir`,
-    // Antigravity's `run_command` `Cwd`), taken from the session's folder
-    // when relative; else the session's folder.
-    let named = ["cwd", "workdir", "Cwd"]
+    let summary = ApprovalSummary {
+        cwd: Some(folder_in(cwd, input_folder(input))),
+        ..summary
+    };
+    (detail, summary)
+}
+
+/// The folder a tool's input names: opencode's bash tool says `workdir`,
+/// Antigravity's `run_command` `Cwd`. `None` when it names none.
+pub(super) fn input_folder(input: &Value) -> Option<&str> {
+    ["cwd", "workdir", "Cwd"]
         .iter()
         .filter_map(|key| input[key].as_str())
-        .find(|folder| !folder.is_empty());
-    let cwd = named.map_or_else(
+        .find(|folder| !folder.is_empty())
+}
+
+/// `folder` taken from the session's folder `cwd` when relative, or `cwd`
+/// itself when there is none.
+pub(super) fn folder_in(cwd: &Path, folder: Option<&str>) -> String {
+    folder.map_or_else(
         || cwd.display().to_string(),
         |folder| {
             // `.` parts dropped: opencode's `workdir` may be `.`.
             let folder: std::path::PathBuf = cwd.join(folder).components().collect();
             folder.display().to_string()
         },
-    );
-    let summary = ApprovalSummary {
-        cwd: Some(cwd),
-        ..summary
-    };
-    (detail, summary)
+    )
 }
 
 /// The last part of `path` in one short line, or the path itself when it

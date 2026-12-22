@@ -150,6 +150,10 @@ pub(super) struct OpencodeProtocol {
     effort: Efforts,
     /// Each tool call's name and target from its first frame, this turn.
     tools: HashMap<String, (String, String)>,
+    /// The folder each of this turn's tool calls last named in its input:
+    /// opencode 1.18.25 names a command's `workdir` in the call's updates
+    /// and not in the permission request that follows.
+    folders: HashMap<String, String>,
     /// What each of this turn's tool calls last showed.
     shown: acp::Shown,
     /// A probe's session is open and its commands are awaited until this
@@ -297,6 +301,7 @@ impl Protocol for OpencodeProtocol {
     fn turn_started(&mut self) {
         self.cancel_sent = false;
         self.tools.clear();
+        self.folders.clear();
         self.shown.clear();
         self.turn_mode = None;
         self.subtask_stopped = None;
@@ -483,13 +488,17 @@ impl Protocol for OpencodeProtocol {
         }
         if v.get("id").is_some() {
             // What the request's tool call named earlier this turn.
-            let known = v
+            let id = v
                 .pointer("/params/toolCall/toolCallId")
                 .and_then(Value::as_str)
-                .and_then(|id| self.tools.get(&one_line(id)))
+                .map(one_line);
+            let known = id
+                .as_ref()
+                .and_then(|id| self.tools.get(id))
                 .map(|(_, target)| target.clone())
                 .filter(|target| !target.is_empty());
-            return server_request(core, v, known.as_deref()).await;
+            let folder = id.and_then(|id| self.folders.get(&id).cloned());
+            return server_request(core, v, known.as_deref(), folder.as_deref()).await;
         }
         if method != "session/update" || !acp::names_session(&v, &core.session) {
             return Ok(());
@@ -1075,6 +1084,7 @@ impl OpencodeProtocol {
             return Ok(());
         }
         self.tools.clear();
+        self.folders.clear();
         self.shown.clear();
         self.subagent_quiet = None;
         if let Some(refusal) = self.subtask_stopped.take() {
@@ -1088,6 +1098,12 @@ impl OpencodeProtocol {
     /// frame names (see `frame_target`).
     fn tool(&mut self, core: &Core, update: &Value) -> Result<(), DriverError> {
         let id = one_line(update["toolCallId"].as_str().unwrap_or_default());
+        if let Some(folder) = acp::input_folder(&update["rawInput"])
+            && !id.is_empty()
+            && (self.folders.len() < MAX_TOOLS || self.folders.contains_key(&id))
+        {
+            self.folders.insert(id.clone(), folder.to_owned());
+        }
         let target = acp::frame_target(update);
         let (name, target) = if let Some((name, known)) = self.tools.get_mut(&id) {
             if let Some(target) = target {
@@ -1232,17 +1248,24 @@ enum Refusal {
 /// turn is shown to the user, who decides; anything else (another session's,
 /// one while the turn is being cancelled, or no turn's) gets the stray
 /// reply, with a notice, except a client capability's, which is refused
-/// quietly.
-async fn server_request(core: &mut Core, v: Value, known: Option<&str>) -> Result<(), DriverError> {
+/// quietly. `known` and `folder` are the target and the folder the
+/// request's tool call named earlier this turn; the folder is the one the
+/// approval names when the request itself names none.
+async fn server_request(
+    core: &mut Core,
+    v: Value,
+    known: Option<&str>,
+    folder: Option<&str>,
+) -> Result<(), DriverError> {
     let method = v["method"].as_str().unwrap_or_default();
     let this_session = acp::names_session(&v, &core.session);
     if method == "session/request_permission" && this_session && core.phase == Phase::InTurn {
-        let (detail, summary) = acp::approval(
-            &v["params"]["toolCall"],
-            known,
-            PROVIDER.title,
-            &core.config.cwd,
-        );
+        let tool_call = &v["params"]["toolCall"];
+        let (detail, mut summary) =
+            acp::approval(tool_call, known, PROVIDER.title, &core.config.cwd);
+        if acp::input_folder(&tool_call["rawInput"]).is_none() && folder.is_some() {
+            summary.cwd = Some(acp::folder_in(&core.config.cwd, folder));
+        }
         return core.queue_approval(v, detail, summary).await;
     }
     // opencode 1.18.25 asks the client to write every edit it was allowed,
