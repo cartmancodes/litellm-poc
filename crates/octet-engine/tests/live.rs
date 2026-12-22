@@ -2964,6 +2964,29 @@ async fn an_opencode_read_approval_names_the_file_its_tool_call_named() {
     stop(&handle, task).await;
 }
 #[tokio::test]
+async fn an_opencode_command_approval_names_the_folder_its_tool_call_named() {
+    // opencode 1.18.25 names `workdir` in the call's update and leaves it
+    // out of the permission request: the approval still names that folder,
+    // taken from the session's folder.
+    let config = opencode();
+    let folder = config.cwd.join("sub").display().to_string();
+    let (handle, mut events, task) = spawn(config);
+    wait_for(&mut events, |e| matches!(e, Event::Ready { .. })).await;
+    handle
+        .send(Command::Prompt(scenario::OPENCODE_WORKDIR.into()))
+        .unwrap();
+    let Event::Approval { id, summary, .. } =
+        wait_for(&mut events, |e| matches!(e, Event::Approval { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(summary.command.as_deref(), Some("ls"));
+    assert_eq!(summary.cwd.as_deref(), Some(folder.as_str()));
+    handle.send(Command::Answer { id, allow: false }).unwrap();
+    assert_eq!(turn_text(&mut events).await, "reject");
+    stop(&handle, task).await;
+}
+#[tokio::test]
 async fn opencode_approval_denied_sends_reject() {
     let text = answer_first_approval(opencode(), scenario::APPROVAL, false).await;
     assert!(text.contains("reject"), "{text}");

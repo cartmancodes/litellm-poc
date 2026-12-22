@@ -402,6 +402,12 @@ Claude Code and Codex CLIs.
   was `null`. It is now the folder the request's input names (opencode's
   `workdir`, Antigravity's `Cwd`), relative ones taken from the session's
   workspace, or else the session's workspace.
+- An opencode command run in another folder was approved under the session's
+  workspace: opencode 1.18.25 names the command's `workdir` only in the tool
+  call's updates, not in the permission request. The approval now names the
+  folder the call last named when the request names none. opencode sometimes
+  asks before any update names the folder; that approval still names the
+  session's workspace, as Octet has not been told another.
 - Each Antigravity tool call produced three identical `tool` running events
   (announced, waiting for permission, started). Antigravity and opencode now
   show and journal a call again only when what it shows changes.

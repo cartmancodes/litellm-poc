@@ -472,6 +472,28 @@ impl OpencodeFixture {
         );
     }
 
+    /// `OPENCODE_WORKDIR`, for the prompt `id`: as opencode 1.18.25 runs
+    /// `bash`, the call starts in the working directory, its update names
+    /// the command and its `workdir`, and the permission request names the
+    /// command alone.
+    fn workdir(&mut self, id: &Value) {
+        self.held = Some(id.clone());
+        self.awaiting = 1;
+        self.approvals_9 = false;
+        let sid = &self.session;
+        emit(&acp_update(
+            sid,
+            &json!({"sessionUpdate":"tool_call","toolCallId":"ls-0","title":"bash","kind":"execute","status":"pending","locations":[],"rawInput":{"cwd":"/w"}}),
+        ));
+        emit(&acp_update(
+            sid,
+            &json!({"sessionUpdate":"tool_call_update","toolCallId":"ls-0","status":"in_progress","kind":"execute","title":"ls","locations":[],"rawInput":{"command":"ls","workdir":"sub"}}),
+        ));
+        emit(
+            &json!({"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":sid,"toolCall":{"toolCallId":"ls-0","title":"ls","kind":"execute","status":"pending","locations":[],"rawInput":{"command":"ls"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}),
+        );
+    }
+
     /// `OPENCODE_EDIT`, for the prompt `id`: asks to edit `fixture.txt`.
     fn edit(&mut self, id: &Value) {
         self.held = Some(id.clone());
@@ -529,6 +551,7 @@ impl OpencodeFixture {
                 self.asks_on_cancel = true;
             }
             scenario::OPENCODE_READ_ENV => self.read_env(id),
+            scenario::OPENCODE_WORKDIR => self.workdir(id),
             scenario::OPENCODE_RELIST => {
                 list_commands(&sid, true);
                 end_turn(id);

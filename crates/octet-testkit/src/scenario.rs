@@ -210,6 +210,10 @@ pub const OPENCODE_EDIT: &str = "opencode-edit";
 /// call names the file, the permission request that follows names none.
 /// The answer is echoed and ends the turn.
 pub const OPENCODE_READ_ENV: &str = "opencode-read-env";
+/// opencode: run `ls` in `sub`, asking first as opencode 1.18.25 does: the
+/// tool call's update names the folder (`workdir`), the permission request
+/// that follows names none. The answer is echoed and ends the turn.
+pub const OPENCODE_WORKDIR: &str = "opencode-workdir";
 /// opencode: a slash command the fake lists that runs as a subagent, as a
 /// command with `subtask: true` does in opencode 1.18.25: its `task` tool
 /// call starts, then nothing comes (the subagent's approval requests never

@@ -377,8 +377,11 @@ or otherwise) is marked `· stopped`. Ctrl+O shows or hides the detail of every 
 **Approvals.** The dialog leads with what is being asked: the action (for
 example `Edit 2 files`), the command as `$ command`, the files (five at most,
 then `+N more`), `in {cwd}` (for Antigravity and opencode, the folder the
-request's input names, as opencode's `workdir` or Antigravity's `Cwd`, taken
-from the session's workspace when relative; else the session's workspace),
+request's input names, as opencode's `workdir` or Antigravity's `Cwd`, or for
+opencode the one its tool call last named when the request names none, taken
+from the session's workspace when relative; else the session's workspace.
+opencode 1.18.25 sometimes asks before it names a command's `workdir`; that
+approval names the session's workspace although the command runs elsewhere),
 and `Allows: This request only, once`. Below
 that, under the heading "Full request · PgUp/PgDn", is the complete request as
 the vendor sent it, then the keys row. Headless, the denial warning names the
