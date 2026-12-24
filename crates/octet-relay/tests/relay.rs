@@ -648,6 +648,25 @@ async fn a_message_over_the_cap_closes() {
 }
 
 #[tokio::test]
+async fn a_message_at_the_cap_passes_both_ways() {
+    // Far past each socket's 8 KiB read buffer: the buffer grows for it, again and again.
+    let cap = Limits::default().message_bytes;
+    let relay = start(roomy()).await;
+    let key = new_key();
+    let channel = channel_of(&key);
+    let mut control = register(relay.addr, &key).await;
+    let (mut phone, mut data) = spliced(relay.addr, &mut control, &channel).await;
+    for round in 0..3_u8 {
+        let up: Vec<u8> = (0..=250_u8).cycle().take(cap).map(|b| b ^ round).collect();
+        phone.send(binary(&up)).await.unwrap();
+        assert_eq!(next_binary(&mut data).await, up);
+        let down: Vec<u8> = (0..=240_u8).cycle().take(cap).map(|b| b ^ round).collect();
+        data.send(binary(&down)).await.unwrap();
+        assert_eq!(next_binary(&mut phone).await, down);
+    }
+}
+
+#[tokio::test]
 async fn a_text_message_on_data_closes() {
     let relay = start(roomy()).await;
     let key = new_key();

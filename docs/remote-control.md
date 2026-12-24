@@ -325,12 +325,15 @@ your own EAS and Apple or Firebase accounts), and nothing is sent until it does.
   has no open connection to the hub (a short background connection the app
   makes for the Live Activity doesn't count). The app closes its connection when it goes
   to the background, so a phone you are holding with the app open gets
-  nothing. An approval that arrived while you were looking and is still
+  nothing. Before it holds a push for a phone with a connection open, the hub
+  pings that connection; with no answer within 3 seconds (the phone left
+  Wi-Fi with the app open, say, and its link died without a close) it pushes
+  as if the phone were away. An approval that arrived while you were looking and is still
   waiting when the app goes to the background is pushed then, once (within the
   same limits).
 - **How often.** One push per approval, however often it is shown again; one per
   finished turn; and errors, however many, once per collecting window. Pushes to
-  a phone collect for about two seconds and go out as one, ranked approval, then
+  a phone collect for two seconds and go out as one when that window closes, ranked approval, then
   error, then finished turn, and a phone gets at most six in any minute, so a
   session that keeps failing can't flood it. A phone Expo reports as gone has
   its token cleared.
@@ -661,7 +664,10 @@ answered within those 10 seconds, or the commit fails.
 
 Each Octet session shares itself with the hub through a private socket in
 `run/` beside its journals, and a file saying which engine, workspace and mode
-it uses. To keep one session private, start it with:
+it uses. The session tells the hub over that socket each time its journal
+grew, and the hub reads the journal then; a session from an earlier Octet,
+which does not say, is read ten times a second instead. To keep one session
+private, start it with:
 
 ```sh
 octet --no-remote

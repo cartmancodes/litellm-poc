@@ -295,6 +295,26 @@ Claude Code and Codex CLIs.
   so a queued prompt starts sooner (the 8th of 8 sent at once waited 27 ms
   for its first text; it now waits about 3 ms). An Octet or system crash still cannot lose those records; a power
   cut can now lose the last of them. Linux is unchanged.
+- An approval's push leaves when its 2-second collecting window closes, not
+  at the hub's next once-a-second look, so 2 seconds after the approval
+  instead of 2 to 3. A Live Activity send due then goes no later.
+- A phone whose link died without a close no longer holds back its pushes for
+  20 to 40 seconds. Before holding a push for a phone with a connection open,
+  the hub pings that connection, and with no answer within 3 seconds pushes as
+  if the phone were away: about 5 seconds after the approval. A phone that
+  answers gets nothing, as before. That ping counts as the connection's
+  regular one, so such a phone is let go 20 seconds after it.
+- A phone sees transcript events, the end of a turn and a closed approval as
+  soon as the session journals them, not up to 100 ms later (a median of
+  about 47 ms before). The terminal UI tells the hub each time its journal
+  grew, and the hub reads it then; a session that has said so is read on the
+  timer only once a second, as a safety net, so an idle hub with many
+  sessions does less. A hub from before this ignores the new line, and a
+  terminal UI from before it is read every 100 ms, as before.
+- The relay holds about 18 KiB per WebSocket, down from about 139 KiB: each
+  socket keeps an 8 KiB read buffer instead of 128 KiB, so 20,000 sockets fit
+  in about 360 MiB instead of 2.7 GiB. Messages up to the 66,560-byte cap
+  still pass both ways.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of

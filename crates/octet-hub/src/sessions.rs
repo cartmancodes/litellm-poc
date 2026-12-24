@@ -18,6 +18,14 @@
 //! subscription is either in the replay or delivered live, so nothing is lost and nothing
 //! repeats.
 //!
+//! # When the tails are read
+//!
+//! A terminal UI's bridge sends a `wrote` line once the vendor events it took are in the
+//! journal, and the hub reads that session's tails as soon as the line arrives. Once a bridge has
+//! sent one, its session is read on the timer only as a safety net, once a second; a session whose
+//! bridge never sends it (one from before the line) or that has no link is read every 100 ms, as
+//! before. A hub from before the line passes it over, as it does any type it does not know.
+//!
 //! # Facts
 //!
 //! The records a session's tails read also keep its [`Facts`]: the latest usage line, how many
@@ -55,11 +63,15 @@ use tokio::{
     },
     sync::mpsc,
     task::AbortHandle,
-    time::{Instant, Interval, MissedTickBehavior, interval, timeout},
+    time::{Instant, Interval, MissedTickBehavior, interval_at, timeout},
 };
 
-/// How often every session's journal is read for new records.
+/// How often a session's journals are read for new records while its bridge does not say when
+/// it wrote them (a terminal UI from before the `wrote` line), or it has no link.
 const TAIL_EVERY: Duration = Duration::from_millis(100);
+/// How often a session whose bridge says when it wrote is read all the same: a safety net, in
+/// case a nudge goes missing. Its nudges are what bring its records.
+const NUDGED_EVERY: Duration = Duration::from_secs(1);
 /// How long a bridge gets to accept a connection.
 const CONNECT_WITHIN: Duration = Duration::from_millis(500);
 /// How long one write to a bridge may take before the bridge is let go.
@@ -119,6 +131,8 @@ pub(crate) enum SessionUpdate {
 enum Frame {
     State(Value),
     Catalog(Value),
+    /// The bridge's vendor events up to now are in the journal: read it.
+    Wrote,
     Reply {
         req: u64,
         ok: bool,
@@ -380,9 +394,21 @@ struct Live {
     catalog: Option<Value>,
     last_activity: Option<u64>,
     facts: Facts,
+    /// Its bridge has sent a `wrote` line: it says when the journal grew, so the timer reads it
+    /// only as a safety net ([`NUDGED_EVERY`]).
+    nudges: bool,
+    /// A nudge came, or the journals changed, and the tails have not been read since.
+    due: bool,
+    /// When the tails were last read.
+    read_at: Option<Instant>,
 }
 
 impl Live {
+    /// Whether its records come by nudge: its bridge sends `wrote`, and it is linked.
+    fn nudging(&self) -> bool {
+        self.nudges && self.link.is_some()
+    }
+
     /// The state's phase; none while there is no state.
     fn phase(&self) -> Option<&str> {
         self.state.as_ref()?.get("phase")?.as_str()
@@ -475,6 +501,9 @@ pub(crate) struct Sessions {
     updates: mpsc::Receiver<Inbound>,
     sender: mpsc::Sender<Inbound>,
     tick: Option<Interval>,
+    /// How often a session whose bridge says when it wrote is read all the same:
+    /// [`NUDGED_EVERY`], longer in tests.
+    nudged_every: Duration,
     links: u64,
     /// How many seeds run at once, for tests.
     #[cfg(test)]
@@ -517,6 +546,7 @@ impl Sessions {
             updates,
             sender,
             tick: None,
+            nudged_every: NUDGED_EVERY,
             links: 0,
             #[cfg(test)]
             seeding: std::sync::Arc::default(),
@@ -606,6 +636,9 @@ impl Sessions {
                         catalog: None,
                         last_activity,
                         facts: Facts::default(),
+                        nudges: false,
+                        due: false,
+                        read_at: None,
                     });
                     changed = true;
                 }
@@ -617,6 +650,9 @@ impl Sessions {
                     changed |= shows_differently(&live.registration, &registration);
                     if live.registration.journals != registration.journals {
                         changed |= follow(live, &registration.journals, &mut self.pending).await;
+                        // The nudges for its new journal's first records may have come before
+                        // this pass knew of it.
+                        live.due = true;
                     }
                     live.registration = registration;
                     live.last_activity = activity(&live.registration.journals).await;
@@ -837,17 +873,36 @@ impl Sessions {
         self.find(id).is_some_and(|live| live.link.is_some())
     }
 
-    /// The next thing that happened. Cancel-safe: nothing is lost if the future is dropped.
+    /// The next thing that happened. A session whose bridge nudged is read at once; the rest are
+    /// read on a timer: every [`TAIL_EVERY`] while any session's bridge does not nudge, every
+    /// [`NUDGED_EVERY`] once all do. Cancel-safe: nothing is lost if the future is dropped.
     pub(crate) async fn next(&mut self) -> SessionUpdate {
         loop {
             if let Some(update) = self.pending.pop_front() {
                 return update;
             }
-            let tick = self.tick.get_or_insert_with(|| {
-                let mut tick = interval(TAIL_EVERY);
+            if let Some(live) = self.live.iter_mut().find(|live| live.due) {
+                read_tails(live, &mut self.pending, Instant::now()).await;
+                continue;
+            }
+            let every = if self.live.iter().all(Live::nudging) {
+                self.nudged_every
+            } else {
+                TAIL_EVERY
+            };
+            let fresh = |start: Instant| {
+                let mut tick = interval_at(start, every);
                 tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
                 tick
-            });
+            };
+            if self
+                .tick
+                .as_ref()
+                .is_some_and(|tick| tick.period() != every)
+            {
+                self.tick = Some(fresh(Instant::now() + every));
+            }
+            let tick = self.tick.get_or_insert_with(|| fresh(Instant::now()));
             tokio::select! {
                 Some(inbound) = self.updates.recv() => self.take(inbound),
                 _ = tick.tick() => self.poll_tails().await,
@@ -885,6 +940,11 @@ impl Sessions {
                 live.catalog = Some(catalog);
                 SessionUpdate::Catalog { id: session }
             }
+            Frame::Wrote => {
+                live.nudges = true;
+                live.due = true;
+                return;
+            }
             Frame::Reply {
                 req,
                 ok,
@@ -905,58 +965,20 @@ impl Sessions {
         self.pending.push_back(update);
     }
 
-    /// Reads every session's journals for records written since the last pass: the journals
-    /// it moved on from first, each let go once it stops or its time is up, then the newest. A
-    /// change to a session's facts is a `Changed` queued right after that journal's events, so
-    /// a pass the hub loop drops halfway loses none.
+    /// Reads the sessions' journals for records written since the last pass: every session's,
+    /// but a nudging one's only once [`NUDGED_EVERY`] (less one tick) has gone by since it was
+    /// last read. See [`read_tails`].
     async fn poll_tails(&mut self) {
         let now = Instant::now();
-        for at in 0..self.live.len() {
-            let live = &mut self.live[at];
-            let id = &live.registration.id;
-            let mut wrote = false;
-            live.previous.retain(|previous| previous.until > now);
-            let mut index = 0;
-            while index < live.previous.len() {
-                let tail = &mut live.previous[index].tail;
-                let found = match tail.read().await {
-                    Ok(records) => emit(
-                        &mut self.pending,
-                        (&mut live.facts, Heard::Late),
-                        id,
-                        &file_name(tail.path()),
-                        &records,
-                    ),
-                    Err(_) => Emitted::default(),
-                };
-                wrote |= found.any;
-                if found.changed {
-                    push_changed(&mut self.pending);
-                }
-                if found.stopped {
-                    live.previous.remove(index);
-                } else {
-                    index += 1;
-                }
+        let rested = self.nudged_every.saturating_sub(TAIL_EVERY);
+        for live in &mut self.live {
+            let fresh = live
+                .read_at
+                .is_some_and(|at| now.saturating_duration_since(at) < rested);
+            if live.nudging() && fresh {
+                continue;
             }
-            if let Some(tail) = live.tail.as_mut()
-                && let Ok(records) = tail.read().await
-            {
-                let found = emit(
-                    &mut self.pending,
-                    (&mut live.facts, Heard::Whole),
-                    id,
-                    &file_name(tail.path()),
-                    &records,
-                );
-                wrote |= found.any;
-                if found.changed {
-                    push_changed(&mut self.pending);
-                }
-            }
-            if wrote {
-                live.last_activity = activity(&live.registration.journals).await;
-            }
+            read_tails(live, &mut self.pending, now).await;
         }
     }
 
@@ -1132,6 +1154,61 @@ fn emit(
         });
     }
     emitted
+}
+
+/// Reads `live`'s journals for records written since it was last read: the journals it moved on
+/// from first, each let go once it stops or its time is up, then the newest. A change to its
+/// facts is a `Changed` queued right after that journal's events, so a read the hub loop drops
+/// halfway loses none, and the session stays due until a read ends.
+async fn read_tails(live: &mut Live, pending: &mut VecDeque<SessionUpdate>, now: Instant) {
+    let id = &live.registration.id;
+    let mut wrote = false;
+    live.previous.retain(|previous| previous.until > now);
+    let mut index = 0;
+    while index < live.previous.len() {
+        let tail = &mut live.previous[index].tail;
+        let found = match tail.read().await {
+            Ok(records) => emit(
+                pending,
+                (&mut live.facts, Heard::Late),
+                id,
+                &file_name(tail.path()),
+                &records,
+            ),
+            Err(_) => Emitted::default(),
+        };
+        wrote |= found.any;
+        if found.changed {
+            push_changed(pending);
+        }
+        if found.stopped {
+            live.previous.remove(index);
+        } else {
+            index += 1;
+        }
+    }
+    if let Some(tail) = live.tail.as_mut()
+        && let Ok(records) = tail.read().await
+    {
+        let found = emit(
+            pending,
+            (&mut live.facts, Heard::Whole),
+            id,
+            &file_name(tail.path()),
+            &records,
+        );
+        wrote |= found.any;
+        if found.changed {
+            push_changed(pending);
+        }
+    }
+    if wrote {
+        live.last_activity = activity(&live.registration.journals).await;
+    }
+    // A read stops at `READ_CAP`: what is left is read next, without waiting for a nudge.
+    live.due = live.tail.as_ref().is_some_and(Tail::behind)
+        || live.previous.iter().any(|previous| previous.tail.behind());
+    live.read_at = Some(now);
 }
 
 /// Moves `live`'s tail to the newest of `journals`. What the old journal has left is emitted
@@ -1395,6 +1472,7 @@ fn parse_frame(line: &[u8]) -> Result<Option<Frame>, ()> {
     Ok(match message.get("type").and_then(Value::as_str) {
         Some("state") => object("state").map(Frame::State),
         Some("catalog") => object("catalog").map(Frame::Catalog),
+        Some("wrote") => Some(Frame::Wrote),
         Some("ack") => req.map(|req| Frame::Reply {
             req,
             ok: true,
@@ -1415,7 +1493,10 @@ fn parse_frame(line: &[u8]) -> Result<Option<Frame>, ()> {
 mod tests {
     use super::*;
     use octet_core::remote::{
-        protocol::{ack, bridge_catalog_frame, bridge_state_frame, parse_bridge_command, refused},
+        protocol::{
+            ack, bridge_catalog_frame, bridge_state_frame, bridge_wrote_frame,
+            parse_bridge_command, refused,
+        },
         run::Registration,
     };
     use serde_json::json;
@@ -2006,6 +2087,9 @@ mod tests {
             catalog: None,
             last_activity: None,
             facts: Facts::default(),
+            nudges: false,
+            due: false,
+            read_at: None,
         }
     }
 
@@ -2796,5 +2880,171 @@ mod tests {
         assert!(sessions.list().is_empty());
         assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
         assert!(sessions.state("4040-1790000000").is_none());
+    }
+
+    /// The bridge's `wrote` line.
+    fn wrote() -> String {
+        format!("{}\n", bridge_wrote_frame())
+    }
+
+    #[tokio::test]
+    async fn a_wrote_line_reads_the_journal_at_once_and_the_timer_steps_back() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        env.journal(journal, 0..1);
+        let registration = env.registration(4500, &[journal]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        // The safety net never comes round here: only a nudge can bring a record.
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        // A nudge with nothing new to read is taken quietly.
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // From then on the 100 ms timer leaves this session alone: a record waits for its nudge.
+        env.journal(journal, 1..2);
+        let quiet = timeout(Duration::from_millis(500), sessions.next()).await;
+        assert!(quiet.is_err(), "read without a nudge: {quiet:?}");
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        env.journal(journal, 2..4);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 2));
+        assert_eq!(event(&next(&mut sessions).await), (journal, 3));
+    }
+
+    #[tokio::test]
+    async fn a_bridge_that_never_says_it_wrote_is_still_read_on_the_timer() {
+        // A terminal UI from before the `wrote` line, beside one that sends it.
+        let (old, new) = ("session-1-1.jsonl", "session-2-1.jsonl");
+        let env = Env::new();
+        env.journal(old, 0..1);
+        env.journal(new, 0..1);
+        let older = env.registration(4510, &[old]);
+        let newer = env.registration(4511, &[new]);
+        let (older_bridge, newer_bridge) = (Env::listen(&older), Env::listen(&newer));
+        older.write(&env.run).await.unwrap();
+        newer.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let _older_link = older_bridge.accept().await.unwrap();
+        let (stream, _) = newer_bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // Both write; only the older is read without a nudge, and at once.
+        let started = Instant::now();
+        env.journal(new, 1..2);
+        env.journal(old, 1..2);
+        assert_eq!(event(&next(&mut sessions).await), (old, 1));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (new, 1));
+        // With the older gone, the timer would read nobody: the newer still gets its nudges.
+        drop(older_bridge);
+        older.remove(&env.run).await;
+        sessions.refresh().await;
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        env.journal(new, 2..3);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (new, 2));
+    }
+
+    #[tokio::test]
+    async fn a_nudged_session_is_still_read_once_a_second() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        env.journal(journal, 0..1);
+        let registration = env.registration(4520, &[journal]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // A nudge that never comes: the record still arrives, on the safety net.
+        env.journal(journal, 1..2);
+        let started = Instant::now();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        let waited = started.elapsed();
+        assert!(waited < Duration::from_secs(3), "{waited:?}");
+    }
+
+    #[tokio::test]
+    async fn a_nudged_session_reads_its_new_journal_once_registered() {
+        let (one, two) = ("session-1-1.jsonl", "session-2-1.jsonl");
+        let env = Env::new();
+        env.journal(one, 0..1);
+        let registration = env.registration(4530, &[one]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // The terminal UI reconnects: its nudges for the new journal's first records came
+        // before the hub knew of that journal.
+        env.journal(two, 0..2);
+        env.registration(4530, &[one, two])
+            .write(&env.run)
+            .await
+            .unwrap();
+        sessions.refresh().await;
+        assert_eq!(event(&next(&mut sessions).await), (two, 0));
+        assert_eq!(event(&next(&mut sessions).await), (two, 1));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_bridge_line_is_passed_over_and_the_link_stays() {
+        // How a hub that predates a line takes it: `wrote` reached older hubs this way.
+        assert!(matches!(
+            parse_frame(br#"{"v":1,"type":"something_newer"}"#),
+            Ok(None)
+        ));
+        let env = Env::new();
+        let registration = env.registration(4540, &[]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        let state = json!({"phase": "idle", "queue": [], "queued": 0, "mode": "ask",
+            "approvals": []});
+        let lines = format!(
+            "{}\n{}\n",
+            json!({"v": 1, "type": "something_newer", "extra": [1, 2]}),
+            bridge_state_frame(&state)
+        );
+        write.write_all(lines.as_bytes()).await.unwrap();
+        assert!(matches!(
+            next(&mut sessions).await,
+            SessionUpdate::State { .. }
+        ));
+        assert!(sessions.linked("4540-1790000000"));
     }
 }

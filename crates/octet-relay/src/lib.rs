@@ -96,6 +96,9 @@ const CLOSE_WITHIN: Duration = Duration::from_secs(2);
 const MISSED_PONGS: u32 = 2;
 /// How long accepting waits after a failure (out of descriptors, say) before trying again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// The read buffer each WebSocket keeps. tungstenite's default, 128 KiB, is zero-filled before
+/// its first read and so stays resident: about 139 KiB a socket, 2.7 GiB at the socket ceiling.
+const READ_BUFFER: usize = 8 * 1024;
 /// How often addresses whose per-minute allowance is whole again are forgotten.
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// How often the relay logs its counts.
@@ -933,10 +936,18 @@ async fn upgrade(mut stream: TcpStream, key: &str, limits: &Limits) -> Option<So
         .await
         .ok()?
         .ok()?;
-    let config = WebSocketConfig::default()
-        .max_message_size(Some(limits.message_bytes))
-        .max_frame_size(Some(limits.message_bytes));
+    let config = socket_config(limits);
     Some(WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await)
+}
+
+/// How every WebSocket the relay accepts is set up: messages and frames capped at
+/// [`Limits::message_bytes`], and a read buffer of [`READ_BUFFER`]. A message longer than the
+/// buffer still arrives whole: the buffer grows to the message's length for it.
+fn socket_config(limits: &Limits) -> WebSocketConfig {
+    WebSocketConfig::default()
+        .read_buffer_size(READ_BUFFER)
+        .max_message_size(Some(limits.message_bytes))
+        .max_frame_size(Some(limits.message_bytes))
 }
 
 /// A close frame with `code` and `reason`.
@@ -1343,5 +1354,19 @@ async fn pass(
             Some(Err(WsError::Capacity(_))) => return SpliceEnd::Bad(side, TOO_BIG),
             Some(Err(_)) | None => return SpliceEnd::Gone(side),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_socket_keeps_an_8_kib_read_buffer_and_the_caps() {
+        let limits = Limits::default();
+        let config = socket_config(&limits);
+        assert_eq!(config.read_buffer_size, 8 * 1024);
+        assert_eq!(config.max_message_size, Some(limits.message_bytes));
+        assert_eq!(config.max_frame_size, Some(limits.message_bytes));
     }
 }

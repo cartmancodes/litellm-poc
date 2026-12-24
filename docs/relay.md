@@ -128,6 +128,10 @@ answer its challenge, and for a client to send its request; a ping every 20 seco
 connection that leaves two unanswered is dropped. Over a limit the newcomer is refused; an
 established splice is never dropped for one.
 
+Memory is what bounds a relay at its ceilings. Each socket keeps an 8 KiB read buffer, which grows
+only for a message longer than that: an idle socket costs about 18 KiB (measured on macOS), so
+20,000 sockets need about 360 MiB. Each spliced phone holds two sockets.
+
 ## Updating and rolling back
 
 Images are tagged with the commit they were built from; never deploy `latest`. To update, build
