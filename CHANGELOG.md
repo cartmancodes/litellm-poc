@@ -277,6 +277,24 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- An opencode or Antigravity tool update with megabytes of output is cut to
+  its 32 KiB preview before it is joined and compared with the last one, not
+  after: a 6 MiB update took about 4 ms and now takes 0.2 ms. The preview
+  and its cut marker are unchanged; an update whose preview is the same as
+  the last one is not shown again, even when output past the preview changed.
+- Streamed text that arrives in a burst is journaled and reported as fewer,
+  larger `text` events: deltas already waiting are joined, up to 32 KiB and
+  never across another event, and written to the journal with one write
+  before they are shown (a turn's end with a write of its own, so the text
+  before it is not held for its sync). A 3,000-delta reply took 3,004
+  journal records and 0.19 s of Octet's CPU; it now takes about 300 records
+  and a fifth of the CPU. `--rpc` writes every ready line with one write.
+- On macOS a turn's end no longer waits about 4 ms for the drive to empty its
+  cache. The journal's turn ends, its first record and its last are made
+  durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full flush,
+  so a queued prompt starts sooner (the 8th of 8 sent at once waited 27 ms
+  for its first text; it now waits about 3 ms). An Octet or system crash still cannot lose those records; a power
+  cut can now lose the last of them. Linux is unchanged.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of
@@ -399,6 +417,12 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- `protocol-gate --help` printed `flag requires value`. `--help` and `-h`
+  now print the usage line and every scenario with the engines that run it.
+- Antigravity reported the same skills list again after every mode change
+  (an identical `skills` event to the interface, `--rpc` and the phone hub).
+  It now reports a list only when it differs from the last one it reported
+  in the session.
 - What Octet said about an Antigravity subagent (its notice, and the `ask` and
   `accept-edits` descriptions) was false on 1.5.21. It is now true on every
   checked version: what the subagent must ask for in the mode comes to Octet

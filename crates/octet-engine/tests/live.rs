@@ -7138,6 +7138,52 @@ fn agy_scripted_turns(
     );
     agy_script(c, &steps)
 }
+#[tokio::test]
+async fn antigravity_reports_its_skills_again_only_when_they_change() {
+    let (_dir, mut c) = antigravity(serde_json::Value::Null);
+    let listing = |names: &[&str]| {
+        let listed: Vec<serde_json::Value> = names
+            .iter()
+            .map(|name| serde_json::json!({"name": name, "description": "A command"}))
+            .collect();
+        let update = serde_json::json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": "s1",
+            "update": {"sessionUpdate": "available_commands_update", "availableCommands": listed}}});
+        format!("echo '{update}'")
+    };
+    // Antigravity lists its commands again on every mode change, the same
+    // list each time until one changes.
+    let mut steps = agy_handshake();
+    let _ = write!(
+        steps[1],
+        "\n{}\n{}\n{}\n{}",
+        listing(&["review"]),
+        listing(&["review"]),
+        listing(&["review", "compact"]),
+        listing(&["review", "compact"])
+    );
+    steps.push(agy_reply(4, &serde_json::json!({"stopReason": "end_turn"})));
+    let (_script, _) = agy_script(&mut c, &steps);
+    let (handle, mut events, task) = spawn(c.clone());
+    let mut lists = Vec::new();
+    let mut prompted = false;
+    loop {
+        match next(&mut events).await {
+            Event::Skills(skills) => {
+                lists.push(skills.into_iter().map(|s| s.name).collect::<Vec<_>>());
+            }
+            Event::ModeChanged(_) if !prompted => {
+                prompted = true;
+                handle.send(Command::Prompt("hello".into())).unwrap();
+            }
+            Event::Finished { .. } => break,
+            Event::Error(error) => panic!("{error}"),
+            _ => {}
+        }
+    }
+    assert_eq!(lists, [vec!["review"], vec!["review", "compact"]]);
+    stop(&handle, task).await;
+}
 /// The text of the prompt request `frame`, when it is one text block.
 fn agy_prompt_text(frame: &serde_json::Value) -> &str {
     assert_eq!(frame["method"], "session/prompt", "{frame}");

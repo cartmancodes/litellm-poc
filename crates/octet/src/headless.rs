@@ -3,6 +3,7 @@
 use crate::args::{CliError, check_prompt_size};
 use octet_core::{
     Command, Config, Event, Mode, Outcome, Session, background::Background, event_json,
+    write_event_line,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -234,71 +235,55 @@ async fn drive_rpc(
     let mut state = RpcState::default();
     let mut background = Background::default();
     let code = loop {
-        if state.input_closed && !state.busy && state.waiting.is_empty() && !background.pending() {
+        if state.done(&background) {
             break i32::from(state.failed);
         }
-        tokio::select! {
-            () = background.grace_over() => {}
+        // What this wake-up writes, in order: one write and one flush.
+        let mut out = Vec::new();
+        let step = tokio::select! {
+            () = background.grace_over() => Step::Next,
             // A signal stops the session cleanly: the vendor is stopped and
             // the journal finished before exit.
-            _ = signals.interrupt.recv() => break INTERRUPTED,
-            _ = signals.terminate.recv() => break TERMINATED,
+            _ = signals.interrupt.recv() => Step::End(INTERRUPTED),
+            _ = signals.terminate.recv() => Step::End(TERMINATED),
             line = requests.recv(), if !state.input_closed => {
-                let Some(line) = line else {
+                if let Some(line) = line {
+                    state.request(session, compacts, line, &mut out)
+                } else {
                     state.input_closed = true;
                     for id in std::mem::take(&mut state.approvals) {
-                        send_or_report(session, Command::Answer { id, allow: false }).await?;
+                        send_or_report(session, Command::Answer { id, allow: false }, &mut out);
                     }
-                    continue;
-                };
-                match line.and_then(|line| parse(&line)) {
-                    Ok(Request::Quit) => break 0,
-                    Ok(Request::Interrupt) => session.handle.interrupt(),
-                    // An answer is for the approval waiting now: it must not
-                    // queue behind a prompt for the next turn.
-                    Ok(Request::Send(answer @ Command::Answer { .. })) if state.ready => {
-                        send_or_report(session, answer).await?;
-                    }
-                    Ok(Request::Send(Command::Compact)) if !compacts => {
-                        write_line(&event_json(&Event::Error(NO_COMPACT.into()))).await?;
-                    }
-                    Ok(Request::Send(_)) if state.waiting.len() >= RPC_WAITING => {
-                        let message = format!("Too many commands waiting ({RPC_WAITING})");
-                        write_line(&event_json(&Event::Error(message))).await?;
-                    }
-                    Ok(Request::Send(command)) => state.waiting.push_back(command),
-                    Err(message) => write_line(&event_json(&Event::Error(message))).await?,
+                    Step::Unflushed
                 }
             }
-            event = session.events.recv() => {
-                let Some(event) = event else {
-                    write_line(&event_json(&Event::Error(UNFINISHED.into()))).await?;
-                    break 1;
-                };
-                write_line(&event_json(&event)).await?;
-                background.track(&event, !state.busy);
-                match event {
-                    Event::Ready { .. } => state.ready = true,
-                    // A turn Claude started of its own runs like a prompt.
-                    Event::Started => state.busy = true,
-                    Event::Finished { outcome } => {
-                        state.busy = false;
-                        state.failed |= matches!(outcome, Outcome::Failed | Outcome::Other(_));
-                    }
-                    Event::Approval { id, .. } if state.input_closed => {
-                        send_or_report(session, Command::Answer { id, allow: false }).await?;
-                    }
-                    Event::Approval { id, .. } => state.approvals.push(id),
-                    Event::ApprovalClosed(id) => state.approvals.retain(|open| *open != id),
-                    Event::Stopped => break 1,
-                    _ => {}
-                }
-            }
+            event = session.events.recv() => state.events(session, &mut background, event, &mut out),
+        };
+        if matches!(step, Step::Next) {
+            state.flush(session, &mut out);
         }
-        state.flush(session).await?;
+        if !out.is_empty() {
+            write_out(&out).await?;
+        }
+        if let Step::End(code) = step {
+            break code;
+        }
     };
     Ok(code)
 }
+
+/// What the RPC loop does after one wake-up's work.
+enum Step {
+    /// Sends the waiting commands it can, and goes on.
+    Next,
+    /// Goes on.
+    Unflushed,
+    /// Exits with this code.
+    End(i32),
+}
+
+/// The most events one RPC wake-up writes.
+const RPC_BATCH: usize = 64;
 
 /// Why RPC refuses `compact` on the offline demo.
 const NO_COMPACT: &str = "The offline demo has no context to compact";
@@ -386,8 +371,92 @@ struct RpcState {
     failed: bool,
 }
 impl RpcState {
+    /// Whether the run is over: stdin has ended and nothing is left to do.
+    fn done(&self, background: &Background) -> bool {
+        self.input_closed && !self.busy && self.waiting.is_empty() && !background.pending()
+    }
+
+    /// Handles one command line from stdin; its lines go to `out`.
+    fn request(
+        &mut self,
+        session: &Session,
+        compacts: bool,
+        line: Result<String, String>,
+        out: &mut Vec<u8>,
+    ) -> Step {
+        match line.and_then(|line| parse(&line)) {
+            Ok(Request::Quit) => return Step::End(0),
+            Ok(Request::Interrupt) => session.handle.interrupt(),
+            // An answer is for the approval waiting now: it must not
+            // queue behind a prompt for the next turn.
+            Ok(Request::Send(answer @ Command::Answer { .. })) if self.ready => {
+                send_or_report(session, answer, out);
+            }
+            Ok(Request::Send(Command::Compact)) if !compacts => {
+                write_event_line(&Event::Error(NO_COMPACT.into()), out);
+            }
+            Ok(Request::Send(_)) if self.waiting.len() >= RPC_WAITING => {
+                let message = format!("Too many commands waiting ({RPC_WAITING})");
+                write_event_line(&Event::Error(message), out);
+            }
+            Ok(Request::Send(command)) => self.waiting.push_back(command),
+            Err(message) => write_event_line(&Event::Error(message), out),
+        }
+        Step::Next
+    }
+
+    /// Handles `event`, then each event already waiting behind it, up to
+    /// [`RPC_BATCH`] in all, as if each had had a wake-up of its own: the
+    /// waiting commands are sent after each, and they stop once the run is
+    /// over. Their lines go to `out`; `None` is a session that ended.
+    fn events(
+        &mut self,
+        session: &mut Session,
+        background: &mut Background,
+        mut event: Option<Event>,
+        out: &mut Vec<u8>,
+    ) -> Step {
+        let mut handled = 0;
+        loop {
+            let Some(next) = event.take() else {
+                write_event_line(&Event::Error(UNFINISHED.into()), out);
+                return Step::End(1);
+            };
+            write_event_line(&next, out);
+            background.track(&next, !self.busy);
+            match next {
+                Event::Ready { .. } => self.ready = true,
+                // A turn Claude started of its own runs like a prompt.
+                Event::Started => self.busy = true,
+                Event::Finished { outcome } => {
+                    self.busy = false;
+                    self.failed |= matches!(outcome, Outcome::Failed | Outcome::Other(_));
+                }
+                Event::Approval { id, .. } if self.input_closed => {
+                    send_or_report(session, Command::Answer { id, allow: false }, out);
+                }
+                Event::Approval { id, .. } => self.approvals.push(id),
+                Event::ApprovalClosed(id) => self.approvals.retain(|open| *open != id),
+                Event::Stopped => return Step::End(1),
+                _ => {}
+            }
+            self.flush(session, out);
+            handled += 1;
+            if handled == RPC_BATCH || self.done(background) {
+                break;
+            }
+            event = match session.events.try_recv() {
+                Ok(next) => Some(next),
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => None,
+            };
+        }
+        // The waiting commands were sent after each event.
+        Step::Unflushed
+    }
+
     /// Sends waiting commands in order, stopping at a prompt while one runs.
-    async fn flush(&mut self, session: &Session) -> Result<(), String> {
+    fn flush(&mut self, session: &Session, out: &mut Vec<u8>) {
         while self.ready {
             let prompt = self.waiting.front().is_some_and(Command::starts_turn);
             if prompt && self.busy {
@@ -396,21 +465,21 @@ impl RpcState {
             let Some(command) = self.waiting.pop_front() else {
                 break;
             };
-            if send_or_report(session, command).await? && prompt {
+            if send_or_report(session, command, out) && prompt {
                 self.busy = true;
             }
         }
-        Ok(())
     }
 }
 
-/// Sends `command`; whether it was accepted (a refusal is an error line).
-async fn send_or_report(session: &Session, command: Command) -> Result<bool, String> {
+/// Sends `command`; whether it was accepted (a refusal is an error line in
+/// `out`).
+fn send_or_report(session: &Session, command: Command, out: &mut Vec<u8>) -> bool {
     match session.handle.send(command) {
-        Ok(()) => Ok(true),
+        Ok(()) => true,
         Err(error) => {
-            write_line(&event_json(&Event::Error(error.to_string()))).await?;
-            Ok(false)
+            write_event_line(&Event::Error(error.to_string()), out);
+            false
         }
     }
 }

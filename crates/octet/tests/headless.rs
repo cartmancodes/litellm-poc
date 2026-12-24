@@ -299,7 +299,10 @@ struct Rpc {
 }
 impl Rpc {
     fn start() -> Self {
-        let (mut child, temp) = octet(&["--rpc"]);
+        Self::start_with(&["--rpc"])
+    }
+    fn start_with(args: &[&str]) -> Self {
+        let (mut child, temp) = octet(args);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let lines = octet_testkit::line_reader(stdout);
@@ -332,6 +335,71 @@ impl Rpc {
             .code()
             .unwrap_or(-1)
     }
+}
+
+#[test]
+fn rpc_reports_and_journals_a_burst_of_text_whole_in_fewer_events() {
+    let mut rpc = Rpc::start_with(&["--engine", "claude", "--rpc"]);
+    rpc.until(|e| e["type"] == "ready");
+    // 3,000 deltas of 100 characters, sent as fast as the fake can.
+    rpc.send(&json!({"type":"prompt","text":octet_testkit::scenario::DELTA_FLOOD}));
+    let mut texts = Vec::new();
+    loop {
+        let line = rpc.lines.recv_timeout(LIMIT).expect("no finished line");
+        let event: Value = serde_json::from_str(&line).unwrap();
+        assert_ne!(event["type"], "error", "{event}");
+        if event["type"] == "text" {
+            texts.push(event["data"].as_str().unwrap().to_owned());
+        }
+        if event["type"] == "finished" {
+            break;
+        }
+    }
+    rpc.send(&json!({"type":"quit"}));
+    let Rpc {
+        child,
+        stdin,
+        _temp: run,
+        ..
+    } = rpc;
+    drop(stdin);
+    let status = octet_testkit::wait_child(child, LIMIT).status;
+    assert_eq!(status.code(), Some(0));
+    let journal = std::fs::read_dir(run.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .unwrap();
+    let reply = "x".repeat(300_000);
+    assert_eq!(texts.concat(), reply);
+    assert!(texts.len() < 3000, "{} text events", texts.len());
+    let records: Vec<Value> = std::fs::read_to_string(journal)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let kinds: Vec<&str> = records
+        .iter()
+        .map(|record| record["type"].as_str().unwrap())
+        .collect();
+    let journaled: String = records
+        .iter()
+        .filter(|record| record["type"] == "text")
+        .map(|record| record["data"].as_str().unwrap())
+        .collect();
+    assert_eq!(journaled, reply);
+    // The stream's records keep their order: every text, then the turn's
+    // end, then the session's.
+    let first = kinds.iter().position(|kind| *kind == "text").unwrap();
+    let last = kinds.iter().rposition(|kind| *kind == "text").unwrap();
+    assert!(
+        kinds[first..=last].iter().all(|kind| *kind == "text"),
+        "{kinds:?}"
+    );
+    assert_eq!(last - first + 1, texts.len(), "one record per text event");
+    let finished = kinds.iter().position(|kind| *kind == "finished").unwrap();
+    assert!(finished > last, "{kinds:?}");
+    assert_eq!(kinds.last(), Some(&"stopped"), "{kinds:?}");
 }
 
 #[test]
@@ -655,7 +723,7 @@ fn print_says_when_the_session_ends_unfinished() {
         "--engine",
         "claude",
         "--print",
-        octet_testkit::scenario::DELTA_FLOOD,
+        octet_testkit::scenario::TOOL_FLOOD,
         "--output",
         "json",
     ]);

@@ -1009,6 +1009,7 @@ name = "octet-store"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "octet-proc",
  "octet-testkit",
  "serde_json",
  "tokio",
