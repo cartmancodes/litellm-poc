@@ -99,7 +99,7 @@ pub(crate) fn refresh_completion(app: &mut App) {
     }
     match composer::mention_at(app.composer.editor.text(), app.composer.editor.cursor()) {
         Some((start, query)) if start == completion.start => {
-            completion.items = match &app.composer.files {
+            completion.items = match &mut app.composer.files {
                 files::Files::Ready(index) => {
                     index.rank(query).into_iter().map(str::to_owned).collect()
                 }

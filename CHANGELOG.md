@@ -385,6 +385,9 @@ Claude Code and Codex CLIs.
 - A long draft in the prompt box no longer slows the screen while a reply
   streams: the draft is laid out again only when it, the cursor or the
   width changes, not on every frame.
+- The `@` popup keeps up in a large workspace: as the mention grows, each
+  key ranks only the files the mention matched before it, not all of up to
+  50,000. A deletion or a new mention ranks them all again.
 
 ### Fixed
 

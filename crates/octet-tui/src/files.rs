@@ -13,6 +13,9 @@ pub(crate) struct Index {
     lower: Vec<String>,
     /// The workspace had more than `LIMIT` files.
     pub capped: bool,
+    /// The last query ranked, lowercased, and the indices of the paths it
+    /// matched: a query that extends it can match only among those.
+    last: Option<(Vec<char>, Vec<usize>)>,
 }
 
 /// Where the session's index is.
@@ -49,25 +52,35 @@ impl Index {
             paths,
             lower,
             capped,
+            last: None,
         }
     }
     #[cfg(test)]
     pub(crate) fn from_paths(paths: Vec<String>) -> Index {
         Index::new(paths, false)
     }
-    pub(crate) fn rank(&self, query: &str) -> Vec<&str> {
+    /// The best `SHOWN` paths for `query`. A query that extends the last one
+    /// (more typed after it) scores only the paths the last one matched, as
+    /// its characters in order can match no others; any other query scores
+    /// every path.
+    pub(crate) fn rank(&mut self, query: &str) -> Vec<&str> {
         let query: Vec<char> = query.to_lowercase().chars().collect();
+        let candidates = match self.last.take() {
+            // Compared lowercased: a final sigma lowercases differently once
+            // a letter follows it.
+            Some((last, matched)) if query.starts_with(&last) => matched,
+            _ => (0..self.paths.len()).collect(),
+        };
         let mut scratch = Scratch::default();
-        let mut scored: Vec<((bool, usize), &str)> = self
-            .paths
-            .iter()
-            .zip(&self.lower)
-            .filter_map(|(path, lower)| {
-                scratch
-                    .score(lower, &query)
-                    .map(|score| (score, path.as_str()))
-            })
-            .collect();
+        let mut matched = Vec::new();
+        let mut scored: Vec<((bool, usize), &str)> = Vec::new();
+        for at in candidates {
+            if let Some(score) = scratch.score(&self.lower[at], &query) {
+                matched.push(at);
+                scored.push((score, self.paths[at].as_str()));
+            }
+        }
+        self.last = Some((query, matched));
         let order = |a: &((bool, usize), &str), b: &((bool, usize), &str)| {
             a.0.cmp(&b.0)
                 .then_with(|| a.1.len().cmp(&b.1.len()))
@@ -81,6 +94,12 @@ impl Index {
         scored.sort_by(order);
         scored.into_iter().map(|(_, path)| path).collect()
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Paths scored on this thread, for tests.
+    static SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether `query`'s characters appear in `text` in order. Taking each
@@ -109,6 +128,8 @@ impl Scratch {
     /// Lower is better: (outside the file name, gaps between matched
     /// characters). `lower` and `query` are already lowercase.
     fn score(&mut self, lower: &str, query: &[char]) -> Option<(bool, usize)> {
+        #[cfg(test)]
+        SCORED.set(SCORED.get() + 1);
         if query.is_empty() {
             return Some((false, 0));
         }
@@ -365,7 +386,7 @@ mod tests {
                 words.join("/") + ".rs"
             })
             .collect();
-        let index = Index::from_paths(paths.clone());
+        let mut index = Index::from_paths(paths.clone());
         for query in [
             "",
             "m",
@@ -380,6 +401,69 @@ mod tests {
             assert_eq!(index.rank(query), reference_rank(&paths, query), "{query}");
         }
     }
+    /// Paths whose lowercase holds `query`'s characters in order.
+    fn matching(paths: &[String], query: &str) -> usize {
+        let query: Vec<char> = query.to_lowercase().chars().collect();
+        paths
+            .iter()
+            .filter(|path| in_order(&path.to_lowercase(), &query))
+            .count()
+    }
+    #[test]
+    fn a_growing_query_scores_only_what_the_last_one_matched() {
+        let paths: Vec<String> = (0..50_000)
+            .map(|i| {
+                format!(
+                    "crates/module{}/src/sub{}/file_{i}_handler.rs",
+                    i % 40,
+                    i % 300
+                )
+            })
+            .collect();
+        let mut index = Index::from_paths(paths.clone());
+        let typed = "Module7sub13file";
+        let mut previous = String::new();
+        for end in 1..=typed.len() {
+            let query = &typed[..end];
+            SCORED.set(0);
+            let ranked: Vec<String> = index.rank(query).into_iter().map(str::to_owned).collect();
+            let scored = SCORED.get();
+            let bound = if end == 1 {
+                paths.len()
+            } else {
+                matching(&paths, &previous)
+            };
+            assert!(
+                scored <= bound,
+                "{query}: scored {scored}, last matched {bound}"
+            );
+            let mut fresh = Index::from_paths(paths.clone());
+            assert_eq!(ranked, fresh.rank(query), "{query}");
+            previous = query.to_owned();
+        }
+        assert!(matching(&paths, typed) < 1_000, "the query narrows");
+        // A deletion, or a query that does not extend the last, ranks from the full index.
+        for query in ["Module7sub13fil", "sub13", "handler"] {
+            SCORED.set(0);
+            let ranked: Vec<String> = index.rank(query).into_iter().map(str::to_owned).collect();
+            assert_eq!(SCORED.get(), paths.len(), "{query}");
+            let mut fresh = Index::from_paths(paths.clone());
+            assert_eq!(ranked, fresh.rank(query), "{query}");
+        }
+    }
+    #[test]
+    fn a_query_whose_lowercase_changes_as_it_grows_ranks_afresh() {
+        // A final sigma lowercases to ς, and to σ once a letter follows it.
+        let paths: Vec<String> = ["aς.rs", "aσb.rs", "aσ/b.rs", "ab.rs"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut index = Index::from_paths(paths.clone());
+        for query in ["a", "aΣ", "aΣb", "aΣ", "aς", "aσ"] {
+            let ranked: Vec<String> = index.rank(query).into_iter().map(str::to_owned).collect();
+            assert_eq!(ranked, reference_rank(&paths, query), "{query}");
+        }
+    }
     #[test]
     #[ignore = "timing; run with cargo test --release -p octet-tui -- --ignored"]
     fn ranking_fifty_thousand_paths_takes_under_25_ms() {
@@ -392,7 +476,7 @@ mod tests {
                 )
             })
             .collect();
-        let index = Index::from_paths(paths);
+        let mut index = Index::from_paths(paths);
         for query in ["m", "main", "handler_rs"] {
             // The best of three measures the code, not a busy moment.
             let took = (0..3)
@@ -417,7 +501,7 @@ mod tests {
     }
     #[test]
     fn file_name_matches_come_first_then_fewer_gaps_then_shorter_paths() {
-        let all = index(&[
+        let mut all = index(&[
             "lib/x.rs",
             "a/lib.rs",
             "xmainx_long_name.rs",
@@ -439,7 +523,7 @@ mod tests {
         assert_eq!(gaps("maxmain", "main"), Some(0));
         assert_eq!(gaps("m_a_i_n", "main"), Some(3));
         assert_eq!(gaps("nope", "main"), None);
-        let all = index(&["maxmain.rs", "mainly_long_name.rs"]);
+        let mut all = index(&["maxmain.rs", "mainly_long_name.rs"]);
         assert_eq!(all.rank("main")[0], "maxmain.rs", "no gaps, shorter");
     }
     #[test]
