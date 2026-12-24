@@ -378,6 +378,10 @@ Claude Code and Codex CLIs.
 - A streaming reply re-wraps only its last line on each update. A reply
   over 64 KiB drops its start in 16 KiB steps, so it may briefly show up
   to 80 KiB.
+- The phone app subscribes to the sessions it shows right behind its hello,
+  instead of waiting for the hub's welcome, so on every connect and every
+  return to the app a session's catch-up starts one round trip through the
+  relay sooner. Requests still wait for the welcome.
 
 ### Fixed
 

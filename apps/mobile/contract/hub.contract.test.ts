@@ -174,16 +174,23 @@ interface Identity {
   key: KeyPair;
 }
 
-/** `factory`'s sockets, each frame the hub sends noted on `wire` as the client takes it. */
-function tapped(factory: SocketFactory, wire: string[]): SocketFactory {
+/** `factory`'s sockets, each frame the hub sends noted on `wire` as the client takes it, and on
+ * `trace` every frame's type both ways, in order (`> hello` sent, `< welcome` taken). */
+function tapped(factory: SocketFactory, wire: string[], trace?: string[]): SocketFactory {
+  const typeOf = (text: string) => String((JSON.parse(text) as { type?: unknown }).type);
   return (url) => {
     const socket = factory(url);
+    const send = socket.send.bind(socket);
+    socket.send = (text) => {
+      send(text);
+      trace?.push(`> ${typeOf(text)}`);
+    };
     let handler = socket.onmessage;
     Object.defineProperty(socket, "onmessage", {
       configurable: true,
       get: () => handler,
       set: (fn: ((text: string) => void) | undefined) => {
-        handler = fn && ((text) => (wire.push(text), fn(text)));
+        handler = fn && ((text) => (wire.push(text), trace?.push(`< ${typeOf(text)}`), fn(text)));
       },
     });
     return socket;
@@ -192,14 +199,14 @@ function tapped(factory: SocketFactory, wire: string[]): SocketFactory {
 
 /** A client for the hub `identity.link` names, as `identity.key`, over relay sockets pushed on
  * `opened` (their close codes on `codes`, the frames the hub sent on `wire`). */
-function clientOf(identity: Identity, opened: WebSocket[], extra: { background?: boolean; codes?: number[]; wire?: string[] } = {}): HubClient {
+function clientOf(identity: Identity, opened: WebSocket[], extra: { background?: boolean; codes?: number[]; wire?: string[]; trace?: string[] } = {}): HubClient {
   const hubKey = fromHex(identity.link.hubKey) ?? new Uint8Array(0);
   const factory = secureSocketFactory({ hubKey, device: identity.key }, nodeSocketFactory(opened, extra.codes), random);
   return new HubClient({
     url: identity.link.relay,
     channel: identity.link.channel,
     key: identity.key,
-    factory: extra.wire ? tapped(factory, extra.wire) : factory,
+    factory: extra.wire ? tapped(factory, extra.wire, extra.trace) : factory,
     ...(extra.background ? { background: true } : {}),
   });
 }
@@ -392,6 +399,8 @@ run("the app's hub client against the real octet hub", () => {
   const batches: BatchItem[] = [];
   /** Every frame the hub sent the client, as text. */
   const wire: string[] = [];
+  /** Every frame's type both ways, in order: `> subscribe` sent, `< welcome` taken. */
+  const trace: string[] = [];
 
   const journal = (type: string, data: unknown): number => {
     const record = { format: "octet-preview-1", seq, type, data };
@@ -549,7 +558,7 @@ run("the app's hub client against the real octet hub", () => {
     await until("the pairing socket to close", () => pairingSocket?.readyState === WebSocket.CLOSED);
     expect((await control(sock(), { type: "status" })).devices).toBe(1);
 
-    client = clientOf(paired.identity, sockets, { wire });
+    client = clientOf(paired.identity, sockets, { wire, trace });
     client.onBatch((items) => batches.push(...items));
     client.start();
     await until("the client to be ready", () => client?.state === "ready");
@@ -611,10 +620,16 @@ run("the app's hub client against the real octet hub", () => {
     // The network drops: the client's socket is the one still open.
     for (const ws of sockets) if (ws.readyState === WebSocket.OPEN) ws.terminate();
     await until("the client to see it", () => client?.state !== "ready");
+    const traced = trace.length;
     journal("text", "while away"); // 5
     journal("text", "still away"); // 6
     await until("a new connection that is ready", () => sockets.length > connections && client?.state === "ready");
     await until("the missed events", () => eventSeqs().includes(6));
+    // The subscribe went right behind the hello, before the welcome, and the hub took it: the
+    // replay after the cursor came on that connection.
+    const again = trace.slice(traced);
+    expect(again.slice(0, 2)).toEqual(["> hello", "> subscribe"]);
+    expect(again.indexOf("> subscribe")).toBeLessThan(again.indexOf("< welcome"));
     await sleep(300); // anything repeated would arrive by now
     expect(eventSeqs()).toEqual([0, 1, 2, 3, 4, 5, 6]);
     // The hub sent nothing the client had already taken: every event it sent was one taken.

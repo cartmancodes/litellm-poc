@@ -100,8 +100,9 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
  * The phone's side of the hub protocol, with no React Native in it.
  *
  * `start()` connects through the relay to `<url>v1/phone/<channel>` (the socket runs the handshake
- * with the device key), says `hello`, and on `welcome` is `ready` and re-subscribes every wanted
- * session after its cursor. A lost connection reconnects with a
+ * with the device key), says `hello` and, right behind it, subscribes every wanted session after
+ * its cursor; on `welcome` it is `ready`, and only then are requests sent. A lost connection
+ * reconnects with a
  * jittered backoff (started over once a link has been ready for 10 s) until `stop()` (the app went to the background), which closes the socket
  * and leaves no timer behind. Only a `refused` with code `unpaired` or `revoked` forgets the
  * key and ends in the `unpaired` state; a closed socket never does, whatever its code (the relay's
@@ -142,6 +143,8 @@ export class HubClient {
   private cancelHandshake: (() => void) | null = null;
   /** When this connection said welcome; null before. */
   private readyAt: number | null = null;
+  /** This connection's hello has gone: a subscribe may follow it, before the welcome. */
+  private helloSent = false;
 
   private readonly pending = new Map<number, Pending>();
   private readonly subscribeFailedListeners = new Set<(session: string, refusal: Refusal) => void>();
@@ -174,7 +177,7 @@ export class HubClient {
     this.subscriptions = new Subscriptions({
       cursors: this.cursors,
       schedule: this.schedule,
-      ready: () => this.stateValue === "ready",
+      open: () => this.helloSent,
       send: (cmd) => this.send(cmd),
       queue: (item) => this.queue(item),
       failed: (session, refusal) => {
@@ -370,13 +373,20 @@ export class HubClient {
     socket.onopen = () => {
       if (this.socket !== socket || this.keyValue === null) return;
       this.setState("authenticating");
+      if (this.socket !== socket) return; // a listener stopped the client: this socket is closed
       // No token: the hub knows the phone by the key its handshake proved.
       const hello = { v: PROTOCOL_VERSION, type: "hello", req: this.nextReq++, ...(this.background ? { background: true } : {}) };
       try {
         socket.send(JSON.stringify(hello));
       } catch {
         this.lost(); // a channel that cannot take its hello is as good as dead
+        return;
       }
+      // The hub handles a connection's frames in order, so subscribes right behind the hello are
+      // handled once it knows the device: the replays start a round trip sooner than after the
+      // welcome. A hello it refuses closes the connection, and these go with it.
+      this.helloSent = true;
+      this.subscriptions.opened();
     };
     socket.onmessage = (text) => {
       if (this.socket === socket) this.handle(text);
@@ -409,6 +419,7 @@ export class HubClient {
     this.cancelHandshake = null;
     this.keepalive.stop();
     this.readyAt = null;
+    this.helloSent = false;
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -465,9 +476,7 @@ export class HubClient {
         this.setState("ready");
         // A listener may have stopped (and started) the client: the keepalive is this socket's only.
         if (this.socket === socket) this.keepalive.arm();
-        // It sends on whatever socket is up now, as it always has: after a stop, none, so nothing goes.
-        this.subscriptions.welcomed();
-        return;
+        return; // the wanted sessions were subscribed right behind the hello
       }
       case "paired":
       case "pair_code":

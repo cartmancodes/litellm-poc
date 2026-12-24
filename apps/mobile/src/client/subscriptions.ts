@@ -14,8 +14,10 @@ export interface SubscriptionsOptions {
   /** Where each session's stream has got to: a subscribe resumes after its cursor. */
   cursors: Cursors;
   schedule: Schedule;
-  /** The link said welcome: a subscribe may go. */
-  ready: () => boolean;
+  /** The socket can carry a subscribe: its hello has gone. The hub handles a connection's
+   * frames in order, so a subscribe behind the hello is handled once the device is known; a
+   * refused hello closes the connection, and the subscribes with it. */
+  open: () => boolean;
   /** Sends a command whose answer is not awaited; its req, or null when unsent. */
   send: (cmd: { type: string } & Record<string, unknown>) => number | null;
   /** Hands an item to the batch: the replayed mark. */
@@ -26,9 +28,9 @@ export interface SubscriptionsOptions {
 
 /**
  * Which sessions stream, on this connection and the next. A wanted session is subscribed after
- * its cursor as soon as the link is ready, and again after every welcome. A session already
- * subscribed on this connection is unsubscribed before a fresh subscribe, and the new subscribe
- * waits for that ack: the ack shares the hub's FIFO outbox with live events, so no event of the
+ * its cursor as soon as the link's hello has gone, and again right behind every hello, without
+ * waiting for the welcome. A session already subscribed on this connection is unsubscribed
+ * before a fresh subscribe, and the new subscribe waits for that ack: the ack shares the hub's FIFO outbox with live events, so no event of the
  * old subscription can follow it, and until then the session's frames are not taken.
  */
 export class Subscriptions {
@@ -55,7 +57,7 @@ export class Subscriptions {
       this.o.cursors.forget(session);
     }
     this.wanted.add(session);
-    if (!this.o.ready()) return;
+    if (!this.o.open()) return;
     if (this.isSettling(session)) return; // the ack of the unsubscribe sends it
     this.cancelRetry(session);
     if (this.live.has(session)) {
@@ -70,7 +72,7 @@ export class Subscriptions {
     if (!this.wanted.delete(session)) return;
     this.retries.delete(session);
     this.cancelRetry(session);
-    if (this.o.ready() && this.live.has(session)) this.sendUnsubscribe(session);
+    if (this.o.open() && this.live.has(session)) this.sendUnsubscribe(session);
   }
 
   /** Stops streaming `session` and drops its cursor, for a session that ended. */
@@ -79,8 +81,8 @@ export class Subscriptions {
     this.o.cursors.forget(session);
   }
 
-  /** The link said welcome: subscribes every wanted session, after its cursor. */
-  welcomed(): void {
+  /** The link's hello has gone: subscribes every wanted session, after its cursor. */
+  opened(): void {
     for (const session of this.wanted) this.sendSubscribe(session);
   }
 
@@ -142,7 +144,7 @@ export class Subscriptions {
         this.o.schedule(() => {
           this.retryTimers.delete(session);
           const idle = !this.live.has(session) && !this.isSettling(session);
-          if (this.o.ready() && this.wanted.has(session) && idle) this.sendSubscribe(session);
+          if (this.o.open() && this.wanted.has(session) && idle) this.sendSubscribe(session);
         }, SUBSCRIBE_RETRY_MS),
       );
       return;
@@ -167,7 +169,7 @@ export class Subscriptions {
     this.settling.delete(req);
     // Another unsubscribe of the same session may still be out: it stays settling until that is in.
     if (![...this.settling.values()].includes(session)) this.settlingSessions.delete(session);
-    if (this.o.ready() && this.wanted.has(session) && !this.isSettling(session)) {
+    if (this.o.open() && this.wanted.has(session) && !this.isSettling(session)) {
       this.sendSubscribe(session);
     }
     return true;

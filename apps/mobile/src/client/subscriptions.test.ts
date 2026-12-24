@@ -19,8 +19,8 @@ interface Rig {
   sent: Sent[];
   queued: BatchItem[];
   failed: [string, Refusal][];
-  /** The link is ready. */
-  ready: boolean;
+  /** The link's hello has gone. */
+  open: boolean;
   /** False is a socket that cannot take a command. */
   canSend: boolean;
 }
@@ -29,11 +29,11 @@ function rig(saved: Record<string, Cursor> = {}): Rig {
   const clock = new FakeClock();
   const cursors = new Cursors(saved);
   let next = 1;
-  const r: Rig = { subs: undefined as unknown as Subscriptions, clock, cursors, sent: [], queued: [], failed: [], ready: true, canSend: true };
+  const r: Rig = { subs: undefined as unknown as Subscriptions, clock, cursors, sent: [], queued: [], failed: [], open: true, canSend: true };
   r.subs = new Subscriptions({
     cursors,
     schedule: clock.schedule,
-    ready: () => r.ready,
+    open: () => r.open,
     send: (cmd) => {
       if (!r.canSend) return null;
       const req = next++;
@@ -56,14 +56,14 @@ const reqOf = (r: Rig, type: string, nth = -1): number => {
 const refusal = (req: number, code: RefusalCode | null = "invalid") => ({ v: 1 as const, type: "refused" as const, req, code, reason: `no: ${code}` });
 
 describe("Subscriptions", () => {
-  it("a session wanted while not ready is subscribed at the welcome, after its cursor", () => {
+  it("a session wanted before the hello is subscribed right behind it, after its cursor", () => {
     const r = rig({ s1: { journal: "a", seq: 9 } });
-    r.ready = false;
+    r.open = false;
     r.subs.want("s1", false);
     r.subs.want("s2", false);
     expect(r.sent).toEqual([]);
-    r.ready = true;
-    r.subs.welcomed();
+    r.open = true;
+    r.subs.opened();
     expect(r.sent).toEqual([
       { type: "subscribe", session: "s1", after: { journal: "a", seq: 9 }, req: 1 },
       { type: "subscribe", session: "s2", req: 2 },
@@ -139,7 +139,7 @@ describe("Subscriptions", () => {
     const r = rig();
     r.subs.want("s1", false);
     r.subs.want("s1", true); // the first unsubscribe
-    r.subs.welcomed(); // subscribes every wanted session, settling or not
+    r.subs.opened(); // subscribes every wanted session, settling or not
     r.subs.drop("s1"); // the second unsubscribe
     expect(sentOf(r, "unsubscribe")).toHaveLength(2);
     r.subs.acked(reqOf(r, "unsubscribe", 0));
@@ -208,15 +208,15 @@ describe("Subscriptions", () => {
     expect(r.failed).toEqual([]);
   });
 
-  it("a retry waits for a link that is ready, and is dropped with the session", () => {
+  it("a retry waits for a link whose hello has gone, and is dropped with the session", () => {
     const r = rig();
     r.subs.want("s1", false);
     r.subs.refused(refusal(reqOf(r, "subscribe"), "rate_limited"));
-    r.ready = false;
+    r.open = false;
     r.clock.advance(5_000);
     expect(sentOf(r, "subscribe")).toHaveLength(1);
 
-    r.ready = true;
+    r.open = true;
     r.subs.want("s1", false);
     r.subs.refused(refusal(reqOf(r, "subscribe"), "rate_limited"));
     r.subs.drop("s1");
@@ -258,7 +258,7 @@ describe("Subscriptions", () => {
     expect(r.subs.acked(reqOf(r, "unsubscribe"))).toBe(false);
     expect(r.subs.takes("s2")).toBe(true);
     expect(r.sent).toHaveLength(before);
-    r.subs.welcomed();
+    r.subs.opened();
     expect(r.sent.slice(before).map((c) => [c.type, c.session])).toEqual([
       ["subscribe", "s1"],
       ["subscribe", "s2"],
