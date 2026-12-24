@@ -30,8 +30,9 @@ export interface SubscriptionsOptions {
  * Which sessions stream, on this connection and the next. A wanted session is subscribed after
  * its cursor as soon as the link's hello has gone, and again right behind every hello, without
  * waiting for the welcome. A session already subscribed on this connection is unsubscribed
- * before a fresh subscribe, and the new subscribe waits for that ack: the ack shares the hub's FIFO outbox with live events, so no event of the
- * old subscription can follow it, and until then the session's frames are not taken.
+ * before a fresh subscribe, and the new subscribe waits for that ack: the ack shares the hub's
+ * FIFO outbox with live events, so no event of the old subscription can follow it, and until
+ * then the session's frames are not taken.
  */
 export class Subscriptions {
   private readonly o: SubscriptionsOptions;

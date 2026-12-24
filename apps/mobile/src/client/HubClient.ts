@@ -106,16 +106,16 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
  * `start()` connects through the relay to `<url>v1/phone/<channel>` (the socket runs the handshake
  * with the device key), says `hello` and, right behind it, subscribes every wanted session after
  * its cursor; on `welcome` it is `ready`, and only then are requests sent. A lost connection
- * reconnects with a
- * jittered backoff (started over once a link has been ready for 10 s) until `stop()` (the app went to the background), which closes the socket
- * and leaves no timer behind. Only a `refused` with code `unpaired` or `revoked` forgets the
- * key and ends in the `unpaired` state; a closed socket never does, whatever its code (the relay's
- * 4404 for a Mac it has no hub for is `offline`).
+ * reconnects with a jittered backoff (started over once a link has been ready for 10 s) until
+ * `stop()` (the app went to the background), which closes the socket and leaves no timer
+ * behind. Only a `refused` with code `unpaired` or `revoked` forgets the key and ends in the
+ * `unpaired` state; a closed socket never does, whatever its code (the relay's 4404 for a Mac it
+ * has no hub for is `offline`).
  *
  * Frames reach `onBatch` listeners in order, at most once per 50 ms (`batchMs`; at 0, each as it
- * is taken). A session's events are
- * deduplicated by `(journal, seq)`. `subscribed` frames are passed on as they come, so a
- * consumer sees `from: "start"` (a reset) in its place in the stream.
+ * is taken). A session's events are deduplicated by `(journal, seq)`. `subscribed` frames are
+ * passed on as they come, so a consumer sees `from: "start"` (a reset) in its place in the
+ * stream.
  *
  * While ready, the channel's encrypted ping goes out after 25 s of quiet; no pong within 10 s takes
  * the link for dead, as a request timeout does. Pings are the channel's: they are never frames,
