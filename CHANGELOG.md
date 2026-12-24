@@ -306,16 +306,18 @@ Claude Code and Codex CLIs.
   if the phone were away: about 5 seconds after the approval. A phone that
   answers gets nothing, as before. That ping counts as the connection's
   regular one, so such a phone is let go 20 seconds after it.
-- A phone sees transcript events, the end of a turn and a closed approval as
-  soon as the session journals them, not up to 100 ms later (a median of
-  about 47 ms before). The terminal UI tells the hub each time its journal
-  grew, and the hub reads it then; a session that has said so is read on the
-  timer only once a second, as a safety net, so an idle hub with many
-  sessions does less. The records a session writes as it stops, which it
-  does not report, are read when its link closes and once more as the hub
-  lets the session go; on `/new` or a model switch, within that second. A
-  hub from before this ignores the new line, and a terminal UI from before
-  it is read every 100 ms, as before.
+- A phone sees transcript events, the end of a turn and a closed approval
+  sooner: at once for an event after a quiet spell, and within 25 ms while
+  a session streams (a median of about 47 ms before). The terminal UI tells
+  the hub each time its journal grew, and the hub reads it then, or, when it
+  read that session less than 25 ms before, as those 25 ms end: a stream is
+  read about 40 times a second at most, not once per record. A session that
+  has said so is read on the timer only once a second, as a safety net, so
+  an idle hub with many sessions does less. The records a session writes as
+  it stops, which it does not report, are read when its link closes and once
+  more as the hub lets the session go; on `/new` or a model switch, within
+  that second. A hub from before this ignores the new line, and a terminal
+  UI from before it is read every 100 ms, as before.
 - The relay holds about 18 KiB per WebSocket, down from about 139 KiB: each
   socket keeps an 8 KiB read buffer instead of 128 KiB, so 20,000 sockets fit
   in about 360 MiB instead of 2.7 GiB. Messages up to the 66,560-byte cap

@@ -63,7 +63,7 @@ use tokio::{
     },
     sync::mpsc,
     task::AbortHandle,
-    time::{Instant, Interval, MissedTickBehavior, interval_at, timeout},
+    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 
 /// How often a session's journals are read for new records while its bridge does not say when
@@ -72,6 +72,11 @@ const TAIL_EVERY: Duration = Duration::from_millis(100);
 /// How often a session whose bridge says when it wrote is read all the same: a safety net, in
 /// case a nudge goes missing. Its nudges are what bring its records.
 const NUDGED_EVERY: Duration = Duration::from_secs(1);
+/// The least time from the start of one read of a session's journals to the read a nudge asks
+/// for. A read costs about 0.25 ms of hub CPU: one per record, at 100 records a second, took 3 %
+/// of a core (0.6 % before nudges), so while a session streams its nudges are read at most this
+/// often, the last of a burst included. A nudge after a quiet spell is read at once.
+const NUDGE_GAP: Duration = Duration::from_millis(25);
 /// How long a bridge gets to accept a connection.
 const CONNECT_WITHIN: Duration = Duration::from_millis(500);
 /// How long one write to a bridge may take before the bridge is let go.
@@ -397,16 +402,37 @@ struct Live {
     /// Its bridge has sent a `wrote` line: it says when the journal grew, so the timer reads it
     /// only as a safety net ([`NUDGED_EVERY`]).
     nudges: bool,
-    /// A nudge came, or the journals changed, and the tails have not been read since.
+    /// The journals or the link changed, the link closed, or a read stopped at `READ_CAP`, and
+    /// the tails have not been read since: they are read at once.
     due: bool,
+    /// A nudge came and the tails have not been read since: they are read once [`NUDGE_GAP`]
+    /// has gone by since the last read began.
+    nudged: bool,
     /// When the tails were last read.
     read_at: Option<Instant>,
+    /// How many times its tails were read, for tests.
+    #[cfg(test)]
+    reads: u64,
 }
 
 impl Live {
     /// Whether its records come by nudge: its bridge sends `wrote`, and it is linked.
     fn nudging(&self) -> bool {
         self.nudges && self.link.is_some()
+    }
+
+    /// When a waiting nudge's gap ends: [`NUDGE_GAP`] after the last read began. None when no
+    /// nudge waits, or the tails were never read.
+    fn gap_end(&self) -> Option<Instant> {
+        self.read_at
+            .filter(|_| self.nudged)
+            .map(|at| at + NUDGE_GAP)
+    }
+
+    /// Whether its tails are to be read at `now`: something made it due, or a nudge waits and
+    /// its gap has ended.
+    fn ready(&self, now: Instant) -> bool {
+        self.due || (self.nudged && self.gap_end().is_none_or(|end| end <= now))
     }
 
     /// The state's phase; none while there is no state.
@@ -508,6 +534,9 @@ pub(crate) struct Sessions {
     /// How many seeds run at once, for tests.
     #[cfg(test)]
     seeding: std::sync::Arc<Gauge>,
+    /// How many times [`next`](Self::next) woke from its wait, for tests.
+    #[cfg(test)]
+    wakes: u64,
 }
 
 /// How many of something run at once, and the most that ever did.
@@ -550,6 +579,8 @@ impl Sessions {
             links: 0,
             #[cfg(test)]
             seeding: std::sync::Arc::default(),
+            #[cfg(test)]
+            wakes: 0,
         }
     }
 
@@ -638,7 +669,10 @@ impl Sessions {
                         facts: Facts::default(),
                         nudges: false,
                         due: false,
+                        nudged: false,
                         read_at: None,
+                        #[cfg(test)]
+                        reads: 0,
                     });
                     changed = true;
                 }
@@ -887,18 +921,25 @@ impl Sessions {
         self.find(id).is_some_and(|live| live.link.is_some())
     }
 
-    /// The next thing that happened. A session whose bridge nudged is read at once; the rest are
-    /// read on a timer: every [`TAIL_EVERY`] while any session's bridge does not nudge, every
-    /// [`NUDGED_EVERY`] once all do. Cancel-safe: nothing is lost if the future is dropped.
+    /// The next thing that happened. A session whose bridge nudged is read at once, or, when its
+    /// last read began less than [`NUDGE_GAP`] ago, as that gap ends; one that is due otherwise
+    /// (its link closed or changed, its journals changed, a read stopped at the cap) is read at
+    /// once. The rest are read on a timer: every [`TAIL_EVERY`] while any session's bridge does
+    /// not nudge, every [`NUDGED_EVERY`] once all do. Cancel-safe: nothing is lost if the future
+    /// is dropped.
     pub(crate) async fn next(&mut self) -> SessionUpdate {
         loop {
             if let Some(update) = self.pending.pop_front() {
                 return update;
             }
-            if let Some(live) = self.live.iter_mut().find(|live| live.due) {
-                read_tails(live, &mut self.pending, Instant::now()).await;
+            let now = Instant::now();
+            if let Some(live) = self.live.iter_mut().find(|live| live.ready(now)) {
+                read_tails(live, &mut self.pending, now).await;
                 continue;
             }
+            // When the first waiting nudge may be read; every such time is still ahead, since a
+            // session whose gap has ended was read above.
+            let gap_end = self.live.iter().filter_map(Live::gap_end).min();
             let every = if self.live.iter().all(Live::nudging) {
                 self.nudged_every
             } else {
@@ -920,6 +961,11 @@ impl Sessions {
             tokio::select! {
                 Some(inbound) = self.updates.recv() => self.take(inbound),
                 _ = tick.tick() => self.poll_tails(every).await,
+                () = sleep_until(gap_end.unwrap_or(now)), if gap_end.is_some() => {}
+            }
+            #[cfg(test)]
+            {
+                self.wakes += 1;
             }
         }
     }
@@ -956,7 +1002,7 @@ impl Sessions {
             }
             Frame::Wrote => {
                 live.nudges = true;
-                live.due = true;
+                live.nudged = true;
                 return;
             }
             Frame::Reply {
@@ -1227,7 +1273,12 @@ async fn read_tails(live: &mut Live, pending: &mut VecDeque<SessionUpdate>, now:
     // A read stops at `READ_CAP`: what is left is read next, without waiting for a nudge.
     live.due = live.tail.as_ref().is_some_and(Tail::behind)
         || live.previous.iter().any(|previous| previous.tail.behind());
+    live.nudged = false;
     live.read_at = Some(now);
+    #[cfg(test)]
+    {
+        live.reads += 1;
+    }
 }
 
 /// Moves `live`'s tail to the newest of `journals`. What the old journal has left is emitted
@@ -2108,7 +2159,9 @@ mod tests {
             facts: Facts::default(),
             nudges: false,
             due: false,
+            nudged: false,
             read_at: None,
+            reads: 0,
         }
     }
 
@@ -3094,6 +3147,144 @@ mod tests {
         let waited = started.elapsed();
         assert!(waited > Duration::ZERO, "read on the nudge, not the timer");
         assert!(waited <= NUDGED_EVERY, "{waited:?}");
+    }
+
+    /// A session `pid` linked with journal `name` (record 0 in it), whose bridge has nudged once
+    /// and been read; the safety net never comes round. Time is paused from here: it moves only
+    /// when the hub or the test waits on a timer.
+    async fn nudging_and_paused(
+        env: &Env,
+        pid: u32,
+        name: &str,
+    ) -> (Sessions, UnixListener, OwnedReadHalf, OwnedWriteHalf) {
+        env.journal(name, 0..1);
+        let registration = env.registration(pid, &[name]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        tokio::time::pause();
+        (sessions, bridge, read, write)
+    }
+
+    /// Writes records 1 to 100 to `name` 1 ms apart, a nudge behind each, and takes the hub's
+    /// updates until the last record comes: when each record came, and when the last nudge went.
+    async fn burst(
+        env: &Env,
+        name: &str,
+        sessions: &mut Sessions,
+        write: &mut OwnedWriteHalf,
+    ) -> (Vec<(Instant, u64)>, Instant) {
+        let writer = async {
+            // Paced from one start, so a timer's rounding up to the next millisecond does not
+            // stretch the burst.
+            let start = Instant::now();
+            for seq in 1..=100 {
+                tokio::time::sleep_until(start + Duration::from_millis(seq - 1)).await;
+                env.journal(name, seq..seq + 1);
+                write.write_all(wrote().as_bytes()).await.unwrap();
+            }
+            Instant::now()
+        };
+        let taker = async {
+            let mut came = Vec::new();
+            while came.last().is_none_or(|&(_, seq)| seq < 100) {
+                let update = next(sessions).await;
+                came.push((Instant::now(), event(&update).1));
+            }
+            came
+        };
+        tokio::join!(taker, writer)
+    }
+
+    #[tokio::test]
+    async fn a_nudge_after_a_quiet_spell_is_read_at_once() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        let (mut sessions, _bridge, _read, mut write) =
+            nudging_and_paused(&env, 4524, journal).await;
+        tokio::time::advance(NUDGE_GAP * 4).await;
+        let started = Instant::now();
+        env.journal(journal, 1..2);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        assert_eq!(
+            started.elapsed(),
+            Duration::ZERO,
+            "an isolated nudge waited"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_nudges_is_read_every_gap_and_its_last_record_comes_within_one() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        let (mut sessions, _bridge, _read, mut write) =
+            nudging_and_paused(&env, 4525, journal).await;
+        tokio::time::advance(NUDGE_GAP * 4).await;
+        let reads = sessions.live[0].reads;
+        let (came, last_nudge) = burst(&env, journal, &mut sessions, &mut write).await;
+        let seqs: Vec<u64> = came.iter().map(|&(_, seq)| seq).collect();
+        assert_eq!(seqs, (1..=100).collect::<Vec<_>>());
+        let read = sessions.live[0].reads - reads;
+        let mut times: Vec<Instant> = came.iter().map(|&(at, _)| at).collect();
+        times.dedup();
+        assert!(read <= 6, "{read} reads for 100 nudges over 100 ms");
+        assert!(times.len() <= 6, "records came at {} times", times.len());
+        // The last nudge's read is the gap's trailing edge: no further nudge, no tick.
+        let last = came.last().unwrap().0;
+        assert!(last - last_nudge <= NUDGE_GAP, "{:?}", last - last_nudge);
+    }
+
+    #[tokio::test]
+    async fn a_link_that_closes_inside_the_gap_is_read_at_once() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        let (mut sessions, _bridge, read, mut write) =
+            nudging_and_paused(&env, 4526, journal).await;
+        tokio::time::advance(NUDGE_GAP * 4).await;
+        env.journal(journal, 1..2);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        // Inside the gap: a last record and its nudge, then the link closes.
+        tokio::time::advance(NUDGE_GAP / 5).await;
+        env.journal(journal, 2..3);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let started = Instant::now();
+        drop((read, write));
+        let mut updates = vec![next(&mut sessions).await, next(&mut sessions).await];
+        assert_eq!(
+            started.elapsed(),
+            Duration::ZERO,
+            "the close waited for the gap"
+        );
+        updates.retain(|update| *update != SessionUpdate::Changed);
+        assert_eq!(updates.len(), 1, "{updates:?}");
+        assert_eq!(event(&updates[0]), (journal, 2));
+    }
+
+    #[tokio::test]
+    async fn after_a_burst_nothing_wakes_the_hub_until_the_tick() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        let (mut sessions, _bridge, _read, mut write) =
+            nudging_and_paused(&env, 4527, journal).await;
+        tokio::time::advance(NUDGE_GAP * 4).await;
+        burst(&env, journal, &mut sessions, &mut write).await;
+        let (wakes, reads) = (sessions.wakes, sessions.live[0].reads);
+        // Real time again, so a hub that spins cannot hold the clock still.
+        tokio::time::resume();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        assert_eq!(sessions.wakes - wakes, 0, "the hub woke with nothing due");
+        assert_eq!(sessions.live[0].reads - reads, 0, "a read with nothing due");
     }
 
     #[tokio::test]
