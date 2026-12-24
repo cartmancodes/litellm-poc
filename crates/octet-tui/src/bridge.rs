@@ -1,8 +1,10 @@
 //! The bridge: shares this terminal UI's session with a hub over a private Unix socket. It lives
 //! across reconnects, keeps its registration in the run directory up to date, and sends `state`
-//! and `catalog` frames to every connected hub. It never makes the interface wait: each hub has
-//! a bounded queue, and one that falls behind is disconnected. A bridge that cannot start or
-//! breaks turns itself off with one note; the interface goes on.
+//! and `catalog` frames to every connected hub, and a `wrote` line when vendor events it took are
+//! in the journal, so the hub reads the journal then rather than on its timer. It never makes the
+//! interface wait: each hub has a bounded queue, and one that falls behind is disconnected; at
+//! most one `wrote` waits per hub, outside that queue. A bridge that cannot start or breaks turns
+//! itself off with one note; the interface goes on.
 use crate::{
     Action, Exit,
     app::{APPROVAL_ARM, App, CANCELLING, ConnPhase, StatusKind},
@@ -21,6 +23,10 @@ use serde_json::{Value, json};
 use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -29,7 +35,7 @@ use tokio::{
         UnixListener, UnixStream,
         unix::{OwnedReadHalf, OwnedWriteHalf},
     },
-    sync::{mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     task::{AbortHandle, JoinHandle},
 };
 
@@ -77,10 +83,13 @@ pub(crate) struct Remote {
     pub(crate) command: BridgeCommand,
 }
 
-/// One connected hub: the queue its writer drains, and its tasks.
+/// One connected hub: the queue its writer drains, the nudge it writes as a `wrote` line, and
+/// its tasks.
 struct Peer {
     id: u64,
     lines: mpsc::Sender<String>,
+    /// The nudge the writer sends next, if one waits.
+    wrote: Arc<Nudge>,
     reader: AbortHandle,
     writer: AbortHandle,
 }
@@ -92,15 +101,41 @@ impl Peer {
         let (lines, queue) = mpsc::channel(PEER_QUEUE);
         // Dropped when the reader ends, however it ends: the writer then closes the link.
         let (reading, reader_gone) = oneshot::channel::<()>();
-        let writer = tokio::spawn(write_peer(write, queue, reader_gone)).abort_handle();
+        let wrote = Arc::new(Nudge::default());
+        let nudges = Arc::clone(&wrote);
+        let writer = tokio::spawn(write_peer(write, queue, nudges, reader_gone)).abort_handle();
         let reader = tokio::spawn(read_peer(read, id, lines.clone(), commands, reading));
         let reader = reader.abort_handle();
         Self {
             id,
             lines,
+            wrote,
             reader,
             writer,
         }
+    }
+}
+
+/// A `wrote` line waiting for one hub: at most one, however many vendor events come before its
+/// writer takes it.
+#[derive(Default)]
+struct Nudge {
+    waiting: AtomicBool,
+    ready: Notify,
+}
+
+impl Nudge {
+    /// Asks for a `wrote` line, unless one already waits.
+    fn give(&self) {
+        if !self.waiting.swap(true, Ordering::AcqRel) {
+            self.ready.notify_one();
+        }
+    }
+
+    /// Waits for a nudge and takes it: one given from here on asks for another line.
+    async fn take(&self) {
+        self.ready.notified().await;
+        self.waiting.store(false, Ordering::Release);
     }
 }
 
@@ -112,13 +147,15 @@ impl Drop for Peer {
     }
 }
 
-/// Writes queued lines until the queue closes, the hub goes, or a write stalls. Once the hub's
-/// reader has ended (it went, or sent a line over the limit), the lines already queued, such as
-/// that refusal, are written and the connection closes, so the hub knows to connect again rather
-/// than send commands nobody reads.
+/// Writes queued lines until the queue closes, the hub goes, or a write stalls, and a `wrote`
+/// line for a nudge once the lines queued before it are out. Once the hub's reader has ended (it
+/// went, or sent a line over the limit), the lines already queued, such as that refusal, are
+/// written and the connection closes, so the hub knows to connect again rather than send
+/// commands nobody reads.
 async fn write_peer(
     mut write: OwnedWriteHalf,
     mut queue: mpsc::Receiver<String>,
+    nudges: Arc<Nudge>,
     mut reader_gone: oneshot::Receiver<()>,
 ) {
     let send = async |write: &mut OwnedWriteHalf, line: String| {
@@ -140,6 +177,11 @@ async fn write_peer(
             line = queue.recv() => {
                 let Some(line) = line else { return };
                 if !send(&mut write, line).await {
+                    return;
+                }
+            }
+            () = nudges.take() => {
+                if !send(&mut write, frame_line(&protocol::bridge_wrote_frame())).await {
                     return;
                 }
             }
@@ -918,6 +960,19 @@ impl Bridge {
                 live.broadcast(&line);
                 live.catalog = Some(line);
             }
+        }
+    }
+
+    /// The vendor events the interface just took are in the journal (the session writes each
+    /// before it hands it over): tells every hub to read it now. Never waits: a hub that has a
+    /// nudge waiting gets no second one, and a nudge never fills a hub's queue.
+    pub(crate) fn wrote(&mut self) {
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        live.adopt_arrivals();
+        for peer in &live.peers {
+            peer.wrote.give();
         }
     }
 
@@ -2034,5 +2089,82 @@ mod tests {
                 "{name} has an unknown {key}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_hub_is_nudged_once_however_many_writes_wait() {
+        let temp = octet_testkit::TempDir::new("octet-bridge-wrote");
+        let dir = temp.path().to_path_buf();
+        let mut bridge = Bridge::start(&dir, true, None).await;
+        let (app, config) = demo();
+        bridge.connected(&app, &config, &dir.join("j.jsonl")).await;
+        let regs = registrations(&run_dir(&dir)).await;
+        let (mut lines, _write) = connect(&regs[0].socket).await;
+        let _ = first_line(&mut bridge, &app, &mut lines).await;
+        let _ = next_line(&mut lines).await;
+        // A burst of vendor events between two looks of the hub's writer: one line.
+        for _ in 0..100 {
+            bridge.wrote();
+        }
+        let sent: Value = serde_json::from_str(&next_line(&mut lines).await).unwrap();
+        assert_eq!(sent, protocol::bridge_wrote_frame());
+        assert_eq!(sent, json!({"v": 1, "type": "wrote"}));
+        let more = timeout(Duration::from_millis(200), lines.next_line()).await;
+        assert!(more.is_err(), "one nudge for the burst: {more:?}");
+        // The next burst nudges again.
+        bridge.wrote();
+        let sent: Value = serde_json::from_str(&next_line(&mut lines).await).unwrap();
+        assert_eq!(sent["type"], "wrote");
+        bridge.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_nudge_never_waits_for_a_hub_or_lets_it_go() {
+        let temp = octet_testkit::TempDir::new("octet-bridge-wrote-slow");
+        let dir = temp.path().to_path_buf();
+        let mut bridge = Bridge::start(&dir, true, None).await;
+        let (mut app, config) = demo();
+        bridge.connected(&app, &config, &dir.join("j.jsonl")).await;
+        let regs = registrations(&run_dir(&dir)).await;
+        let (mut lines, _write) = connect(&regs[0].socket).await;
+        let _ = first_line(&mut bridge, &app, &mut lines).await;
+        let _ = next_line(&mut lines).await;
+        // The hub reads nothing while the interface takes event after event.
+        let burst = async {
+            for _ in 0..100_000 {
+                bridge.wrote();
+                tokio::task::yield_now().await;
+            }
+        };
+        timeout(Duration::from_secs(10), burst)
+            .await
+            .expect("a nudge never waits for a hub");
+        assert_eq!(bridge.live.as_ref().map(|live| live.peers.len()), Some(1));
+        // The hub is still there for the next state, behind the nudges it was written.
+        app.composer
+            .queue
+            .push_back(crate::vendor::Prompt::plain("next thing".into()));
+        bridge.publish(&app);
+        let state = timeout(Duration::from_secs(10), async {
+            loop {
+                let line: Value = serde_json::from_str(&next_line(&mut lines).await).unwrap();
+                if line["type"] == "state" {
+                    return line;
+                }
+                assert_eq!(line["type"], "wrote");
+            }
+        })
+        .await
+        .expect("the state follows the nudges");
+        assert_eq!(state["state"]["queue"], json!(["next thing"]));
+        bridge.stop().await;
+    }
+
+    #[tokio::test]
+    async fn an_off_bridge_takes_a_nudge_quietly() {
+        let temp = octet_testkit::TempDir::new("octet-bridge-wrote-off");
+        let mut bridge = Bridge::start(temp.path(), false, None).await;
+        bridge.wrote();
+        bridge.stop().await;
     }
 }

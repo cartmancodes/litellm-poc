@@ -13,7 +13,7 @@ pub use octet_engine::live::{
     antigravity_trusted, antigravity_workspace_config, check_inline, encoded_len, home_dir, probe,
     valid_effort,
 };
-use octet_store::Journal;
+use octet_store::{Journal, Record};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -112,6 +112,20 @@ pub fn event_json(event: &Event) -> Value {
     let (kind, data) = record(event);
     json!({"type": kind, "data": data})
 }
+/// Appends `event` to `out` as one JSON line: the bytes of
+/// [`event_json`]'s value, then a newline. A text is written straight from
+/// the event, without being copied into a value first.
+pub fn write_event_line(event: &Event, out: &mut Vec<u8>) {
+    // Serialising to memory cannot fail: a JSON value has only string keys.
+    if let Event::Text(text) = event {
+        out.extend_from_slice(br#"{"data":"#);
+        let _ = serde_json::to_writer(&mut *out, text);
+        out.extend_from_slice(br#","type":"text"}"#);
+    } else {
+        let _ = serde_json::to_writer(&mut *out, &event_json(event));
+    }
+    out.push(b'\n');
+}
 /// How long the interface may take to accept one event.
 const DELIVERY: Duration = Duration::from_secs(2);
 /// How long one journal write may take.
@@ -129,8 +143,63 @@ async fn deliver(tx: &mpsc::Sender<Event>, event: Event) -> bool {
     matches!(timeout(DELIVERY, tx.send(event)).await, Ok(Ok(())))
 }
 
-/// Journals each engine event, then hands it to the interface. A storage
-/// failure, or an interface that is gone or too slow, stops the session.
+/// The most events [`pump`] takes from the engine at once.
+const BATCH: usize = 64;
+/// The longest text [`merge_text`] makes of adjacent ones: one event's worth.
+/// A merged text must stay under the phone's 256 KiB frame cap
+/// (`MAX_FRAME_BYTES` in `apps/mobile/src/client/frames.ts`), which drops a
+/// longer frame whole, after JSON escaping: at worst six bytes a byte, so
+/// 32 KiB × 6 = 192 KiB.
+const MERGED_TEXT: usize = 32 * 1024;
+
+/// Whether `event` is one of the records that end a turn or a session: a
+/// turn's end, the session's, and an error (often why it ends). They are
+/// made durable, and may use the room the journal keeps for them. A long
+/// error may not, so it cannot fill the room.
+fn closing(event: &Event) -> bool {
+    match event {
+        Event::Finished { .. } | Event::Stopped => true,
+        Event::Error(error) => error.len() <= CLOSING_ERROR,
+        _ => false,
+    }
+}
+
+/// How many of `events` to journal and deliver first: up to the first
+/// closing event that follows another kind, so the events before it reach
+/// the interface without waiting for its sync.
+fn first_part(events: &[Event]) -> usize {
+    events
+        .windows(2)
+        .position(|pair| closing(&pair[1]) && !closing(&pair[0]))
+        .map_or(events.len(), |before| before + 1)
+}
+
+/// `events` with each run of adjacent texts joined into one, of up to
+/// [`MERGED_TEXT`] bytes; a longer run becomes several, and a text already
+/// longer stays as it is. Every other event stays as it is, where it is.
+fn merge_text(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
+    let mut merged: Vec<Event> = Vec::new();
+    for event in events {
+        if let Event::Text(text) = &event
+            && let Some(Event::Text(last)) = merged.last_mut()
+            && last.len() + text.len() <= MERGED_TEXT
+        {
+            last.push_str(text);
+            continue;
+        }
+        merged.push(event);
+    }
+    merged
+}
+
+/// Journals the engine's events, then hands them to the interface. Each
+/// wake-up takes every event already waiting (up to [`BATCH`]; it never
+/// waits for more), joins adjacent texts, journals them with one write and
+/// then delivers them in order. A turn's or the session's end starts a
+/// write of its own (see [`first_part`]), so what came before it is shown
+/// without waiting for its sync. A storage failure, or an interface that is
+/// gone or too slow, stops the session; nothing of a write that failed is
+/// delivered.
 async fn pump(
     mut engine_events: mpsc::Receiver<Event>,
     mut journal: Journal,
@@ -145,79 +214,85 @@ async fn pump(
     // records a list only when it differs from the last one in it. A
     // reconnect opens a new journal, which records its first list.
     let mut journaled_skills = None;
-    while let Some(event) = engine_events.recv().await {
-        if let Event::ModeChanged(mode) = event {
-            if journaled_mode == Some(mode) {
-                if !deliver(&tx, event).await {
-                    break;
+    let mut waiting = Vec::with_capacity(BATCH);
+    'session: while engine_events.recv_many(&mut waiting, BATCH).await > 0 {
+        let mut batch = merge_text(waiting.drain(..));
+        // What comes before a turn's or the session's end is shown without
+        // waiting for that end's sync.
+        while !batch.is_empty() {
+            let rest = batch.split_off(first_part(&batch));
+            let events = std::mem::replace(&mut batch, rest);
+            let mut records = Vec::with_capacity(events.len());
+            for event in &events {
+                if let Event::ModeChanged(mode) = event {
+                    if journaled_mode == Some(*mode) {
+                        continue;
+                    }
+                    journaled_mode = Some(*mode);
                 }
-                continue;
+                let record = if let Event::Text(text) = event {
+                    Record::text("text", text)
+                } else {
+                    let (kind, data) = record(event);
+                    if let Event::Skills(_) = event {
+                        if journaled_skills.as_ref() == Some(&data) {
+                            continue;
+                        }
+                        journaled_skills = Some(data.clone());
+                    }
+                    Record::new(kind, data)
+                };
+                records.push(if closing(event) {
+                    record.closing()
+                } else {
+                    record
+                });
             }
-            journaled_mode = Some(mode);
-        }
-        let (kind, data) = record(&event);
-        if let Event::Skills(_) = event {
-            if journaled_skills.as_ref() == Some(&data) {
+            let deadline = Instant::now() + JOURNAL_WRITE;
+            let written = timeout_at(deadline, journal.append_batch(&records)).await;
+            drop(records);
+            if !matches!(written, Ok(Ok(()))) {
+                let reason = match written {
+                    Ok(Err(e)) => e.to_string(),
+                    _ => "Journal write timed out".into(),
+                };
+                let mut message = format!("Storage failure: {reason}. Session stopped");
+                // The journal says why it ends, in the room it keeps for that
+                // (the limit leaves it), when it can still be written at all.
+                // A write that timed out may still hold the file, and the session
+                // stops within one write's limit: the closing records get what
+                // is left of it.
+                let closed = matches!(
+                    timeout_at(deadline, async {
+                        journal
+                            .append_closing("error", json!(format!("{message}.")))
+                            .await?;
+                        journal.append_closing("stopped", Value::Null).await
+                    })
+                    .await,
+                    Ok(Ok(()))
+                );
+                message.push_str(if closed {
+                    "."
+                } else {
+                    "; journal may have an incomplete tail."
+                });
+                let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
+                break 'session;
+            }
+            for event in events {
                 if !deliver(&tx, event).await {
-                    break;
+                    // Stopping on a stalled interface is by design; doing it
+                    // silently is not. The journal says why the session ended.
+                    let reason = "The interface did not keep up with the vendor; session stopped.";
+                    let _ = timeout(
+                        JOURNAL_WRITE,
+                        journal.append_closing("error", json!(reason)),
+                    )
+                    .await;
+                    break 'session;
                 }
-                continue;
             }
-            journaled_skills = Some(data.clone());
-        }
-        // A turn's end, the session's, and an error (often why it ends) are
-        // the records that end a session: they may use the room the journal
-        // keeps for that. A long error may not, so it cannot fill the room.
-        let deadline = Instant::now() + JOURNAL_WRITE;
-        let closing = match &event {
-            Event::Finished { .. } | Event::Stopped => true,
-            Event::Error(error) => error.len() <= CLOSING_ERROR,
-            _ => false,
-        };
-        let written = if closing {
-            timeout_at(deadline, journal.append_closing(kind, data)).await
-        } else {
-            timeout_at(deadline, journal.append(kind, data, false)).await
-        };
-        if !matches!(written, Ok(Ok(()))) {
-            let reason = match written {
-                Ok(Err(e)) => e.to_string(),
-                _ => "Journal write timed out".into(),
-            };
-            let mut message = format!("Storage failure: {reason}. Session stopped");
-            // The journal says why it ends, in the room it keeps for that
-            // (the limit leaves it), when it can still be written at all.
-            // A write that timed out may still hold the file, and the session
-            // stops within one write's limit: the closing records get what
-            // is left of it.
-            let closed = matches!(
-                timeout_at(deadline, async {
-                    journal
-                        .append_closing("error", json!(format!("{message}.")))
-                        .await?;
-                    journal.append_closing("stopped", Value::Null).await
-                })
-                .await,
-                Ok(Ok(()))
-            );
-            message.push_str(if closed {
-                "."
-            } else {
-                "; journal may have an incomplete tail."
-            });
-            let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
-            break;
-        }
-        if !deliver(&tx, event).await {
-            // Stopping on a stalled interface is by design; doing it silently
-            // is not. The journal says why the session ended.
-            let reason = "The interface did not keep up with the vendor; session stopped.";
-            let _ = timeout(
-                JOURNAL_WRITE,
-                journal.append_closing("error", json!(reason)),
-            )
-            .await;
-            break;
         }
     }
     control.shutdown();
@@ -428,6 +503,227 @@ mod tests {
         assert!(export_journal(&source, &target).await.is_err());
         assert!(!target.exists(), "a partial export was left behind");
     }
+    #[test]
+    fn an_event_line_is_its_json_and_a_newline() {
+        let events = [
+            Event::Text("a \"quoted\"\nline \u{1b}[2J é".into()),
+            Event::Finished {
+                outcome: Outcome::Completed,
+            },
+            Event::Stopped,
+            Event::Error("why".into()),
+        ];
+        for event in events {
+            let mut line = Vec::new();
+            write_event_line(&event, &mut line);
+            assert_eq!(line, format!("{}\n", event_json(&event)).into_bytes());
+        }
+    }
+    #[test]
+    fn adjacent_texts_are_joined_up_to_one_events_worth() {
+        let text = |n: usize| Event::Text("x".repeat(n));
+        let lengths = |events: Vec<Event>| -> Vec<Option<usize>> {
+            events
+                .iter()
+                .map(|event| match event {
+                    Event::Text(text) => Some(text.len()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            lengths(merge_text((0..40).map(|_| text(1024)))),
+            [Some(MERGED_TEXT), Some(8 * 1024)]
+        );
+        assert_eq!(
+            lengths(merge_text([
+                text(20_000),
+                text(20_000),
+                text(40_000),
+                text(1)
+            ])),
+            [Some(20_000), Some(20_000), Some(40_000), Some(1)]
+        );
+        assert_eq!(
+            lengths(merge_text([
+                text(1),
+                Event::Started,
+                text(2),
+                text(3),
+                Event::Stopped
+            ])),
+            [Some(1), None, Some(5), None]
+        );
+    }
+    #[test]
+    fn what_comes_before_a_turns_end_is_delivered_before_its_sync() {
+        let text = || Event::Text("t".into());
+        let finished = || Event::Finished {
+            outcome: Outcome::Completed,
+        };
+        assert_eq!(first_part(&[text(), text(), finished(), Event::Stopped]), 2);
+        assert_eq!(first_part(&[finished(), Event::Stopped, text()]), 3);
+        assert_eq!(first_part(&[finished(), text(), finished()]), 2);
+        assert_eq!(first_part(&[text(), Event::Error("e".repeat(4 * 1024))]), 2);
+        assert_eq!(first_part(&[text(), Event::Error("e".into())]), 1);
+        assert_eq!(first_part(&[text()]), 1);
+        assert_eq!(first_part(&[]), 0);
+    }
+    /// The records of the journal at `path`, as `(type, data)`.
+    fn journal_records(path: &Path) -> Vec<(String, Value)> {
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines()
+            .enumerate()
+            .map(|(seq, line)| {
+                let record: Value = serde_json::from_str(line).unwrap();
+                assert_eq!(record["seq"], seq, "{line:.80}");
+                (
+                    record["type"].as_str().unwrap().to_owned(),
+                    record["data"].clone(),
+                )
+            })
+            .collect()
+    }
+    /// Runs the pump over `events`, all already waiting, to the end; the
+    /// events it delivered and the journal's records.
+    async fn pump_all(events: Vec<Event>) -> (Vec<Event>, Vec<(String, Value)>) {
+        let temp = octet_testkit::TempDir::new("octet-core-batch");
+        let journal = Journal::create(temp.path()).await.unwrap();
+        let path = journal.path().to_path_buf();
+        let config = Config::new(Engine::DEMO, "demo", temp.path());
+        let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+        let (engine_tx, engine_rx) = mpsc::channel(events.len());
+        for event in events {
+            engine_tx.try_send(event).unwrap();
+        }
+        drop(engine_tx);
+        let (tx, mut rx) = mpsc::channel(8);
+        let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        let mut delivered = Vec::new();
+        while let Some(event) = rx.recv().await {
+            delivered.push(event);
+        }
+        pump.await.unwrap();
+        (delivered, journal_records(&path))
+    }
+    #[tokio::test]
+    async fn a_burst_of_text_is_journaled_and_delivered_as_fewer_larger_texts() {
+        let deltas: Vec<String> = (0..3000).map(|n| format!("{n:>99}|")).collect();
+        let mut events: Vec<Event> = deltas.iter().cloned().map(Event::Text).collect();
+        events.push(Event::Finished {
+            outcome: Outcome::Interrupted,
+        });
+        events.push(Event::Stopped);
+        let (delivered, records) = pump_all(events).await;
+        let reply = deltas.concat();
+        // Delivered: every delta, in order, in fewer events, then the end.
+        let texts: Vec<&str> = delivered
+            .iter()
+            .filter_map(|event| match event {
+                Event::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.concat(), reply);
+        assert!(texts.len() < 300, "{} texts", texts.len());
+        assert!(
+            matches!(
+                &delivered[texts.len()..],
+                [Event::Finished { .. }, Event::Stopped]
+            ),
+            "{:?}",
+            &delivered[texts.len()..]
+        );
+        // Journaled: the same texts, in the same order, before the end.
+        let kinds: Vec<&str> = records.iter().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(kinds.len(), texts.len() + 2);
+        assert!(kinds[..texts.len()].iter().all(|kind| *kind == "text"));
+        assert_eq!(kinds[texts.len()..], ["finished", "stopped"]);
+        let journaled: String = records[..texts.len()]
+            .iter()
+            .map(|(_, data)| data.as_str().unwrap())
+            .collect();
+        assert_eq!(journaled, reply);
+    }
+    #[tokio::test]
+    async fn text_is_never_joined_across_another_event() {
+        let tool = Event::Tool(ToolCall {
+            id: "t1".into(),
+            name: "Bash".into(),
+            target: "ls".into(),
+            phase: ToolPhase::Running,
+            detail: String::new(),
+        });
+        let text = |text: &str| Event::Text(text.into());
+        let (delivered, records) = pump_all(vec![
+            text("a"),
+            text("b"),
+            tool,
+            text("c"),
+            text("d"),
+            Event::Finished {
+                outcome: Outcome::Completed,
+            },
+        ])
+        .await;
+        assert!(
+            matches!(
+                delivered.as_slice(),
+                [Event::Text(ab), Event::Tool(_), Event::Text(cd), Event::Finished { .. }]
+                    if ab == "ab" && cd == "cd"
+            ),
+            "{delivered:?}"
+        );
+        let kinds: Vec<&str> = records.iter().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(kinds, ["text", "tool", "text", "finished"]);
+        assert_eq!(records[0].1, "ab");
+        assert_eq!(records[2].1, "cd");
+    }
+    #[test]
+    fn a_batch_whose_write_fails_delivers_none_of_it() {
+        let temp = octet_testkit::TempDir::new("octet-core-failed-batch");
+        let dir = temp.path().to_path_buf();
+        let test = "tests::a_batch_whose_write_fails_delivers_none_of_it";
+        octet_testkit::with_file_limit(test, 400, || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let journal = Journal::create(&dir).await.unwrap();
+                let path = journal.path().to_path_buf();
+                let config = Config::new(Engine::DEMO, "demo", &dir);
+                let (handle, _driver_events, driver) = octet_engine::live::spawn(config);
+                let (engine_tx, engine_rx) = mpsc::channel(8);
+                let (tx, mut rx) = mpsc::channel(8);
+                engine_tx.try_send(Event::Text("first".into())).unwrap();
+                let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+                assert!(matches!(rx.recv().await, Some(Event::Text(t)) if t == "first"));
+                // One batch (nothing runs between these sends on this
+                // runtime) whose write runs past the disk's room partway.
+                engine_tx.try_send(Event::Text("second".into())).unwrap();
+                engine_tx.try_send(Event::Notice("n".repeat(600))).unwrap();
+                let mut delivered = Vec::new();
+                while let Some(event) = rx.recv().await {
+                    delivered.push(event);
+                }
+                pump.await.unwrap();
+                assert!(
+                    matches!(delivered.as_slice(),
+                        [Event::Error(error)] if error.starts_with("Storage failure")
+                            && !error.contains("incomplete tail")),
+                    "{delivered:?}"
+                );
+                // What the failed write left was cut away before the
+                // records that say why the session stopped.
+                let kinds: Vec<String> = journal_records(&path)
+                    .into_iter()
+                    .map(|(kind, _)| kind)
+                    .collect();
+                assert_eq!(kinds, ["text", "error", "stopped"]);
+            });
+        });
+    }
     #[tokio::test]
     async fn a_consumer_stall_is_journaled() {
         let temp = octet_testkit::TempDir::new("octet-core-stall");
@@ -439,8 +735,9 @@ mod tests {
         // The interface takes one event and then never reads again.
         let (tx, _never_read) = mpsc::channel(1);
         let pump = tokio::spawn(pump(engine_rx, journal, tx, handle, driver));
+        // Notices, not texts: adjacent texts would be joined into one event.
         for text in ["a", "b", "c"] {
-            let _ = engine_tx.send(Event::Text(text.into())).await;
+            let _ = engine_tx.send(Event::Notice(text.into())).await;
         }
         tokio::time::timeout(Duration::from_secs(10), pump)
             .await

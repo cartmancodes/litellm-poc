@@ -24,7 +24,7 @@ use tokio::{
         unix::{OwnedReadHalf, OwnedWriteHalf},
     },
     sync::oneshot,
-    time::timeout,
+    time::{Instant, timeout},
 };
 
 /// Where pushes go in this test: the same stand-in, at Expo's path.
@@ -40,6 +40,8 @@ struct Request {
     path: String,
     head: Vec<String>,
     body: Value,
+    /// When the stand-in took it.
+    at: Instant,
 }
 
 /// The local stand-in for APNs: it keeps every request, and answers 410 to a token that starts
@@ -59,6 +61,20 @@ impl Fake {
             .filter(|r| r.path == path)
             .cloned()
             .collect()
+    }
+
+    /// When the first Expo message to the push token `token` was posted, if one was.
+    fn first_push_at(&self, token: &str) -> Option<Instant> {
+        let requests = self.requests.lock().expect("lock");
+        requests
+            .iter()
+            .filter(|r| r.path == EXPO_PATH)
+            .find(|r| {
+                r.body
+                    .as_array()
+                    .is_some_and(|batch| batch.iter().any(|m| m["to"] == token))
+            })
+            .map(|r| r.at)
     }
 
     /// The Expo messages posted so far to the push token `token`.
@@ -131,10 +147,12 @@ impl Fake {
         } else {
             "200 OK"
         };
-        self.requests
-            .lock()
-            .expect("lock")
-            .push(Request { path, head, body });
+        self.requests.lock().expect("lock").push(Request {
+            path,
+            head,
+            body,
+            at: Instant::now(),
+        });
         let answer = format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         let mut stream = reader.into_inner();
         let _ = stream.write_all(answer.as_bytes()).await;
@@ -668,4 +686,7 @@ async fn a_push_and_an_activity_update_name_the_channel_as_mac(fake: &Fake, root
     .await
     .expect("a push arrives");
     assert_eq!(pushed["data"], json!({"session": env.id, "mac": channel}));
+    // The push leaves as its window closes; the Live Activity send is no later.
+    let push_at = fake.first_push_at(PUSH).expect("the push's request");
+    assert!(update.at <= push_at, "the activity went after the push");
 }

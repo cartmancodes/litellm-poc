@@ -277,6 +277,56 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- An opencode or Antigravity tool update with megabytes of output is cut to
+  its 32 KiB preview before it is joined and compared with the last one, not
+  after: a 6 MiB update took about 4 ms and now takes 0.2 ms. The preview
+  and its cut marker are unchanged; an update whose preview is the same as
+  the last one is not shown again, even when output past the preview changed.
+- Streamed text that arrives in a burst is journaled and reported as fewer,
+  larger `text` events: deltas already waiting are joined, up to 32 KiB and
+  never across another event, and written to the journal with one write
+  before they are shown (a turn's end with a write of its own, so the text
+  before it is not held for its sync). A 3,000-delta reply took 3,004
+  journal records and 0.19 s of Octet's CPU; it now takes about 300 records
+  and a fifth of the CPU. `--rpc` writes every ready line with one write.
+- On macOS a turn's end no longer waits about 4 ms for the drive to empty its
+  cache. The journal's turn ends, its first record and its last are made
+  durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full
+  flush, so a queued prompt starts sooner (the 8th of 8 sent at once waited
+  27 ms for its first text; it now waits about 3 ms). An Octet or system
+  crash still cannot lose those records; a power cut can now lose the last
+  of them. A volume that refuses the barrier gets the full flush, as before.
+  Linux is unchanged.
+- An approval's push leaves when its 2-second collecting window closes, not
+  at the hub's next once-a-second look, so 2 seconds after the approval
+  instead of 2 to 3. A Live Activity send due then goes no later.
+- A phone whose link died without a close no longer holds back its pushes for
+  20 to 40 seconds. Before holding a push for a phone with a connection open,
+  the hub pings that connection, and with no answer within 3 seconds pushes as
+  if the phone were away: about 5 seconds after the approval. A phone that
+  answers gets nothing, as before. That ping counts as the connection's
+  regular one, so such a phone is let go 20 seconds after it.
+- A phone sees transcript events, the end of a turn and a closed approval
+  sooner: at once for an event after a quiet spell, and within 25 ms while
+  a session streams (a median of about 47 ms before). The terminal UI tells
+  the hub each time its journal grew, and the hub reads it then, or, when it
+  read that session less than 25 ms before, as those 25 ms end: a stream is
+  read about 40 times a second at most, not once per record. That costs the
+  hub CPU while a session streams fast: about 1.9 % of a core at 100 records
+  a second, against 0.6 % before; at 10 a second it is the same as before. A
+  session that has said so is read on the timer only once a second, as a
+  safety net, so an idle hub with many sessions does less (20 idle sessions:
+  about 0.5 % of a core, down from about 1 %). The records a session writes as
+  it stops, which it does not report, are read when its link closes and once
+  more as the hub lets the session go; on `/new` or a model switch, within
+  that second. A hub from before this ignores the new line, and a terminal
+  UI from before it is read every 100 ms, as before.
+- The relay holds about 18 KiB per idle WebSocket, down from about 139 KiB:
+  each socket starts with an 8 KiB read buffer instead of 128 KiB, so 20,000
+  idle sockets need about 360 MiB instead of 2.7 GiB. A socket keeps the
+  room it grew for its largest message: about 100 KiB more after a 40 KiB
+  message, about 160 KiB more after a 64 KiB one. Messages up to the
+  66,560-byte cap still pass both ways.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of
@@ -375,12 +425,36 @@ Claude Code and Codex CLIs.
   running is interrupted first. Commands that resume a Claude session
   (`/reconnect`, `/effort`, `/mode`, `/fork`, `/model` within Claude) and
   quitting from Claude take about 0.5 seconds longer for it.
-- A streaming reply re-wraps only its last line on each update. A reply
-  over 64 KiB drops its start in 16 KiB steps, so it may briefly show up
-  to 80 KiB.
+- A streaming reply re-wraps only its last line on each update, and of a
+  long line with spaces only its last rows, so a long paragraph or log line
+  streams as cheaply as short ones. A reply over 64 KiB drops its start in
+  16 KiB steps, so it may briefly show up to 80 KiB.
+- A typed key or a paste shows at once, also while a reply streams, instead
+  of waiting up to 33 ms for the next frame. Keys that arrive together still
+  paint once, and the vendor's output keeps the 30 Hz cap.
+- A long draft in the prompt box no longer slows the screen while a reply
+  streams: the draft is laid out again only when it, the cursor or the
+  width changes, not on every frame.
+- The `@` popup keeps up in a large workspace: as the mention grows, each
+  key ranks only the files the mention matched before it, not all of up to
+  50,000. A deletion or a new mention ranks them all again.
+- The phone app subscribes to the sessions it shows right behind its hello,
+  instead of waiting for the hub's welcome, so on every connect and every
+  return to the app a session's catch-up starts one round trip through the
+  relay sooner. Requests still wait for the welcome.
+- With two or more Macs streaming, an approval or a reply's text reaches the
+  phone app's screens within 50 ms of arriving, instead of up to 100: each
+  Mac's connection hands its frames straight to the one 50 ms store commit
+  every Mac shares, instead of holding them in a 50 ms batch of its own first.
 
 ### Fixed
 
+- `protocol-gate --help` printed `flag requires value`. `--help` and `-h`
+  now print the usage line and every scenario with the engines that run it.
+- Antigravity reported the same skills list again after every mode change
+  (an identical `skills` event to the interface, `--rpc` and the phone hub).
+  It now reports a list only when it differs from the last one it reported
+  in the session.
 - What Octet said about an Antigravity subagent (its notice, and the `ask` and
   `accept-edits` descriptions) was false on 1.5.21. It is now true on every
   checked version: what the subagent must ask for in the mode comes to Octet

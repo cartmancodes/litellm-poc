@@ -51,6 +51,10 @@ export interface HubClientOptions {
    * send a Deny): its hello says `background: true`, so the hub doesn't take it for the app in
    * front. Any other client sends no such field. */
   background?: boolean;
+  /** The least time between two batches handed to `onBatch` listeners, in ms (default 50). At 0
+   * every frame is handed on as it is taken: for a consumer that batches already, as the Fleet's
+   * coalescer does for every Mac's client. */
+  batchMs?: number;
 }
 
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
@@ -100,16 +104,18 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
  * The phone's side of the hub protocol, with no React Native in it.
  *
  * `start()` connects through the relay to `<url>v1/phone/<channel>` (the socket runs the handshake
- * with the device key), says `hello`, and on `welcome` is `ready` and re-subscribes every wanted
- * session after its cursor. A lost connection reconnects with a
- * jittered backoff (started over once a link has been ready for 10 s) until `stop()` (the app went to the background), which closes the socket
- * and leaves no timer behind. Only a `refused` with code `unpaired` or `revoked` forgets the
- * key and ends in the `unpaired` state; a closed socket never does, whatever its code (the relay's
- * 4404 for a Mac it has no hub for is `offline`).
+ * with the device key), says `hello` and, right behind it, subscribes every wanted session after
+ * its cursor; on `welcome` it is `ready`, and only then are requests sent. A lost connection
+ * reconnects with a jittered backoff (started over once a link has been ready for 10 s) until
+ * `stop()` (the app went to the background), which closes the socket and leaves no timer
+ * behind. Only a `refused` with code `unpaired` or `revoked` forgets the key and ends in the
+ * `unpaired` state; a closed socket never does, whatever its code (the relay's 4404 for a Mac it
+ * has no hub for is `offline`).
  *
- * Frames reach `onBatch` listeners in order, at most once per 50 ms. A session's events are
- * deduplicated by `(journal, seq)`. `subscribed` frames are passed on as they come, so a
- * consumer sees `from: "start"` (a reset) in its place in the stream.
+ * Frames reach `onBatch` listeners in order, at most once per 50 ms (`batchMs`; at 0, each as it
+ * is taken). A session's events are deduplicated by `(journal, seq)`. `subscribed` frames are
+ * passed on as they come, so a consumer sees `from: "start"` (a reset) in its place in the
+ * stream.
  *
  * While ready, the channel's encrypted ping goes out after 25 s of quiet; no pong within 10 s takes
  * the link for dead, as a request timeout does. Pings are the channel's: they are never frames,
@@ -125,6 +131,7 @@ export class HubClient {
   private readonly now: () => number;
   private readonly schedule: Schedule;
   private readonly background: boolean;
+  private readonly batchMs: number;
   private readonly backoff: Backoff;
   private readonly cursors: Cursors;
   /** The channel's ping while ready (keepalive.ts); it also knows when the link last spoke. */
@@ -142,6 +149,8 @@ export class HubClient {
   private cancelHandshake: (() => void) | null = null;
   /** When this connection said welcome; null before. */
   private readyAt: number | null = null;
+  /** This connection's hello has gone: a subscribe may follow it, before the welcome. */
+  private helloSent = false;
 
   private readonly pending = new Map<number, Pending>();
   private readonly subscribeFailedListeners = new Set<(session: string, refusal: Refusal) => void>();
@@ -159,6 +168,7 @@ export class HubClient {
     this.channel = opts.channel;
     this.keyValue = opts.key;
     this.background = opts.background === true;
+    this.batchMs = opts.batchMs ?? BATCH_INTERVAL_MS;
     this.factory = opts.factory;
     this.now = opts.now ?? Date.now;
     this.schedule = opts.schedule ?? timeoutSchedule;
@@ -174,7 +184,7 @@ export class HubClient {
     this.subscriptions = new Subscriptions({
       cursors: this.cursors,
       schedule: this.schedule,
-      ready: () => this.stateValue === "ready",
+      open: () => this.helloSent,
       send: (cmd) => this.send(cmd),
       queue: (item) => this.queue(item),
       failed: (session, refusal) => {
@@ -342,7 +352,8 @@ export class HubClient {
     return () => this.subscribeFailedListeners.delete(fn);
   }
 
-  /** Called with each batch of frames, at most once per 50 ms. Returns the unsubscribe function. */
+  /** Called with each batch of frames, at most once per 50 ms (`batchMs`). Returns the
+   * unsubscribe function. */
   onBatch(fn: (frames: BatchItem[]) => void): () => void {
     this.batchListeners.add(fn);
     return () => this.batchListeners.delete(fn);
@@ -370,13 +381,20 @@ export class HubClient {
     socket.onopen = () => {
       if (this.socket !== socket || this.keyValue === null) return;
       this.setState("authenticating");
+      if (this.socket !== socket) return; // a listener stopped the client: this socket is closed
       // No token: the hub knows the phone by the key its handshake proved.
       const hello = { v: PROTOCOL_VERSION, type: "hello", req: this.nextReq++, ...(this.background ? { background: true } : {}) };
       try {
         socket.send(JSON.stringify(hello));
       } catch {
         this.lost(); // a channel that cannot take its hello is as good as dead
+        return;
       }
+      // The hub handles a connection's frames in order, so subscribes right behind the hello are
+      // handled once it knows the device: the replays start a round trip sooner than after the
+      // welcome. A hello it refuses closes the connection, and these go with it.
+      this.helloSent = true;
+      this.subscriptions.opened();
     };
     socket.onmessage = (text) => {
       if (this.socket === socket) this.handle(text);
@@ -409,6 +427,7 @@ export class HubClient {
     this.cancelHandshake = null;
     this.keepalive.stop();
     this.readyAt = null;
+    this.helloSent = false;
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -465,9 +484,7 @@ export class HubClient {
         this.setState("ready");
         // A listener may have stopped (and started) the client: the keepalive is this socket's only.
         if (this.socket === socket) this.keepalive.arm();
-        // It sends on whatever socket is up now, as it always has: after a stop, none, so nothing goes.
-        this.subscriptions.welcomed();
-        return;
+        return; // the wanted sessions were subscribed right behind the hello
       }
       case "paired":
       case "pair_code":
@@ -545,8 +562,12 @@ export class HubClient {
 
   private queue(frame: BatchItem): void {
     this.buffer.push(frame);
+    if (this.batchMs <= 0) {
+      this.flush(); // no window of its own: the consumer batches
+      return;
+    }
     if (this.cancelFlush) return;
-    const wait = Math.max(0, this.lastFlush + BATCH_INTERVAL_MS - this.now());
+    const wait = Math.max(0, this.lastFlush + this.batchMs - this.now());
     this.cancelFlush = this.schedule(() => {
       this.cancelFlush = null;
       this.flush();

@@ -27,7 +27,7 @@ describe("resuming after a reconnect", () => {
     const second = r.sockets.last;
     expect(second).not.toBe(first);
     second.open();
-    expect(second.commands().map((c) => c.type)).toEqual(["hello"]);
+    expect(second.commands().map((c) => c.type)).toEqual(["hello", "subscribe", "subscribe"]);
     second.receive({ type: "welcome", device: "iPhone" });
     expect(second.commandsOf("subscribe").map((c) => [c.session, c.after])).toEqual([
       ["s1", { journal: "a", seq: 3 }],
@@ -75,14 +75,15 @@ describe("resuming after a reconnect", () => {
     expect(r.sockets.last.commandsOf("subscribe")).toEqual([]);
   });
 
-  it("subscribing while offline sends on ready, with a persisted cursor", () => {
+  it("subscribing while offline sends right behind the hello, with a persisted cursor", () => {
     const r = rig({ cursors: { s1: { journal: "a", seq: 9 } } });
     r.client.subscribe("s1");
     r.client.start();
-    r.sockets.last.open();
     expect(r.sockets.last.commandsOf("subscribe")).toEqual([]);
-    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    r.sockets.last.open();
     expect(r.sockets.last.commandsOf("subscribe")[0]).toMatchObject({ session: "s1", after: { journal: "a", seq: 9 } });
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    expect(r.sockets.last.commandsOf("subscribe")).toHaveLength(1);
     r.sockets.last.receive(event("s1", "a", 9));
     deliverBatch(r);
     expect(eventSeqs(delivered(r))).toEqual([]);
@@ -375,5 +376,188 @@ describe("a refused subscribe", () => {
     refuse(r, "revoked", 0);
     expect(r.client.state).toBe("unpaired");
     expect(failed).toHaveLength(0);
+  });
+});
+
+describe("subscribes follow hello", () => {
+  const types = (r: Rig) => r.sockets.last.commands().map((c) => c.type);
+
+  it("a first connect sends hello, then a subscribe for each wanted session, before any welcome", () => {
+    const r = rig({ cursors: { s1: { journal: "a", seq: 9 } } });
+    r.client.subscribe("s1");
+    r.client.subscribe("s2");
+    r.client.start();
+    r.sockets.last.open();
+    expect(types(r)).toEqual(["hello", "subscribe", "subscribe"]);
+    expect(r.sockets.last.commandsOf("subscribe").map((c) => [c.session, c.after])).toEqual([
+      ["s1", { journal: "a", seq: 9 }],
+      ["s2", undefined],
+    ]);
+    // The welcome sends nothing more: those subscribes are this connection's.
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    expect(types(r)).toEqual(["hello", "subscribe", "subscribe"]);
+    expect(r.client.state).toBe("ready");
+  });
+
+  it("a reconnect and a return to the foreground each subscribe after their cursor before the welcome", () => {
+    const r = rig();
+    ready(r);
+    r.client.subscribe("s1");
+    r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
+    r.sockets.last.receive(event("s1", "a", 1));
+    deliverBatch(r);
+
+    r.sockets.last.drop();
+    r.clock.advance(500);
+    r.sockets.last.open();
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+    expect(r.sockets.last.commandsOf("subscribe")[0]?.after).toEqual({ journal: "a", seq: 1 });
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+
+    r.client.stop();
+    r.client.start();
+    r.sockets.last.open();
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+    expect(r.sockets.last.commandsOf("subscribe")[0]?.after).toEqual({ journal: "a", seq: 1 });
+  });
+
+  it("a session wanted between hello and welcome is subscribed at once", () => {
+    const r = rig();
+    r.client.start();
+    r.sockets.last.open();
+    expect(r.client.state).toBe("authenticating");
+    r.client.subscribe("s1");
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+  });
+
+  it("no subscribe goes before hello, even from a listener of the authenticating state", () => {
+    const r = rig();
+    r.client.onState((state) => {
+      if (state === "authenticating") r.client.subscribe("s1");
+    });
+    r.client.start();
+    r.sockets.last.open();
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+  });
+
+  it("a listener that stops the client as it authenticates leaves no hello and nothing sendable behind", () => {
+    const r = rig();
+    let stopOnce = true;
+    r.client.onState((state) => {
+      if (state === "authenticating" && stopOnce) {
+        stopOnce = false;
+        r.client.stop();
+      }
+    });
+    r.client.subscribe("s1");
+    r.client.start();
+    const first = r.sockets.last;
+    first.open();
+    expect(first.commands()).toEqual([]);
+    r.client.start();
+    r.client.subscribe("s2"); // not open yet: it waits for the hello
+    r.sockets.last.open();
+    expect(r.sockets.last.commands().map((c) => [c.type, c.session])).toEqual([
+      ["hello", undefined],
+      ["subscribe", "s1"],
+      ["subscribe", "s2"],
+    ]);
+  });
+
+  it("a request still waits for the welcome", async () => {
+    const r = rig();
+    r.client.subscribe("s1");
+    r.client.start();
+    r.sockets.last.open();
+    await expect(r.client.request({ type: "prompt", session: "s1", text: "hi" })).rejects.toMatchObject({ code: "unsent" });
+    expect(types(r)).toEqual(["hello", "subscribe"]);
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    void r.client.request({ type: "prompt", session: "s1", text: "hi" }).catch(() => undefined);
+    expect(types(r)).toEqual(["hello", "subscribe", "prompt"]);
+  });
+
+  it("a subscribe sent before the welcome is tracked as one sent after it", () => {
+    const r = rig();
+    r.client.subscribe("s1");
+    r.client.start();
+    const socket = r.sockets.last;
+    socket.open();
+    const req = socket.commandsOf("subscribe")[0]?.req;
+    // The hub may write the replay's first frames before its welcome.
+    socket.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
+    socket.receive(event("s1", "a", 1));
+    socket.receive({ type: "welcome", device: "iPhone" });
+    socket.receive(event("s1", "a", 2));
+    socket.receive({ type: "ack", req, message: "ok" });
+    deliverBatch(r);
+    expect(delivered(r).map((f) => (f.type === "event" ? `${f.journal}:${f.seq}` : f.type))).toEqual([
+      "subscribed",
+      "a:1",
+      "a:2",
+      "replayed",
+    ]);
+    // It is live: a fresh subscribe unsubscribes it first.
+    r.client.subscribe("s1", true);
+    expect(socket.commands().at(-1)).toMatchObject({ type: "unsubscribe", session: "s1" });
+  });
+
+  it("a subscribe refused rate_limited before the welcome is retried as one after it", () => {
+    const r = rig();
+    const failed: string[] = [];
+    r.client.onSubscribeFailed((session) => failed.push(session));
+    r.client.subscribe("s1");
+    r.client.start();
+    r.sockets.last.open();
+    r.sockets.last.receive({ type: "refused", req: r.sockets.last.commandsOf("subscribe")[0]?.req, code: "rate_limited", reason: "slow" });
+    r.sockets.last.receive({ type: "welcome", device: "iPhone" });
+    r.clock.advance(5000);
+    expect(r.sockets.last.commandsOf("subscribe")).toHaveLength(2);
+    expect(failed).toEqual([]);
+  });
+
+  it("a hello the hub refuses and closes on leaves nothing subscribed, and the next connect subscribes again", () => {
+    const r = rig();
+    r.client.subscribe("s1");
+    r.client.start();
+    const first = r.sockets.last;
+    first.open();
+    expect(first.commands().map((c) => c.type)).toEqual(["hello", "subscribe"]);
+    // The hub refuses the hello and closes: the subscribe behind it is never answered.
+    first.receive({ type: "refused", req: first.commandsOf("hello")[0]?.req, code: "invalid", reason: "no" });
+    first.drop();
+    deliverBatch(r);
+    expect(delivered(r).filter((f) => f.type === "subscribed" || f.type === "event" || f.type === "replayed")).toEqual([]);
+    expect(r.client.state).toBe("offline");
+
+    r.clock.advance(500);
+    const second = r.sockets.last;
+    expect(second).not.toBe(first);
+    second.open();
+    // A clean start: one subscribe, no unsubscribe of a subscription the last connection never had.
+    expect(second.commands().map((c) => c.type)).toEqual(["hello", "subscribe"]);
+    second.receive({ type: "welcome", device: "iPhone" });
+    r.client.subscribe("s1");
+    expect(second.commands().map((c) => c.type)).toEqual(["hello", "subscribe"]);
+  });
+
+  it("a hello refused unpaired after subscribes went shows nothing as subscribed", () => {
+    const r = rig();
+    const failed: string[] = [];
+    r.client.onSubscribeFailed((session) => failed.push(session));
+    r.client.subscribe("s1");
+    r.client.start();
+    const socket = r.sockets.last;
+    socket.open();
+    socket.receive({ type: "refused", req: socket.commandsOf("hello")[0]?.req, code: "unpaired", reason: "Unknown device" });
+    expect(r.client.state).toBe("unpaired");
+    // Whatever the closing socket still carries is not taken.
+    socket.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
+    deliverBatch(r);
+    expect(delivered(r)).toEqual([]);
+    expect(failed).toEqual([]);
+    expect(r.clock.pending).toBe(0);
   });
 });

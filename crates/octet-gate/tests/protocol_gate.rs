@@ -1247,3 +1247,44 @@ async fn antigravity_subagent_passes_surfaced_when_the_subagent_asks_and_is_deni
     assert_eq!(approvals, 1);
     assert_eq!(path, Value::Null);
 }
+
+#[test]
+fn help_prints_the_usage_and_every_scenario() {
+    for flag in ["--help", "-h"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_protocol-gate"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{flag}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.starts_with("usage: protocol-gate --engine ENGINE --scenario SCENARIO"),
+            "{text}"
+        );
+        for scenario in [
+            "initialize",
+            "simple",
+            "interrupt",
+            "approval-deny",
+            "approval-interrupt",
+            "approval-allow",
+            "mcp",
+            "resume",
+            "fork",
+            "compact",
+            "hook",
+            "user-input",
+            "tool-only",
+            "failure",
+            "lockdown",
+            "subagent",
+            "command-expansion",
+        ] {
+            assert!(
+                text.lines()
+                    .any(|line| line.split_whitespace().next() == Some(scenario)),
+                "{flag}: {scenario} missing from {text}"
+            );
+        }
+    }
+}

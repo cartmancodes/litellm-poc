@@ -4,8 +4,8 @@
 //! call, the permission dialog's contents, and the inline image blocks of a
 //! prompt.
 use super::{
-    ApprovalSummary, DriverError, Event, ImageAttachment, Mode, ModelInfo, Outcome, SkillInfo,
-    ToolCall, ToolPhase,
+    ApprovalSummary, DriverError, EVENT_BYTES, Event, ImageAttachment, Mode, ModelInfo, Outcome,
+    SkillInfo, ToolCall, ToolPhase,
     activity::one_line,
     check_inline, limited,
     protocol::{Core, Phase},
@@ -121,14 +121,18 @@ pub(super) struct Shown(HashMap<String, u64>);
 
 impl Shown {
     /// Whether `call` shows something its ID's last call did not (always,
-    /// for a call without an ID); it is then remembered as shown.
+    /// for a call without an ID); it is then remembered as shown. Only the
+    /// detail's preview is shown, so only it counts: what it shows, and
+    /// whether it is cut.
     pub(super) fn changed(&mut self, call: &ToolCall) -> bool {
         use std::hash::{Hash, Hasher};
         if call.id.is_empty() {
             return true;
         }
+        let preview = &call.detail[..call.detail.floor_char_boundary(EVENT_BYTES)];
+        let cut = preview.len() < call.detail.len();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (&call.name, &call.target, call.phase.as_str(), &call.detail).hash(&mut hasher);
+        (&call.name, &call.target, call.phase.as_str(), preview, cut).hash(&mut hasher);
         let digest = hasher.finish();
         match self.0.get_mut(&call.id) {
             Some(last) if *last == digest => false,
@@ -585,15 +589,28 @@ pub(super) fn commands(list: &Value) -> Vec<SkillInfo> {
         .collect()
 }
 
-/// A tool call's `content` as text: the text of each of its blocks.
+/// A tool call's `content` as text: the text of each of its blocks, one
+/// line apart, as far as the preview shows it. Past [`EVENT_BYTES`] only
+/// the next character is kept, so the event's preview is cut where the
+/// whole text's would be, and says so, without the rest being copied.
 pub(super) fn content_text(content: &Value) -> String {
-    content
+    let mut text = String::new();
+    let blocks = content
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|block| block.pointer("/content/text").and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .filter_map(|block| block.pointer("/content/text").and_then(Value::as_str));
+    for (n, block) in blocks.enumerate() {
+        if text.len() > EVENT_BYTES {
+            break;
+        }
+        if n > 0 {
+            text.push('\n');
+        }
+        let room = (EVENT_BYTES + 1).saturating_sub(text.len());
+        text.push_str(&block[..block.ceil_char_boundary(room.min(block.len()))]);
+    }
+    text
 }
 
 /// What a tool call's frame says the call acts on, in one line: a command's
@@ -807,6 +824,69 @@ mod tests {
         assert!(shown.changed(&call("", ToolPhase::Running, "")));
         shown.clear();
         assert!(shown.changed(&call("a", ToolPhase::Done, "output")));
+    }
+
+    /// The text of `blocks` as a tool call's `content`.
+    fn tool_content(blocks: &[String]) -> Value {
+        blocks
+            .iter()
+            .map(|text| json!({"type": "content", "content": {"type": "text", "text": text}}))
+            .collect()
+    }
+
+    #[test]
+    fn a_long_tool_output_is_cut_before_it_is_joined_and_still_shows_the_same() {
+        // 6 MiB in 96 blocks, with a character of two bytes across the
+        // preview's limit.
+        let mut blocks = vec!["a".repeat(EVENT_BYTES - 1) + "é" + &"b".repeat(64 * 1024)];
+        let letters = "abcdefghijklmnopqrstuvwxyz";
+        blocks.extend((1..96).map(|n| letters[n % 26..=n % 26].repeat(64 * 1024)));
+        let content = tool_content(&blocks);
+        let started = std::time::Instant::now();
+        let whole = blocks.join("\n");
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&whole, &mut hasher);
+        let _ = std::hash::Hasher::finish(&hasher);
+        let before = started.elapsed();
+        let started = std::time::Instant::now();
+        let detail = content_text(&content);
+        let call = |detail: String| ToolCall {
+            id: "a".into(),
+            name: "run_command".into(),
+            target: "cat big".into(),
+            phase: ToolPhase::Done,
+            detail,
+        };
+        let mut shown = Shown::default();
+        assert!(shown.changed(&call(detail.clone())));
+        let after = started.elapsed();
+        println!(
+            "a {} MiB update: joined and hashed whole {before:?}, cut first {after:?}",
+            whole.len() >> 20
+        );
+        assert!(detail.len() <= EVENT_BYTES + 4, "{} bytes", detail.len());
+        // The same preview, cut at the same place, with the same marker.
+        assert_eq!(limited(&detail), limited(&whole));
+        assert!(limited(&detail).ends_with(super::super::PREVIEW_CUT));
+        // The same update again is not shown again; another preview is.
+        assert!(!shown.changed(&call(content_text(&content))));
+        blocks[0].replace_range(..1, "z");
+        assert!(shown.changed(&call(content_text(&tool_content(&blocks)))));
+    }
+
+    #[test]
+    fn a_short_tool_output_is_joined_whole() {
+        let blocks = ["one".to_owned(), String::new(), "three".to_owned()];
+        assert_eq!(content_text(&tool_content(&blocks)), "one\n\nthree");
+        assert_eq!(content_text(&json!(null)), "");
+        // Exactly at the limit, then one line more: the marker shows only
+        // for the second.
+        let full = ["x".repeat(EVENT_BYTES)];
+        assert_eq!(limited(&content_text(&tool_content(&full))), full[0]);
+        let over = [full[0].clone(), String::new()];
+        let detail = content_text(&tool_content(&over));
+        assert_eq!(limited(&detail), limited(&over.join("\n")));
+        assert_ne!(limited(&detail), full[0]);
     }
 
     /// `configOptions` whose `model` option offers `choices`.

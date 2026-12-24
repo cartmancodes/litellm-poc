@@ -16,7 +16,9 @@ export interface Rig {
   batches: BatchItem[][];
 }
 
-export function rig(opts: { key?: KeyPair | null; cursors?: Record<string, Cursor>; random?: () => number; background?: boolean } = {}): Rig {
+export function rig(
+  opts: { key?: KeyPair | null; cursors?: Record<string, Cursor>; random?: () => number; background?: boolean; batchMs?: number } = {},
+): Rig {
   const sockets = new Sockets();
   const clock = new FakeClock();
   const client = new HubClient({
@@ -27,6 +29,7 @@ export function rig(opts: { key?: KeyPair | null; cursors?: Record<string, Curso
     random: opts.random ?? (() => 1),
     cursors: opts.cursors,
     ...(opts.background === undefined ? {} : { background: opts.background }),
+    ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
   });
   const states: HubState[] = [];
   const batches: BatchItem[][] = [];

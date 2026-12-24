@@ -232,6 +232,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Secure<S> {
         self.ready().await && self.start(&control(PING, bytes)) && self.flush().await
     }
 
+    /// Whether a ping the hub sent is still waiting for its pong.
+    pub(crate) fn pinging(&self) -> bool {
+        self.inbound.awaiting.is_some()
+    }
+
     /// Closes the WebSocket and ends the channel. The caller bounds how long this waits.
     pub(crate) async fn close(&mut self) {
         self.dead = true;

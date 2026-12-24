@@ -182,7 +182,8 @@ describe("keepalive", () => {
     welcomed(r);
     const first = r.sockets.last;
     expect(r.client.state).toBe("offline");
-    expect(first.commandsOf("subscribe")).toEqual([]); // nothing goes on a link already gone
+    // The subscribe went right behind the hello; nothing goes on the link once it is gone.
+    expect(first.commands().map((c) => c.type)).toEqual(["hello", "subscribe"]);
     // A new link 12 s on, still in its handshake 25 s after the first welcome: its channel, not
     // yet open, cannot ping (as the secure socket's cannot).
     r.clock.advance(12_000);

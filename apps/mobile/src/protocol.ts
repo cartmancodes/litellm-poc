@@ -591,6 +591,12 @@ export interface BridgeCatalogFrame {
   catalog: CatalogInfo;
 }
 
+/** The journal grew: read it. */
+export interface BridgeWroteFrame {
+  v: 1;
+  type: "wrote";
+}
+
 /** A command succeeded. */
 export interface BridgeAckFrame {
   v: 1;
@@ -659,5 +665,6 @@ export type ToBridge =
 export type FromBridge =
   | BridgeStateFrame
   | BridgeCatalogFrame
+  | BridgeWroteFrame
   | BridgeAckFrame
   | BridgeRefusedFrame;

@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::{approval, tool};
 use octet_core::{Event, ToolPhase};
 use ratatui::{Terminal, backend::TestBackend};
+use std::fmt::Write as _;
 fn screen(width: u16, height: u16, app: &mut App) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| draw(frame, app)).unwrap();
@@ -24,6 +25,44 @@ fn talkative_app() -> App {
         )));
     }
     app
+}
+#[test]
+fn frames_without_an_edit_lay_a_large_draft_out_once() {
+    let mut app = talkative_app();
+    let mut draft = String::new();
+    for k in 0..960 {
+        let _ = writeln!(
+            draft,
+            "draft line {k} with some words in it to fill the prompt box up"
+        );
+    }
+    assert!(draft.len() > 60_000);
+    app.composer.editor.set(draft);
+    crate::editor::LAID_OUT.set(0);
+    let first = screen(120, 40, &mut app);
+    let second = screen(120, 40, &mut app);
+    assert_eq!(
+        crate::editor::LAID_OUT.get(),
+        1,
+        "laid out once for two frames"
+    );
+    assert_eq!(first, second);
+    assert!(
+        first
+            .iter()
+            .any(|row| row.contains("draft line 959 with some words")),
+        "{}",
+        first.join("\n")
+    );
+    // An edit lays it out again, and the frame shows it.
+    app.composer.editor.backspace();
+    assert!(app.composer.editor.insert("!"));
+    let edited = screen(120, 40, &mut app);
+    assert!(edited.iter().any(|row| row.contains("prompt box up!")));
+    // So does a new width.
+    let narrow = screen(100, 40, &mut app);
+    assert_eq!(crate::editor::LAID_OUT.get(), 3);
+    assert!(narrow.iter().any(|row| row.contains("prompt box up!")));
 }
 #[test]
 fn the_model_picker_is_as_wide_as_its_longest_line() {
@@ -772,7 +811,7 @@ fn chips_give_way_in_a_box_with_one_inner_row() {
     let mut terminal = Terminal::new(TestBackend::new(38, 3)).unwrap();
     terminal
         .draw(|frame| {
-            composer(frame, frame.area(), 38, &app, draft);
+            composer(frame, frame.area(), 38, &app, &draft);
         })
         .unwrap();
     let buffer = terminal.backend().buffer();

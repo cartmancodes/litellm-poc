@@ -1014,6 +1014,14 @@ one entry.
 Reconnection does not load the earlier local transcript into the viewport yet.
 `/new` starts fresh vendor context without deleting previous journals.
 
+A reply's text is journaled as `text` records. Text that arrives in a burst
+(deltas already waiting when Octet takes the vendor's next events) is joined into
+fewer, larger records, up to 32 KiB each and never across another event, and the
+interface, `--output json` and `--rpc` get the same joined texts. Each burst is
+written to the journal with one write before any of it is shown (a turn's end
+with a write of its own, so the text before it is not held for its sync), and
+`--rpc` writes the lines of everything ready at once with one write.
+
 Tool activity is journaled as `tool` records, `{id, name, target, phase,
 detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
 and end share an `id`; a vendor frame that changes nothing a call shows (Antigravity
@@ -1032,13 +1040,19 @@ Preview journals are separate append-only JSONL files under
 (the name dates from the Rust port's preview and is kept so existing journals
 are still found).
 Use `--journal-dir PATH` to choose another location. Files are created exclusively
-with mode 0600. Completed turns and shutdown events are synced. `/export` writes a
+with mode 0600. Completed turns and shutdown events are synced before they are
+shown. On macOS that sync is an ordering barrier (`F_BARRIERFSYNC`): neither an
+Octet crash nor a system crash can lose or reorder those records, but they are not
+forced out of the drive's cache, so a power cut can lose the last of them. A volume
+that refuses the barrier gets the full flush (`F_FULLFSYNC`). On Linux
+it is `fdatasync`. `/export` writes a
 new JSONL file and refuses to overwrite an existing file. Journals may contain
 source code and tool output; keep them in a private directory.
 
 The viewport retains at most 160 blocks / 512 KiB of text, with 64 KiB per block;
 earlier content remains in the journal. Wrapping is cached by block and width.
-Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer.
+Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer;
+a typed key or a paste is painted at once, once for keys that arrive together.
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
 and each session journal to 64 MiB. A session that reaches the journal limit stops
 with an error, and its journal still ends with that `error` record and `stopped`

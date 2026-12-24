@@ -28,7 +28,9 @@ use tokio::{
 };
 
 const WAIT: Duration = Duration::from_secs(5);
-/// How long a push may take: the 2 s window, the hub's 1 s sweep, and `curl`.
+/// How long pushes to one device collect (the hub's `push::WINDOW`).
+const WINDOW: Duration = Duration::from_secs(2);
+/// How long a push may take: the 2 s window, 3 s for a pong from a phone in front, and `curl`.
 const PUSH_WITHIN: Duration = Duration::from_secs(10);
 const JOURNAL: &str = "session-1-1.jsonl";
 
@@ -410,6 +412,15 @@ fn push_goes_out_content_free_to_a_phone_in_the_background() {
     );
     std::fs::write(&script, body).expect("fake curl");
     std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).expect("chmod");
+    // Run once before any story times a push: the first launch of a freshly written program can
+    // take seconds on macOS, and the stories below run side by side, so every one would pay it.
+    let warmed = std::process::Command::new(&script)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("the stand-in curl runs");
+    assert!(warmed.success(), "{warmed:?}");
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -448,6 +459,8 @@ fn push_goes_out_content_free_to_a_phone_in_the_background() {
                 &fake,
                 root.join("e")
             ),
+            an_approval_is_pushed_as_its_window_closes(&fake, root.join("f")),
+            a_phone_that_stops_reading_is_pushed_within_seconds(&fake, root.join("g")),
         );
         assert_content_free(&fake);
         // No call to curl, whoever made it, had a push token in its argv.
@@ -542,17 +555,25 @@ async fn approval_then_turn(fake: &Fake, root: PathBuf, url: &str, log: &Path) {
     }
 }
 
-/// A phone with the app open gets nothing. When it goes to the background, the approval it was
-/// spared and that is still open reaches it, once; then the next one does. It said no kinds, so
-/// it has the defaults: a finished turn is not pushed.
+/// A phone with the app open gets nothing: it answers the ping the hub sends before holding the
+/// push. When it goes to the background, the approval it was spared and that is still open
+/// reaches it, once; then the next one does. It said no kinds, so it has the defaults: a
+/// finished turn is not pushed.
 async fn connected_phones_are_left_alone(fake: &Fake, root: PathBuf) {
     const TOKEN: &str = "ExpoPushToken[story-b-token]";
     let env = Env::start(root, 6102).await;
     let mut link = env.link().await;
-    let phone = env.phone("Story B phone", TOKEN, None).await;
+    let mut phone = env.phone("Story B phone", TOKEN, None).await;
     link.state("idle", &[]).await;
     link.state("idle", &[1]).await;
-    assert_eq!(pushes_after(fake, TOKEN, Duration::from_secs(4)).await, 0);
+    // The app is open, reading, so it answers the hub's pings: past the hub's 3 s for an
+    // answer, still nothing.
+    let reading = timeout(Duration::from_secs(6), async {
+        while phone.next().await.is_some() {}
+    });
+    assert!(reading.await.is_err(), "the phone's channel ended");
+    assert_eq!(phone.pings(), 1, "asked once before its push was held");
+    assert_eq!(fake.to(TOKEN).len(), 0, "pushed to a phone in front");
     background(phone).await;
     assert_eq!(
         fake.wait_for(TOKEN, 0).await,
@@ -610,8 +631,9 @@ async fn a_background_connection_is_not_the_app(fake: &Fake, root: PathBuf) {
 }
 
 /// A phone with the app in front that stops answering the hub's encrypted pings (its socket is
-/// still read, so the relay still sees it) is let go when its next ping falls due, 40 seconds
-/// on: the approval it was spared is pushed then, as to any phone that left.
+/// still read, so the relay still sees it) is asked once its approval's push would be held, and
+/// with no pong within 3 seconds it is pushed as a phone away would be. That ping is the regular
+/// one sent early, so the phone is let go when the next falls due, 20 seconds after it.
 async fn a_phone_that_stops_answering_encrypted_pings_is_dropped_and_its_pushes_resume(
     fake: &Fake,
     root: PathBuf,
@@ -627,22 +649,94 @@ async fn a_phone_that_stops_answering_encrypted_pings_is_dropped_and_its_pushes_
         phone.pings()
     });
     link.state("idle", &[]).await;
+    let raised = Instant::now();
     link.state("idle", &[1]).await;
-    // While it looks present, nothing is pushed: past the first ping, still nothing.
-    tokio::time::sleep(Duration::from_secs(25)).await;
-    assert_eq!(fake.to(TOKEN).len(), 0, "pushed to a phone in front");
+    // Its window closes, the hub asks, and 3 seconds without a pong later it is pushed: well
+    // before the 21 seconds its regular pings take to let it go.
+    assert_eq!(
+        fake.wait_for(TOKEN, 0).await,
+        approval_message(TOKEN, &env.id, &env.channel())
+    );
+    let pushed = raised.elapsed();
+    assert!(
+        pushed >= WINDOW + Duration::from_secs(3) && pushed < Duration::from_secs(15),
+        "pushed after {pushed:?}"
+    );
     let pings = timeout(Duration::from_secs(30), reader)
         .await
         .expect("the hub lets the phone go")
         .expect("the reader");
     let dropped = began.elapsed();
-    assert_eq!(pings, 1, "let go as its second ping fell due");
+    assert_eq!(
+        pings, 1,
+        "let go as the ping after the unanswered one fell due"
+    );
     assert!(
-        dropped >= Duration::from_secs(39) && dropped < Duration::from_secs(45),
+        dropped >= Duration::from_secs(21) && dropped < Duration::from_secs(28),
         "{dropped:?}"
     );
+    // Pushed once: the phone that left had no approval held for it.
+    assert_eq!(pushes_after(fake, TOKEN, Duration::from_secs(3)).await, 1);
+}
+
+/// A phone whose link died without a close (it stopped reading; the hub still has its
+/// connection) has its approval pushed about 5 seconds after the approval, its 2 s window and the
+/// hub's 3 s for a pong, not when the hub's regular pings find it gone 20 to 40 seconds on.
+async fn a_phone_that_stops_reading_is_pushed_within_seconds(fake: &Fake, root: PathBuf) {
+    const TOKEN: &str = "ExpoPushToken[story-g-token]";
+    let env = Env::start(root, 6107).await;
+    let mut link = env.link().await;
+    let phone = env.phone("Story G phone", TOKEN, None).await;
+    link.state("idle", &[]).await;
+    let raised = Instant::now();
+    link.state("idle", &[1]).await;
     assert_eq!(
         fake.wait_for(TOKEN, 0).await,
         approval_message(TOKEN, &env.id, &env.channel())
+    );
+    let pushed = raised.elapsed();
+    assert!(
+        pushed >= WINDOW + Duration::from_secs(3) && pushed < Duration::from_secs(15),
+        "pushed after {pushed:?}"
+    );
+    // Its connection was still open throughout: the unanswered ping, not a close, decided.
+    drop(phone);
+}
+
+/// An approval is pushed as its 2 s window closes, not at the hub's next 1 s look. Three
+/// approvals a third of a second apart in that second's phase: on the 1 s look their pushes
+/// would come 2 to 3 seconds on, two thirds of a second apart from first to last; at each
+/// window's close they come at the same 2 seconds and `curl`'s time. The spread allowed, under
+/// half a second, leaves room for `curl`'s launch time to vary and still fails on the 1 s look.
+async fn an_approval_is_pushed_as_its_window_closes(fake: &Fake, root: PathBuf) {
+    const TOKEN: &str = "ExpoPushToken[story-f-token]";
+    let env = Env::start(root, 6106).await;
+    let mut link = env.link().await;
+    let phone = env.phone("Story F phone", TOKEN, None).await;
+    background(phone).await;
+    link.state("idle", &[]).await;
+    // Untimed: the first `curl` this binary starts can take seconds (a new program's first
+    // launch on macOS).
+    let mut open = vec![1];
+    link.state("idle", &open).await;
+    fake.wait_for(TOKEN, 0).await;
+    let mut took = Vec::new();
+    for n in 1..4_u64 {
+        open.push(n + 1);
+        let raised = Instant::now();
+        link.state("idle", &open).await;
+        let index = usize::try_from(n).expect("a small count");
+        fake.wait_for(TOKEN, index).await;
+        took.push(raised.elapsed());
+        // The next approval lands a third of a second later in the hub's second.
+        tokio::time::sleep_until(raised + Duration::from_millis(3333)).await;
+    }
+    let first = *took.iter().min().expect("three pushes");
+    let last = *took.iter().max().expect("three pushes");
+    assert!(first >= WINDOW, "{took:?}");
+    assert!(last < WINDOW + Duration::from_secs(1), "{took:?}");
+    assert!(
+        last.saturating_sub(first) < Duration::from_millis(450),
+        "the pushes followed the hub's second, not their windows: {took:?}"
     );
 }
