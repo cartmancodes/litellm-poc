@@ -1018,8 +1018,9 @@ A reply's text is journaled as `text` records. Text that arrives in a burst
 (deltas already waiting when Octet takes the vendor's next events) is joined into
 fewer, larger records, up to 32 KiB each and never across another event, and the
 interface, `--output json` and `--rpc` get the same joined texts. Each burst is
-written to the journal with one write before any of it is shown, and `--rpc`
-writes the lines of everything ready at once with one write.
+written to the journal with one write before any of it is shown (a turn's end
+with a write of its own, so the text before it is not held for its sync), and
+`--rpc` writes the lines of everything ready at once with one write.
 
 Tool activity is journaled as `tool` records, `{id, name, target, phase,
 detail}`, with `phase` one of `running`, `done` or `failed`, so a call's start
