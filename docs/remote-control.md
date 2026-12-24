@@ -661,7 +661,10 @@ answered within those 10 seconds, or the commit fails.
 
 Each Octet session shares itself with the hub through a private socket in
 `run/` beside its journals, and a file saying which engine, workspace and mode
-it uses. To keep one session private, start it with:
+it uses. The session tells the hub over that socket each time its journal
+grew, and the hub reads the journal then; a session from an earlier Octet,
+which does not say, is read ten times a second instead. To keep one session
+private, start it with:
 
 ```sh
 octet --no-remote

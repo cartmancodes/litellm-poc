@@ -236,6 +236,8 @@ impl Loop<'_> {
                     self.last_paint = Instant::now() - FRAME_TIME;
                 }
                 session_event(app, &session.handle, event).await;
+                // The session journals each event before handing it over: hubs may read it now.
+                self.bridge.wrote();
             }
             Wake::Vendor(None) => {
                 self.events_open = false;

@@ -32,6 +32,8 @@ pub(crate) struct Tail {
     discarding: bool,
     /// `(device, inode)` of the file last read: another one is a replaced file.
     identity: Option<(u64, u64)>,
+    /// The last read stopped at `READ_CAP`: more may be waiting.
+    behind: bool,
 }
 
 impl Tail {
@@ -44,6 +46,7 @@ impl Tail {
             skipped: 0,
             discarding: false,
             identity: None,
+            behind: false,
         }
     }
 
@@ -69,6 +72,11 @@ impl Tail {
         self.offset
     }
 
+    /// Whether the last read stopped at `READ_CAP`, so the file may hold more already.
+    pub(crate) fn behind(&self) -> bool {
+        self.behind
+    }
+
     /// How many unparsable lines this tail has skipped.
     #[cfg_attr(
         not(test),
@@ -91,6 +99,7 @@ impl Tail {
         let meta = tokio::fs::metadata(&self.path).await?;
         let identity = Some((meta.dev(), meta.ino()));
         if meta.len() == self.offset && self.identity == identity {
+            self.behind = false;
             return Ok(Vec::new());
         }
         let mut file = File::open(&self.path).await?;
@@ -111,6 +120,7 @@ impl Tail {
         }
         self.identity = identity;
         self.offset = from + fresh.len() as u64;
+        self.behind = fresh.len() as u64 == READ_CAP;
         Ok(self.lines(&fresh))
     }
 

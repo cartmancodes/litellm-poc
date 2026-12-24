@@ -1825,6 +1825,13 @@ pub fn bridge_state_frame(state: &Value) -> Value {
 pub fn bridge_catalog_frame(catalog: &Value) -> Value {
     frame("catalog", json!({ "catalog": catalog }))
 }
+/// The bridge → hub `wrote` frame: the vendor events the terminal UI took since it last sent one
+/// are in the session's journal, so the hub reads it now rather than at its next look. A hub that
+/// does not know the line passes it over, as it does any unknown type; a bridge that never sends
+/// it is read on the hub's timer, as before.
+pub fn bridge_wrote_frame() -> Value {
+    frame("wrote", json!({}))
+}
 
 fn pascal(kind: &str) -> String {
     kind.split('_')
