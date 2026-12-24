@@ -14,7 +14,7 @@ mod trust;
 
 use super::{
     BoxFuture, Channels, Config, DriverError, Event, ImageAttachment, Limits, Mode, NOT_SENT,
-    Outcome, Provider, acp,
+    Outcome, Provider, SkillInfo, acp,
     acp::Levels,
     activity::one_line,
     deadline_after,
@@ -191,6 +191,10 @@ pub(super) struct AntigravityProtocol {
     /// The names of the commands Antigravity last listed for this session,
     /// bounded; none before its first list.
     commands: Vec<String>,
+    /// The skills list last reported this session: Antigravity lists the
+    /// same commands again on every mode change, and an unchanged list is
+    /// not reported again.
+    listed: Option<Vec<SkillInfo>>,
     /// This turn's tool calls.
     tools: tools::Tools,
     /// What each of this turn's tool calls last showed.
@@ -964,6 +968,10 @@ impl AntigravityProtocol {
         let skills = acp::commands(list);
         self.commands = skills.iter().map(|skill| skill.name.clone()).collect();
         if !core.config.catalog_only {
+            if self.listed.as_ref() == Some(&skills) {
+                return Ok(());
+            }
+            self.listed = Some(skills.clone());
             return core.emit(Event::Skills(skills));
         }
         // A repeated list, after the probe was answered, is not the probe's.

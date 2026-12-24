@@ -398,6 +398,10 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- Antigravity reported the same skills list again after every mode change
+  (an identical `skills` event to the interface, `--rpc` and the phone hub).
+  It now reports a list only when it differs from the last one it reported
+  in the session.
 - What Octet said about an Antigravity subagent (its notice, and the `ask` and
   `accept-edits` descriptions) was false on 1.5.21. It is now true on every
   checked version: what the subagent must ask for in the mode comes to Octet
