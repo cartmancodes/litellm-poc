@@ -810,6 +810,7 @@ pub static MESSAGES: &[Message] = &[
         &[req("catalog", Object("CatalogInfo"))],
         "The modes and models.",
     ),
+    message("wrote", FromBridge, &[], "The journal grew: read it."),
     message(
         "ack",
         FromBridge,
@@ -2246,6 +2247,7 @@ mod tests {
             ),
             (bridge_state_frame(&state), Direction::FromBridge),
             (bridge_catalog_frame(&catalog), Direction::FromBridge),
+            (bridge_wrote_frame(), Direction::FromBridge),
             (ack(1, "Sent"), Direction::FromBridge),
             (refused(1, Code::Busy, "no"), Direction::FromBridge),
         ] {
