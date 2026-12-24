@@ -157,7 +157,7 @@ impl Loop<'_> {
         {
             return Wake::Input(Some(held));
         }
-        let frame_due = self.last_paint + FRAME_TIME;
+        let next_frame = self.last_paint + FRAME_TIME;
         let paint_pending = self.dirty && self.editing.is_none();
         let quit_deadline = app.quit_armed;
         // Disjoint borrows, one per arm.
@@ -173,8 +173,8 @@ impl Loop<'_> {
         let input = &mut self.keys.reader;
         let bridge = &mut *self.bridge;
         tokio::select! {
-            () = tokio::time::sleep_until(frame_due), if paint_pending => Wake::Paint,
-            () = tokio::time::sleep_until(quit_deadline.unwrap_or(frame_due)),
+            () = tokio::time::sleep_until(next_frame), if paint_pending => Wake::Paint,
+            () = tokio::time::sleep_until(quit_deadline.unwrap_or(next_frame)),
                 if quit_deadline.is_some() => Wake::QuitHintExpired,
             event = session.events.recv(), if self.events_open => Wake::Vendor(event),
             ended = async {

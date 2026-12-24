@@ -146,6 +146,10 @@ async fn deliver(tx: &mpsc::Sender<Event>, event: Event) -> bool {
 /// The most events [`pump`] takes from the engine at once.
 const BATCH: usize = 64;
 /// The longest text [`merge_text`] makes of adjacent ones: one event's worth.
+/// A merged text must stay under the phone's 256 KiB frame cap
+/// (`MAX_FRAME_BYTES` in `apps/mobile/src/client/frames.ts`), which drops a
+/// longer frame whole, after JSON escaping: at worst six bytes a byte, so
+/// 32 KiB × 6 = 192 KiB.
 const MERGED_TEXT: usize = 32 * 1024;
 
 /// Whether `event` is one of the records that end a turn or a session: a

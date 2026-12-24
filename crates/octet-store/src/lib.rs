@@ -236,7 +236,9 @@ impl Journal {
     /// limit as [`Journal::append`] or [`Journal::append_closing`] would
     /// take it, after the ones before it; if one does not, nothing is
     /// written. A write that fails leaves the batch unwritten too: what it
-    /// left in the file is cut away before the next.
+    /// left in the file is cut away before the next. Until that cut, a reader
+    /// of the file (the hub tails it) can see the whole lines the failed
+    /// write left, and the records written after it reuse their numbers.
     ///
     /// # Errors
     ///

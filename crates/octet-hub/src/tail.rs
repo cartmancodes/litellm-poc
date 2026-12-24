@@ -90,7 +90,8 @@ impl Tail {
     /// worth; call again for more). The file is statted first, and left unopened when it has
     /// not grown. A file shorter than before was truncated, and one with another inode was
     /// replaced: either way the tail starts over at its beginning. Only a regular file is read.
-    /// Cancel-safe: the tail changes only after the last await.
+    /// Cancel-safe: the read position changes only after the last await (whether more waits,
+    /// [`behind`](Self::behind), is cleared first).
     ///
     /// # Errors
     ///
