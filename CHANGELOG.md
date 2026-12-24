@@ -277,6 +277,12 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- Streamed text that arrives in a burst is journaled and reported as fewer,
+  larger `text` events: deltas already waiting are joined, up to 32 KiB and
+  never across another event, and written to the journal with one write
+  before they are shown. A 3,000-delta reply took 3,004 journal records and
+  0.19 s of Octet's CPU; it now takes about 300 records and a quarter of the
+  CPU. `--rpc` writes every ready line with one write.
 - On macOS a turn's end no longer waits about 4 ms for the drive to empty its
   cache. The journal's turn ends, its first record and its last are made
   durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full flush,

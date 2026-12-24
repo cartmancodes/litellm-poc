@@ -235,6 +235,15 @@ impl ClaudeFixture {
                 }
                 emit(&claude_result(sid, ""));
             }
+            scenario::TOOL_FLOOD => {
+                emit(&claude_init(sid));
+                for n in 0..3000 {
+                    emit(
+                        &json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":format!("toolu_f{n}"),"name":"Read","input":{"file":"a"}}]}}),
+                    );
+                }
+                emit(&claude_result(sid, ""));
+            }
             scenario::SUBAGENT => {
                 emit(&claude_init(sid));
                 emit(
