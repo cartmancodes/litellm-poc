@@ -1470,3 +1470,50 @@ async fn a_tab_line_in_the_provider_form_never_names_the_provider_twice() {
     key_action(&mut app, &vendor, key(KeyCode::Tab)).await;
     assert_eq!(app.composer.editor.text(), "/model codex shared-x ");
 }
+#[tokio::test]
+async fn the_composer_never_shows_a_stale_layout_after_an_edit() {
+    let mut app = app();
+    let vendor = RecordingVendor::default();
+    app.remember("from history".into());
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
+    // Draws a frame; the composer's rows are the draft laid out afresh.
+    let mut drawn = |app: &mut App, what: &str| {
+        terminal.draw(|frame| view::draw(frame, app)).unwrap();
+        let width = 60 - 6;
+        assert_eq!(
+            *app.composer.editor.laid_out(width),
+            app.composer.editor.layout(width),
+            "after {what}"
+        );
+        let buffer = terminal.backend().buffer();
+        (0..20)
+            .map(|y| (0..60).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    drawn(&mut app, "nothing");
+    for c in "typed".chars() {
+        key_action(&mut app, &vendor, key(KeyCode::Char(c))).await;
+    }
+    assert!(drawn(&mut app, "typing").contains("typed"));
+    key_action(&mut app, &vendor, key(KeyCode::Backspace)).await;
+    let screen = drawn(&mut app, "a deletion");
+    assert!(screen.contains("type") && !screen.contains("typed"));
+    key_action(&mut app, &vendor, key(KeyCode::Left)).await;
+    drawn(&mut app, "a cursor move");
+    // Delete keeps the cursor where it was: only the text changed.
+    key_action(&mut app, &vendor, key(KeyCode::Delete)).await;
+    let screen = drawn(&mut app, "a deletion after the cursor");
+    assert!(screen.contains("typ") && !screen.contains("type"));
+    key_action(&mut app, &vendor, key(KeyCode::Char('e'))).await;
+    paste(&mut app, " and pasted");
+    assert!(drawn(&mut app, "a paste").contains("type and pasted"));
+    key_action(&mut app, &vendor, ctrl('u')).await;
+    assert!(!drawn(&mut app, "a clear").contains("pasted"));
+    app.recall(true);
+    assert!(drawn(&mut app, "history recall").contains("from history"));
+    // What the external editor hands back replaces the draft.
+    app.composer.editor.set("edited outside".into());
+    let screen = drawn(&mut app, "the external editor");
+    assert!(screen.contains("edited outside") && !screen.contains("from history"));
+}

@@ -82,7 +82,7 @@ fn paint(frame: &mut Frame, app: &mut App) {
     }
     // Laid out once per frame: its row count sizes the composer, and its
     // lines and cursor are drawn there.
-    let draft = app.composer.editor.layout(draft_width(area.width));
+    let draft = app.composer.editor.laid_out(draft_width(area.width));
     let compact = compact(area);
     let regions = Layout::vertical([
         Constraint::Length(if compact { 1 } else { 3 }),
@@ -99,7 +99,7 @@ fn paint(frame: &mut Frame, app: &mut App) {
         header(frame, regions[0], app);
     }
     conversation(frame, regions[1], area.width, app);
-    let cursor = composer(frame, regions[2], area.width, app, draft);
+    let cursor = composer(frame, regions[2], area.width, app, &draft);
     status_line(frame, regions[3], app, compact);
     overlays(frame, area, app, cursor);
 }
@@ -294,7 +294,7 @@ fn composer(
     area: Rect,
     width: u16,
     app: &App,
-    draft: (Vec<String>, (usize, usize)),
+    draft: &crate::editor::Layout,
 ) -> (u16, u16) {
     let composer = card(composer_title(app))
         .border_style(Style::default().fg(if app.conn.is_running() { EDGE } else { ACCENT }));
@@ -310,7 +310,7 @@ fn composer(
         height: inner.height - hint_rows - chip_rows,
         ..inner
     };
-    let (lines, (col, row)) = draft;
+    let (lines, (col, row)) = (&draft.0, draft.1);
     let offset = row.saturating_sub(input.height.saturating_sub(1) as usize);
     if app.composer.editor.text().is_empty() {
         frame.render_widget(
@@ -322,10 +322,10 @@ fn composer(
         frame.render_widget(
             Paragraph::new(
                 lines
-                    .into_iter()
+                    .iter()
                     .skip(offset)
                     .take(input.height as usize)
-                    .map(Line::from)
+                    .map(|line| Line::from(line.clone()))
                     .collect::<Vec<_>>(),
             ),
             input,

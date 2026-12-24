@@ -375,9 +375,19 @@ Claude Code and Codex CLIs.
   running is interrupted first. Commands that resume a Claude session
   (`/reconnect`, `/effort`, `/mode`, `/fork`, `/model` within Claude) and
   quitting from Claude take about 0.5 seconds longer for it.
-- A streaming reply re-wraps only its last line on each update. A reply
-  over 64 KiB drops its start in 16 KiB steps, so it may briefly show up
-  to 80 KiB.
+- A streaming reply re-wraps only its last line on each update, and of a
+  long line with spaces only its last rows, so a long paragraph or log line
+  streams as cheaply as short ones. A reply over 64 KiB drops its start in
+  16 KiB steps, so it may briefly show up to 80 KiB.
+- A typed key or a paste shows at once, also while a reply streams, instead
+  of waiting up to 33 ms for the next frame. Keys that arrive together still
+  paint once, and the vendor's output keeps the 30 Hz cap.
+- A long draft in the prompt box no longer slows the screen while a reply
+  streams: the draft is laid out again only when it, the cursor or the
+  width changes, not on every frame.
+- The `@` popup keeps up in a large workspace: as the mention grows, each
+  key ranks only the files the mention matched before it, not all of up to
+  50,000. A deletion or a new mention ranks them all again.
 - The phone app subscribes to the sessions it shows right behind its hello,
   instead of waiting for the hub's welcome, so on every connect and every
   return to the app a session's catch-up starts one round trip through the

@@ -1,11 +1,23 @@
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+/// The draft's rows at a width, and the cursor's column and row in them.
+pub(crate) type Layout = (Vec<String>, (usize, usize));
+#[cfg(test)]
+thread_local! {
+    /// Drafts laid out on this thread, for tests.
+    pub(crate) static LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 /// The prompt being written: its text and a cursor that is always on a
 /// grapheme boundary, which every edit relies on (so the fields are private).
 #[derive(Default)]
 pub(crate) struct Editor {
     text: String,
     cursor: usize,
+    /// Counts changes to `text`: every change goes through `text_mut`.
+    revision: u64,
+    /// The last layout, and the revision, cursor and width it was made for.
+    laid: Option<((u64, usize, usize), Arc<Layout>)>,
 }
 /// Columns between tab stops, as the composer shows a tab.
 const TAB_STOP: usize = 4;
@@ -27,12 +39,18 @@ impl Editor {
     pub(crate) fn cursor(&self) -> usize {
         self.cursor
     }
+    /// The text, to change it: the next layout is made afresh.
+    fn text_mut(&mut self) -> &mut String {
+        self.revision += 1;
+        &mut self.text
+    }
     #[must_use = "false means the text did not fit the prompt limit"]
     pub(crate) fn insert(&mut self, text: &str) -> bool {
         if self.text.len() + text.len() > octet_core::PROMPT_LIMIT {
             return false;
         }
-        self.text.insert_str(self.cursor, text);
+        let at = self.cursor;
+        self.text_mut().insert_str(at, text);
         self.cursor += text.len();
         true
     }
@@ -46,7 +64,8 @@ impl Editor {
         if self.text.len() - (self.cursor - start) + text.len() > octet_core::PROMPT_LIMIT {
             return false;
         }
-        self.text.replace_range(start..self.cursor, text);
+        let end = self.cursor;
+        self.text_mut().replace_range(start..end, text);
         self.cursor = start + text.len();
         true
     }
@@ -64,12 +83,14 @@ impl Editor {
     pub(crate) fn backspace(&mut self) {
         let end = self.cursor;
         self.left();
-        self.text.replace_range(self.cursor..end, "");
+        let start = self.cursor;
+        self.text_mut().replace_range(start..end, "");
     }
     pub(crate) fn delete(&mut self) {
         let start = self.cursor;
         self.right();
-        self.text.replace_range(start..self.cursor, "");
+        let end = self.cursor;
+        self.text_mut().replace_range(start..end, "");
         self.cursor = start;
     }
     pub(crate) fn home(&mut self) {
@@ -82,11 +103,11 @@ impl Editor {
     }
     pub(crate) fn set(&mut self, text: String) {
         self.cursor = text.len();
-        self.text = text;
+        *self.text_mut() = text;
     }
     pub(crate) fn take(&mut self) -> String {
         self.cursor = 0;
-        std::mem::take(&mut self.text)
+        std::mem::take(self.text_mut())
     }
     pub(crate) fn vertical(&mut self, down: bool) {
         let start = self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1);
@@ -114,7 +135,23 @@ impl Editor {
             }
         }
     }
-    pub(crate) fn layout(&self, width: usize) -> (Vec<String>, (usize, usize)) {
+    /// The draft laid out at `width`: the last layout while the text, the
+    /// cursor and the width are as they were, so a frame without an edit
+    /// costs nothing however long the draft is.
+    pub(crate) fn laid_out(&mut self, width: usize) -> Arc<Layout> {
+        let key = (self.revision, self.cursor, width);
+        if let Some((made_for, layout)) = &self.laid
+            && *made_for == key
+        {
+            return Arc::clone(layout);
+        }
+        let layout = Arc::new(self.layout(width));
+        self.laid = Some((key, Arc::clone(&layout)));
+        layout
+    }
+    pub(crate) fn layout(&self, width: usize) -> Layout {
+        #[cfg(test)]
+        LAID_OUT.set(LAID_OUT.get() + 1);
         let width = width.max(1);
         let mut lines = vec![String::new()];
         let mut col = 0;
@@ -197,6 +234,53 @@ mod tests {
         assert_eq!(lines, ["a   b"]);
         assert_eq!(cursor, (5, 0));
         assert_eq!(e.text(), "a\tb");
+    }
+    #[test]
+    fn a_kept_layout_is_never_stale_after_an_edit() {
+        let mut e = Editor::default();
+        // One width, so each check finds the layout the last one kept.
+        let fresh = |e: &mut Editor, what: &str| {
+            assert_eq!(*e.laid_out(20), e.layout(20), "{what}");
+        };
+        fresh(&mut e, "empty");
+        assert!(e.insert("first line\nsecond 界 line"));
+        fresh(&mut e, "insert");
+        e.backspace();
+        fresh(&mut e, "backspace");
+        e.left();
+        e.left();
+        fresh(&mut e, "left");
+        e.delete();
+        fresh(&mut e, "delete");
+        e.right();
+        fresh(&mut e, "right");
+        e.home();
+        fresh(&mut e, "home");
+        e.end();
+        fresh(&mut e, "end");
+        e.vertical(false);
+        fresh(&mut e, "up");
+        e.vertical(true);
+        fresh(&mut e, "down");
+        e.set("recalled from history\tor the external editor, see @ma".into());
+        fresh(&mut e, "set");
+        let mention = e.text().len() - 3;
+        assert!(e.replace(mention, "@src/main.rs "));
+        fresh(&mut e, "replace");
+        let _ = e.take();
+        fresh(&mut e, "take");
+        assert!(e.insert("x"));
+        fresh(&mut e, "insert");
+        let _ = e.take();
+        assert!(e.insert("y"));
+        fresh(&mut e, "a new draft of the same length and cursor");
+        e.left();
+        fresh(&mut e, "left");
+        e.delete();
+        fresh(&mut e, "a deletion that keeps the cursor");
+        assert!(e.insert("a\nb"));
+        fresh(&mut e, "insert");
+        assert_eq!(*e.laid_out(1), e.layout(1), "a new width");
     }
     #[test]
     fn oversized_paste_does_not_destroy_draft() {
