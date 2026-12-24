@@ -56,6 +56,9 @@ scripts/rust-env.sh cargo run --locked -p octet-gate --bin protocol-gate -- \
   [--model ID]
 ```
 
+`--help` (or `-h`) prints the usage line and every scenario with the engines
+that run it, and exits 0.
+
 - **`--binary`:** the CLI to run; by default the provider's own command on
   `PATH` (`claude`, `codex`, `opencode`, `agy`; opencode installs to
   `~/.opencode/bin`).

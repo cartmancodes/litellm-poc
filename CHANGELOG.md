@@ -398,6 +398,8 @@ Claude Code and Codex CLIs.
 
 ### Fixed
 
+- `protocol-gate --help` printed `flag requires value`. `--help` and `-h`
+  now print the usage line and every scenario with the engines that run it.
 - Antigravity reported the same skills list again after every mode change
   (an identical `skills` event to the interface, `--rpc` and the phone hub).
   It now reports a list only when it differs from the last one it reported

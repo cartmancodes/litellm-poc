@@ -80,6 +80,64 @@ fn locked_down(scenario: &str) -> bool {
     matches!(scenario, "lockdown" | "subagent")
 }
 
+/// Whether `engine` runs `scenario`, one of [`SCENARIOS`].
+fn supported(engine: Engine, scenario: &str) -> bool {
+    let codex_only = ["user-input", "tool-only", "failure"];
+    let claude_only = ["mcp", "hook"];
+    if engine == Engine::OPENCODE {
+        OPENCODE_SCENARIOS.contains(&scenario)
+    } else if engine == Engine::ANTIGRAVITY {
+        ANTIGRAVITY_SCENARIOS.contains(&scenario)
+    } else if engine == Engine::CODEX {
+        !claude_only.contains(&scenario)
+            && !locked_down(scenario)
+            && scenario != "command-expansion"
+    } else {
+        !codex_only.contains(&scenario) && !locked_down(scenario) && scenario != "command-expansion"
+    }
+}
+
+/// The engines the gate runs.
+const ENGINES: [Engine; 4] = [
+    Engine::CLAUDE,
+    Engine::CODEX,
+    Engine::OPENCODE,
+    Engine::ANTIGRAVITY,
+];
+
+/// What `--help` prints: the usage line, then each scenario with the
+/// engines that run it.
+fn usage() -> String {
+    use std::fmt::Write as _;
+    let mut text = String::from(
+        "usage: protocol-gate --engine ENGINE --scenario SCENARIO [--binary PATH] \
+         [--workdir NEW_DIR] [--output FILE] [--timeout SECONDS] [--model ID]\n\n\
+         Runs one scenario against the real vendor CLI and prints its evidence as JSON.\n\n\
+         Scenarios, and the engines that run them:\n",
+    );
+    for scenario in SCENARIOS {
+        let engines: Vec<&str> = ENGINES
+            .iter()
+            .filter(|engine| supported(**engine, scenario))
+            .map(|engine| engine.as_str())
+            .collect();
+        let _ = writeln!(text, "  {scenario:<20}{}", engines.join(", "));
+    }
+    text
+}
+
+/// Whether `args` ask for help (`--help` or `-h` where a flag goes).
+fn wants_help(args: &[String]) -> bool {
+    let mut words = args.iter();
+    while let Some(flag) = words.next() {
+        if matches!(flag.as_str(), "--help" | "-h") {
+            return true;
+        }
+        words.next();
+    }
+    false
+}
+
 struct Opt {
     engine: Engine,
     scenario: String,
@@ -140,22 +198,7 @@ fn parse(args: Vec<String>) -> Result<Opt, &'static str> {
     if !(1..=300).contains(&seconds) {
         return Err("timeout outside 1..300 seconds");
     }
-    let codex_only = ["user-input", "tool-only", "failure"];
-    let claude_only = ["mcp", "hook"];
-    let supported = if engine == Engine::OPENCODE {
-        OPENCODE_SCENARIOS.contains(&scenario.as_str())
-    } else if engine == Engine::ANTIGRAVITY {
-        ANTIGRAVITY_SCENARIOS.contains(&scenario.as_str())
-    } else if engine == Engine::CODEX {
-        !claude_only.contains(&scenario.as_str())
-            && !locked_down(&scenario)
-            && scenario != "command-expansion"
-    } else {
-        !codex_only.contains(&scenario.as_str())
-            && !locked_down(&scenario)
-            && scenario != "command-expansion"
-    };
-    if !supported {
+    if !supported(engine, &scenario) {
         return Err("scenario is unsupported by selected engine");
     }
     // Antigravity and opencode run on a model the gate pins unless
@@ -2003,6 +2046,10 @@ async fn run() -> i32 {
 
 #[tokio::main]
 async fn main() {
+    if wants_help(&env::args().skip(1).collect::<Vec<_>>()) {
+        print!("{}", usage());
+        return;
+    }
     let code = run().await;
     std::process::exit(code);
 }
@@ -2014,6 +2061,37 @@ mod tests {
     /// `parse` of the words in `line`.
     fn parsed(line: &str) -> Result<Opt, &'static str> {
         parse(line.split_whitespace().map(str::to_owned).collect())
+    }
+
+    #[test]
+    fn help_names_each_scenario_with_the_engines_that_run_it() {
+        let text = usage();
+        for scenario in SCENARIOS {
+            let line = text
+                .lines()
+                .find(|line| line.split_whitespace().next() == Some(scenario))
+                .unwrap_or_else(|| panic!("{scenario} missing: {text}"));
+            for engine in ENGINES {
+                assert_eq!(
+                    line.contains(engine.as_str()),
+                    supported(engine, scenario),
+                    "{line}"
+                );
+            }
+        }
+        let help = |line: &str| {
+            wants_help(
+                &line
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(help("--help"));
+        assert!(help("--engine codex -h"));
+        assert!(!help("--engine codex --scenario simple"));
+        // A value is not a flag.
+        assert!(!help("--workdir -h"));
     }
 
     #[test]
