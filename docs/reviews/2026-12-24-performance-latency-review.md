@@ -116,3 +116,120 @@ with the reason.
 Not performance, found on the way and parked: Antigravity's "quota reached"
 text is shown as an ordinary completed reply (AG-2); Codex's "not in the
 model list" notice appears for models Codex accepts.
+
+## Outcome (branch `perf/cli-and-mobile`)
+
+The fixes marked "Fix" above were made in four streams (journal and
+headless, terminal interface, hub and relay, phone app), each reviewed on its
+own, then reviewed together. Unless a row says otherwise, each number below
+is a median taken on release builds, with the build from before the branch
+and the build from after it run back to back on the same machine (load
+average 1.5 to 4.0). Rows marked "fix's own test" were measured once by the
+person making the fix, on the test or harness named in the plan.
+
+### Octet CLI and terminal interface (fake vendor)
+
+| Measure | Before | After |
+|---|---|---|
+| A turn, prompt to `finished` | 3.9 to 4.0 ms | 0.33 to 0.37 ms (0.52 to 0.55 ms on the opencode and Antigravity fakes) |
+| First text of the 8th of 8 prompts sent at once | 27 to 29 ms | 4.1 to 6.7 ms |
+| A 3,000-delta reply: Octet CPU per 10,000 deltas | 0.59 to 0.62 s | 0.12 to 0.13 s |
+| A 3,000-delta reply: journal records, wall time | 3,004 records, 76 to 77 ms | about 314 records, 13 to 14 ms |
+| Start to `ready`, headless | 13.6 to 15.0 ms | 7.3 to 8.0 ms |
+| `--print` of a one-word reply | 24 to 27 ms | 13 to 14 ms |
+| `quit` to exit | 10.6 ms | 4.7 ms (about one run in five still takes 10.6 ms) |
+| 1,500 turns back to back: Octet CPU | 1.40 to 1.47 s | 0.31 to 0.32 s |
+| One 6 MiB ACP tool update (fix's own test) | 3.7 ms | 0.16 ms |
+| Key echo, keys 20 ms apart | 9.2 to 11.9 ms | 0.84 to 0.92 ms |
+| A key typed while a reply streams | 31 to 32 ms | 22.7 to 23.5 ms (the measuring floor) |
+| CPU while a reply streams with a 60 KB draft in the prompt box | 12.6 to 16.5 % | 4.5 to 6.0 % (the same as with no draft) |
+| A reply that is one long line: interface CPU | 1.08 to 1.18 s | 0.58 to 0.65 s |
+| The `@` popup, 14 keys in a 50,000-file folder (fix's own test) | 0.09 to 0.10 CPU-s | 0.06 CPU-s |
+
+The joined text of every reply equals what the vendor sent, in the `--rpc`
+events and in the journal. Memory stays flat at about 5 MB over 1,500 turns,
+and idle CPU stays at zero. One measure leaned the wrong way inside its
+noise: interface CPU for a 14 s stream of ordinary paragraphs was 0.67 and
+0.60 s before, 0.71 and 0.62 s after.
+
+### Hub and relay
+
+| Measure | Before | After |
+|---|---|---|
+| Journal record to the phone's event, a record after a quiet spell | 43 to 63 ms (up to 100) | 0.5 ms |
+| Journal record to the phone's event, in a stream of 100 records a second | 52.7 ms (p90 97) | 12.9 ms (p90 26) |
+| The same, in a stream of 10 records a second | 45.6 ms | 0.5 ms |
+| Hub CPU while one session streams 100 records a second | 0.61 % of a core | 1.92 %: higher, see below |
+| Hub CPU while one session streams 10 records a second | 0.48 % | 0.48 % |
+| A session's last records when its link closes | 28 to 51 ms | 0.7 ms |
+| Idle hub CPU, 20 sessions | 0.85 to 1.07 % | 0.50 to 0.65 % |
+| Idle hub CPU, 1 session | 0.17 to 0.20 % | 0.07 to 0.10 % |
+| An approval's push (fix's own test) | 2 to 3 s after the approval | 2 s after it |
+| A push to a phone whose link died silently (fix's own test) | 20 to 40 s | 5 to 7 s |
+| Relay memory, an idle socket | 137 to 139 KiB | 16.5 to 18.2 KiB |
+| Relay memory, a socket that carried a 40 KiB / a 64 KiB message | about 185 / 320 KiB | about 113 / 177 KiB |
+
+A new terminal interface with an old hub, and an old one with a new hub,
+both keep working at the old 100 ms polling.
+
+One number is worse than before. While a session streams 100 records a
+second, the hub uses 1.92 % of a core against 0.61 %: it now reads that
+journal about 40 times a second instead of 10, and each read costs about
+0.3 ms of CPU. That buys the phone its events a median 40 ms sooner. With
+no spacing between reads the figure was 3.11 %, which is why the reads are
+spaced. At 10 records a second, and while idle, the hub uses the same or
+less than before. A record that is neither reported by the terminal
+interface nor followed by its link closing waits for the once-a-second
+timer (median about 0.14 s, up to 1 s), where the limit was 100 ms.
+
+### Phone app
+
+With two to four computers streaming, an approval reaches the app's screens
+26, 46 and 50 ms after it arrives (median, p90, worst), against 76, 96 and
+100 ms (fix's own test, the app's latency harness). The earlier subscribe
+saves one round trip through the relay on every connect; that saving was
+not measured in milliseconds.
+
+### Real providers, after the fixes
+
+| Provider | Protocol gate | Session check | `--print`, before against after |
+|---|---|---|---|
+| Claude | 11 passed, 6 unsupported (unchanged) | 40 turns, every reply right, memory flat at 5.8 to 6.1 MB, journal without gaps | 2.23 s against 2.10 s: level |
+| Codex | 12 passed, 5 unsupported (unchanged) | 40 turns and a compact, every reply right, memory flat at 6.3 to 6.5 MB, journal without gaps | 4.28 s against 4.08 s: level |
+| Antigravity | not rerun: the account's quota is used up until about 2026-12-26 01:00 IST | | |
+| opencode | not rerun: the free models' usage limit is reached; `openai/*` still needs a login | | |
+
+A real provider's turn time is the model's, so these runs show that nothing
+broke and nothing slowed, not a gain.
+
+### What was decided along the way
+
+- **Durability on macOS.** A turn's end is now ordered on disk with
+  `F_BARRIERFSYNC` instead of a full drive flush. An Octet or system crash
+  still cannot lose it; a power cut can lose a session's last records. A
+  volume that refuses the barrier gets the full flush, as before.
+- **Text is joined, not delayed.** Deltas that are already waiting are
+  written and reported together; nothing waits for more input, and a turn's
+  end gets a write of its own so the text before it is not held for its
+  sync.
+- **The hub's reads are spaced.** The terminal interface tells the hub each
+  time its journal grew. Reading on every such line cost the hub five times
+  the CPU while a session streamed, so a streaming session is read at most
+  every 25 ms; an event after a quiet spell is still read at once. The cost
+  that remains (three times the CPU of before at 100 records a second) is
+  the price of the lower latency; a cheaper read, or a wider spacing, would
+  bring it down.
+- **A probe moves the regular ping.** The ping that asks a silent phone link
+  counts as that connection's regular 20 s ping.
+
+### Left for later
+
+E4, E5, F6, F4 / F7 / F8, M3, M4, T5 and AG-2 stay parked as above. Found by
+the reviews of this branch and left: one nudge when a hub connects (idle
+sessions stay at 100 ms polling after a hub restart); a batch that would
+pass the 64 MiB journal limit is refused whole; tests for the batch split
+before a turn's end, for "due when a link is set" and a lower bound on the
+spaced reads; the interface's stopping screen still waits for the 33 ms
+frame; a relay socket keeps the room it grew for its largest message; a
+hub journal read costs about 0.3 ms of CPU (several thread hand-offs), which
+is what a streaming session's hub CPU now scales with.

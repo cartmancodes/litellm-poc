@@ -311,9 +311,12 @@ Claude Code and Codex CLIs.
   a session streams (a median of about 47 ms before). The terminal UI tells
   the hub each time its journal grew, and the hub reads it then, or, when it
   read that session less than 25 ms before, as those 25 ms end: a stream is
-  read about 40 times a second at most, not once per record. A session that
-  has said so is read on the timer only once a second, as a safety net, so
-  an idle hub with many sessions does less. The records a session writes as
+  read about 40 times a second at most, not once per record. That costs the
+  hub CPU while a session streams fast: about 1.9 % of a core at 100 records
+  a second, against 0.6 % before; at 10 a second it is the same as before. A
+  session that has said so is read on the timer only once a second, as a
+  safety net, so an idle hub with many sessions does less (20 idle sessions:
+  about 0.5 % of a core, down from about 1 %). The records a session writes as
   it stops, which it does not report, are read when its link closes and once
   more as the hub lets the session go; on `/new` or a model switch, within
   that second. A hub from before this ignores the new line, and a terminal
