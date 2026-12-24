@@ -68,17 +68,26 @@ enum Durable {
 /// out of the drive's cache, which takes milliseconds, and a power cut can
 /// lose the last of them. Elsewhere it is `sync_data` for records and
 /// `sync_all` for a directory, which on Linux is already that cheap.
+///
+/// The barrier runs on a copy of `file`'s descriptor. When no copy can be
+/// made (the process has no descriptor left), it is `sync_data` or
+/// `sync_all` on `file` itself, a full flush, so a durable append never
+/// fails where it worked before the barrier.
 async fn make_durable(file: &File, what: Durable) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     {
         use std::os::fd::AsFd;
-        match what {
-            Durable::Records | Durable::Entries => {
-                let file = std::fs::File::from(file.as_fd().try_clone_to_owned()?);
-                tokio::task::spawn_blocking(move || octet_proc::disk::barrier_sync(&file))
+        match file.as_fd().try_clone_to_owned() {
+            Ok(copy) => {
+                let copy = std::fs::File::from(copy);
+                tokio::task::spawn_blocking(move || octet_proc::disk::barrier_sync(&copy))
                     .await
                     .map_err(io::Error::other)?
             }
+            Err(_) => match what {
+                Durable::Records => file.sync_data().await,
+                Durable::Entries => file.sync_all().await,
+            },
         }
     }
     #[cfg(not(target_vendor = "apple"))]
@@ -878,6 +887,34 @@ mod tests {
                     .append("text", serde_json::json!("x".repeat(300)), true)
                     .await;
                 assert!(failed.is_err(), "a torn record was reported durable");
+            });
+        });
+    }
+    #[test]
+    fn a_durable_append_with_no_descriptor_left_still_syncs() {
+        let temp = octet_testkit::TempDir::new("octet-store-no-descriptor");
+        let dir = temp.path().to_path_buf();
+        let test = "tests::a_durable_append_with_no_descriptor_left_still_syncs";
+        octet_testkit::with_open_file_limit(test, 64, || {
+            runtime().block_on(async {
+                let mut journal = Journal::create(&dir).await.unwrap();
+                // Every descriptor the process may have is taken, so the
+                // barrier's copy of the journal's cannot be made.
+                let mut held = Vec::new();
+                let full = loop {
+                    match std::fs::File::open(&dir) {
+                        Ok(file) => held.push(file),
+                        Err(error) => break error,
+                    }
+                };
+                assert_eq!(full.raw_os_error(), Some(libc::EMFILE), "{full}");
+                journal
+                    .append_closing("finished", serde_json::json!("completed"))
+                    .await
+                    .unwrap();
+                drop(held);
+                let text = fs::read_to_string(journal.path()).await.unwrap();
+                assert!(text.contains("\"finished\""), "{text}");
             });
         });
     }

@@ -291,10 +291,12 @@ Claude Code and Codex CLIs.
   and a fifth of the CPU. `--rpc` writes every ready line with one write.
 - On macOS a turn's end no longer waits about 4 ms for the drive to empty its
   cache. The journal's turn ends, its first record and its last are made
-  durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full flush,
-  so a queued prompt starts sooner (the 8th of 8 sent at once waited 27 ms
-  for its first text; it now waits about 3 ms). An Octet or system crash still cannot lose those records; a power
-  cut can now lose the last of them. Linux is unchanged.
+  durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full
+  flush, so a queued prompt starts sooner (the 8th of 8 sent at once waited
+  27 ms for its first text; it now waits about 3 ms). An Octet or system
+  crash still cannot lose those records; a power cut can now lose the last
+  of them. A volume that refuses the barrier gets the full flush, as before.
+  Linux is unchanged.
 - An approval's push leaves when its 2-second collecting window closes, not
   at the hub's next once-a-second look, so 2 seconds after the approval
   instead of 2 to 3. A Live Activity send due then goes no later.
