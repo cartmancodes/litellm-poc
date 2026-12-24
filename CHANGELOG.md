@@ -277,6 +277,11 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- An opencode or Antigravity tool update with megabytes of output is cut to
+  its 32 KiB preview before it is joined and compared with the last one, not
+  after: a 6 MiB update took about 4 ms and now takes 0.2 ms. The preview
+  and its cut marker are unchanged; an update whose preview is the same as
+  the last one is not shown again, even when output past the preview changed.
 - Streamed text that arrives in a burst is journaled and reported as fewer,
   larger `text` events: deltas already waiting are joined, up to 32 KiB and
   never across another event, and written to the journal with one write
