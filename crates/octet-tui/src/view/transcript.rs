@@ -131,22 +131,25 @@ thread_local! {
     /// Bytes of entry text wrapped on this thread, for tests.
     pub(crate) static WRAPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
-/// Where an entry's last source line starts, so text appended to the entry
-/// re-wraps from there rather than from the top.
+/// Where text appended to an entry starts re-wrapping: its last source line,
+/// or within that line the last row that no appended text can change, so a
+/// long line streamed in pieces is not wrapped again from its start.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Tail {
-    /// The line's byte offset in the entry's text.
+    /// The last source line's byte offset in the entry's text.
+    line: usize,
+    /// Where re-wrapping starts: `line`, or a later row's start in it.
     start: usize,
-    /// The rows it wrapped to, at the end of the cache.
+    /// The rows from `start`, at the end of the cache.
     rows: usize,
-    /// Whether it starts inside a code fence.
+    /// Whether the line starts inside a code fence.
     code: bool,
     /// Text was appended since the rows were wrapped.
     pub(crate) grown: bool,
 }
 impl crate::app::Entry {
     /// Its rows at `width`, wrapped only as far as they changed: appended
-    /// text re-wraps the last source line onwards.
+    /// text re-wraps from the tail, the last source line or its last rows.
     pub(crate) fn rows(&mut self, width: u16) -> &[Line<'static>] {
         if self.role == Role::Tool {
             if self.width != Some(width) {
@@ -162,8 +165,7 @@ impl crate::app::Entry {
             self.width = Some(width);
         } else if self.tail.grown {
             self.cache.truncate(self.cache.len() - self.tail.rows);
-            let Tail { start, code, .. } = self.tail;
-            let (lines, tail) = body(self.role, &self.text[start..], width, code, start);
+            let (lines, tail) = rewrap(self.role, &self.text, self.tail, width);
             self.cache.extend(lines);
             self.tail = tail;
         }
@@ -328,8 +330,63 @@ fn wrapped(role: Role, text: &str, width: u16) -> (Vec<Line<'static>>, Tail) {
     result.extend(lines);
     (result, tail)
 }
+/// The rows appended text changes: those from `tail.start` to the end of
+/// `text`, and the new tail.
+fn rewrap(role: Role, text: &str, tail: Tail, width: u16) -> (Vec<Line<'static>>, Tail) {
+    let Tail {
+        line, start, code, ..
+    } = tail;
+    if start == line {
+        return body(role, &text[line..], width, code, line);
+    }
+    // Inside the last line: the rest of it continues its rows in its style. A
+    // line with a row to start from is never a fence, so the fence state after
+    // it is the one before it.
+    let rest = &text[start..];
+    let (piece, next) = rest
+        .find('\n')
+        .map_or((rest, None), |at| (&rest[..at], Some(at + 1)));
+    #[cfg(test)]
+    WRAPPED.set(WRAPPED.get() + piece.len());
+    let style = line_style(role, code, &text[line..]);
+    let (rows, kept) = wrap_from(piece, usize::from(width.max(1)), true);
+    let count = rows.len();
+    let mut result: Vec<Line<'static>> = rows
+        .into_iter()
+        .map(|row| Line::from(Span::styled(row, style)))
+        .collect();
+    let Some(next) = next else {
+        // Continued rows always keep their first one; a later one may do.
+        let (row, at) = kept.unwrap_or((0, 0));
+        let tail = Tail {
+            line,
+            start: start + at,
+            rows: count - row,
+            code,
+            grown: false,
+        };
+        return (result, tail);
+    };
+    let (more, tail) = body(role, &rest[next..], width, code, start + next);
+    result.extend(more);
+    (result, tail)
+}
+/// A wrapped line's style: errors and warnings in amber, code muted,
+/// headings in the accent, the rest plain.
+fn line_style(role: Role, code: bool, line: &str) -> Style {
+    if matches!(role, Role::Error | Role::Warning) {
+        Style::default().fg(AMBER)
+    } else if code {
+        Style::default().fg(MUTED)
+    } else if line.starts_with('#') {
+        Style::default().fg(ACCENT).bold()
+    } else {
+        Style::default().fg(FG)
+    }
+}
 /// The rows of `text`, which starts at byte `offset` of its entry, `code`
-/// saying whether it starts inside a fence; and where its last line starts.
+/// saying whether it starts inside a fence; and where its last line starts
+/// re-wrapping.
 fn body(
     role: Role,
     text: &str,
@@ -345,12 +402,12 @@ fn body(
     for line in text.split('\n') {
         let before = result.len();
         tail = Tail {
+            line: start,
             start,
             rows: 0,
             code,
             grown: false,
         };
-        start += line.len() + 1;
         if line.starts_with("```") {
             code = !code;
             result.push(Line::from(Span::styled(
@@ -358,28 +415,45 @@ fn body(
                 Style::default().fg(MUTED),
             )));
         } else {
-            let style = if matches!(role, Role::Error | Role::Warning) {
-                Style::default().fg(AMBER)
-            } else if code {
-                Style::default().fg(MUTED)
-            } else if line.starts_with('#') {
-                Style::default().fg(ACCENT).bold()
-            } else {
-                Style::default().fg(FG)
-            };
-            for wrapped in wrap(line, width.max(1) as usize) {
+            let style = line_style(role, code, line);
+            let (rows, kept) = wrap_from(line, usize::from(width.max(1)), false);
+            if let Some((row, at)) = kept {
+                tail.start = start + at;
+                tail.rows = rows.len() - row;
+            }
+            for wrapped in rows {
                 result.push(Line::from(Span::styled(wrapped, style)));
             }
         }
-        tail.rows = result.len() - before;
+        if tail.start == tail.line {
+            tail.rows = result.len() - before;
+        }
+        start += line.len() + 1;
     }
     (result, tail)
 }
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
+    wrap_from(text, width, false).0
+}
+/// `text` wrapped to `width`; with `continued`, its first row is not the
+/// first of its line. Also the last row that text appended to `text` cannot
+/// change, as its index and the byte offset where it starts.
+///
+/// Such a row starts with a word that follows a space, and a space comes
+/// later in `text`. A space ends every word before it and starts no word
+/// with what follows it (UAX #29 joins spaces only with spaces and marks),
+/// so that word, and every wrapping choice up to it, is the same whatever
+/// is appended; and wrapping from its start alone gives the rows that
+/// wrapping the whole line does. A continued text's first row is such a row.
+fn wrap_from(text: &str, width: usize, continued: bool) -> (Vec<String>, Option<(usize, usize)>) {
     let width = width.max(1);
     let mut rows = vec![String::new()];
     let mut col = 0;
-    for word in text.split_word_bounds() {
+    // The two newest rows that start as above, oldest first; the newest
+    // counts only once a space follows its start.
+    let mut kept = continued.then_some((0, 0));
+    let mut newest = None;
+    for (at, word) in text.split_word_bound_indices() {
         // Measured as ratatui draws it, grapheme by grapheme: the string
         // width of a word can be less (Arabic lam-alef counts as one).
         let word_width: usize = word.graphemes(true).map(UnicodeWidthStr::width).sum();
@@ -388,8 +462,18 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
                 rows.push(String::new());
                 col = 0;
             }
-            if col == 0 && rows.len() > 1 && word.trim().is_empty() {
+            if col == 0 && (rows.len() > 1 || continued) && word.trim().is_empty() {
                 continue;
+            }
+            let row = rows.last_mut().expect("rows starts non-empty");
+            if row.is_empty()
+                && rows.len() > 1
+                && at > 0
+                && text.as_bytes()[at - 1] == b' '
+                && text.as_bytes()[at].is_ascii_graphic()
+            {
+                kept = newest.or(kept);
+                newest = Some((rows.len() - 1, at));
             }
             rows.last_mut()
                 .expect("rows starts non-empty")
@@ -407,7 +491,13 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
             }
         }
     }
-    rows
+    // A space after the newest row's start makes it count.
+    if let Some((row, at)) = newest
+        && text[at..].contains(' ')
+    {
+        kept = Some((row, at));
+    }
+    (rows, kept)
 }
 
 #[cfg(test)]
@@ -514,6 +604,136 @@ mod tests {
         entry.append("more words");
         let _ = entry.rows(80);
         assert!(WRAPPED.get() < 1024, "re-wrapped {} bytes", WRAPPED.get());
+        // One 40 KB line, streamed 200 bytes at a time, re-wraps only its last rows.
+        let line = "word ".repeat(8_000);
+        let mut entry = Entry::new(Role::Assistant, Engine::CLAUDE, String::new());
+        for (n, piece) in line.as_bytes().chunks(200).enumerate() {
+            WRAPPED.set(0);
+            entry.append(std::str::from_utf8(piece).unwrap());
+            let _ = entry.rows(80);
+            assert!(
+                WRAPPED.get() < 1024,
+                "append {n} re-wrapped {} bytes",
+                WRAPPED.get()
+            );
+        }
+        let full = entry_lines(entry.role, &entry.text, 80);
+        assert_eq!(entry.rows(80), full.as_slice());
+    }
+
+    /// A small xorshift generator: the same cases on every run.
+    struct Cases(u64);
+    impl Cases {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % n as u64).unwrap()
+        }
+    }
+
+    #[test]
+    fn appending_in_pieces_wraps_as_wrapping_once_does() {
+        // Words, spaces, tabs, wide and combining characters, a flag (two
+        // regional indicators), a joined emoji, fences and headings.
+        let parts = [
+            "word",
+            "a",
+            "longerwordthanmostrows",
+            " ",
+            " ",
+            " ",
+            "  ",
+            "\t",
+            "界",
+            "界界",
+            "😀",
+            "👩\u{200d}💻",
+            "e\u{301}",
+            "\u{301}",
+            "🇺🇸",
+            "\u{1f1fa}",
+            "لا",
+            ".",
+            ",",
+            "'",
+            "3",
+            "\n",
+            "\n```\n",
+            "```",
+            "\n# ",
+            "#",
+            "-",
+            "\u{200b}",
+        ];
+        let mut cases = Cases(0x9e37_79b9_7f4a_7c15);
+        for case in 0..400 {
+            let mut text = String::new();
+            for _ in 0..cases.below(120) {
+                text.push_str(parts[cases.below(parts.len())]);
+            }
+            let chars: Vec<char> = text.chars().collect();
+            let mut widths =
+                [1 + cases.below(30), 1 + cases.below(30)].map(|w| u16::try_from(w).unwrap());
+            if case % 5 == 0 {
+                widths[1] = widths[0];
+            }
+            let role = [Role::Assistant, Role::User, Role::Error][case % 3];
+            let mut entry = Entry::new(role, Engine::CLAUDE, String::new());
+            let mut at = 0;
+            let mut pieces = 0;
+            while at < chars.len() {
+                let take = 1 + cases.below(12);
+                let end = (at + take).min(chars.len());
+                entry.append(&chars[at..end].iter().collect::<String>());
+                at = end;
+                // Partway, the view changes width.
+                let width = widths[usize::from(at * 2 > chars.len())];
+                let full = entry_lines(entry.role, &entry.text, width);
+                let text = entry.text.clone();
+                assert_eq!(
+                    entry.rows(width),
+                    full.as_slice(),
+                    "case {case}, piece {pieces}, width {width}, text {text:?}"
+                );
+                pieces += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_line_streamed_in_pieces_wraps_as_wrapping_once_does() {
+        // Many rows in one line, so re-wrapping starts inside it, and a
+        // fence or heading in the line that comes after.
+        let words = [
+            "lorem", "ipsum", "dolor", "界界", "e\u{301}", "x", "  ", "a.b", "3,4",
+        ];
+        let mut cases = Cases(0x2545_f491_4f6c_dd1d);
+        for case in 0..60 {
+            let mut text = String::new();
+            for n in 0..(200 + cases.below(400)) {
+                text.push_str(words[cases.below(words.len())]);
+                text.push(' ');
+                if n % 97 == 96 {
+                    text.push_str(["\n```\n", "\n# ", "\n", "\n```"][cases.below(4)]);
+                }
+            }
+            let width = u16::try_from(8 + cases.below(60)).unwrap();
+            let mut entry = Entry::new(Role::Assistant, Engine::CLAUDE, String::new());
+            let chars: Vec<char> = text.chars().collect();
+            let mut at = 0;
+            while at < chars.len() {
+                let end = (at + 1 + cases.below(40)).min(chars.len());
+                entry.append(&chars[at..end].iter().collect::<String>());
+                at = end;
+                let full = entry_lines(entry.role, &entry.text, width);
+                assert_eq!(
+                    entry.rows(width),
+                    full.as_slice(),
+                    "case {case}, at {at}, width {width}"
+                );
+            }
+        }
     }
 
     fn call(
