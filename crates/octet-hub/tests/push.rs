@@ -412,6 +412,15 @@ fn push_goes_out_content_free_to_a_phone_in_the_background() {
     );
     std::fs::write(&script, body).expect("fake curl");
     std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).expect("chmod");
+    // Run once before any story times a push: the first launch of a freshly written program can
+    // take seconds on macOS, and the stories below run side by side, so every one would pay it.
+    let warmed = std::process::Command::new(&script)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("the stand-in curl runs");
+    assert!(warmed.success(), "{warmed:?}");
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -642,14 +651,15 @@ async fn a_phone_that_stops_answering_encrypted_pings_is_dropped_and_its_pushes_
     link.state("idle", &[]).await;
     let raised = Instant::now();
     link.state("idle", &[1]).await;
-    // Its window closes, the hub asks, and 3 seconds without a pong later it is pushed.
+    // Its window closes, the hub asks, and 3 seconds without a pong later it is pushed: well
+    // before the 21 seconds its regular pings take to let it go.
     assert_eq!(
         fake.wait_for(TOKEN, 0).await,
         approval_message(TOKEN, &env.id, &env.channel())
     );
     let pushed = raised.elapsed();
     assert!(
-        pushed >= WINDOW + Duration::from_secs(3) && pushed < WINDOW + Duration::from_secs(5),
+        pushed >= WINDOW + Duration::from_secs(3) && pushed < Duration::from_secs(15),
         "pushed after {pushed:?}"
     );
     let pings = timeout(Duration::from_secs(30), reader)
@@ -686,7 +696,7 @@ async fn a_phone_that_stops_reading_is_pushed_within_seconds(fake: &Fake, root: 
     );
     let pushed = raised.elapsed();
     assert!(
-        pushed >= WINDOW + Duration::from_secs(3) && pushed < WINDOW + Duration::from_secs(5),
+        pushed >= WINDOW + Duration::from_secs(3) && pushed < Duration::from_secs(15),
         "pushed after {pushed:?}"
     );
     // Its connection was still open throughout: the unanswered ping, not a close, decided.
@@ -696,7 +706,8 @@ async fn a_phone_that_stops_reading_is_pushed_within_seconds(fake: &Fake, root: 
 /// An approval is pushed as its 2 s window closes, not at the hub's next 1 s look. Three
 /// approvals a third of a second apart in that second's phase: on the 1 s look their pushes
 /// would come 2 to 3 seconds on, two thirds of a second apart from first to last; at each
-/// window's close they come at the same 2 seconds and `curl`'s time.
+/// window's close they come at the same 2 seconds and `curl`'s time. The spread allowed, under
+/// half a second, leaves room for `curl`'s launch time to vary and still fails on the 1 s look.
 async fn an_approval_is_pushed_as_its_window_closes(fake: &Fake, root: PathBuf) {
     const TOKEN: &str = "ExpoPushToken[story-f-token]";
     let env = Env::start(root, 6106).await;
@@ -725,7 +736,7 @@ async fn an_approval_is_pushed_as_its_window_closes(fake: &Fake, root: PathBuf) 
     assert!(first >= WINDOW, "{took:?}");
     assert!(last < WINDOW + Duration::from_secs(1), "{took:?}");
     assert!(
-        last.saturating_sub(first) < Duration::from_millis(300),
+        last.saturating_sub(first) < Duration::from_millis(450),
         "the pushes followed the hub's second, not their windows: {took:?}"
     );
 }
