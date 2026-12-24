@@ -646,6 +646,8 @@ impl Sessions {
                     let live = &mut self.live[at];
                     if link.is_some() {
                         live.link = link;
+                        // What it wrote while unlinked had no nudge to bring it.
+                        live.due = true;
                     }
                     changed |= shows_differently(&live.registration, &registration);
                     if live.registration.journals != registration.journals {
@@ -660,11 +662,23 @@ impl Sessions {
             }
         }
         self.seed_all(unseeded).await;
-        let before = self.live.len();
-        self.live.retain(|l| present.contains(&l.registration.id));
-        if changed || self.live.len() != before {
+        if self.drop_absent(&present).await || changed {
             self.push_changed();
         }
+    }
+
+    /// Drops the sessions `present` does not name, each read once more first, so the records
+    /// it wrote as it stopped (no nudge brought them) go out before it does. Whether any went.
+    async fn drop_absent(&mut self, present: &HashSet<String>) -> bool {
+        let now = Instant::now();
+        for live in &mut self.live {
+            if !present.contains(&live.registration.id) {
+                read_tails(live, &mut self.pending, now).await;
+            }
+        }
+        let before = self.live.len();
+        self.live.retain(|l| present.contains(&l.registration.id));
+        self.live.len() != before
     }
 
     /// Seeds the facts of the new sessions `unseeded` names (where each is in `live`, its newest
@@ -905,7 +919,7 @@ impl Sessions {
             let tick = self.tick.get_or_insert_with(|| fresh(Instant::now()));
             tokio::select! {
                 Some(inbound) = self.updates.recv() => self.take(inbound),
-                _ = tick.tick() => self.poll_tails().await,
+                _ = tick.tick() => self.poll_tails(every).await,
             }
         }
     }
@@ -959,23 +973,28 @@ impl Sessions {
             },
             Frame::Closed => {
                 live.lose_link();
+                // What it wrote as it stopped had no nudge: read it now, not on the timer.
+                live.due = true;
                 SessionUpdate::Changed
             }
         };
         self.pending.push_back(update);
     }
 
-    /// Reads the sessions' journals for records written since the last pass: every session's,
-    /// but a nudging one's only once [`NUDGED_EVERY`] (less one tick) has gone by since it was
-    /// last read. See [`read_tails`].
-    async fn poll_tails(&mut self) {
+    /// Reads the sessions' journals for records written since the last pass, on a tick of
+    /// period `every`. On the [`TAIL_EVERY`] tick that is every session's, but a nudging one's
+    /// only once [`NUDGED_EVERY`] (less one tick) has gone by since it was last read; on the
+    /// [`NUDGED_EVERY`] tick, when every session nudges, it is every session's, so a record
+    /// whose nudge went missing waits one tick at most. See [`read_tails`].
+    async fn poll_tails(&mut self, every: Duration) {
         let now = Instant::now();
         let rested = self.nudged_every.saturating_sub(TAIL_EVERY);
+        let skip_fresh = every != self.nudged_every;
         for live in &mut self.live {
             let fresh = live
                 .read_at
                 .is_some_and(|at| now.saturating_duration_since(at) < rested);
-            if live.nudging() && fresh {
+            if skip_fresh && live.nudging() && fresh {
                 continue;
             }
             read_tails(live, &mut self.pending, now).await;
@@ -2986,6 +3005,95 @@ mod tests {
         assert_eq!(event(&next(&mut sessions).await), (journal, 1));
         let waited = started.elapsed();
         assert!(waited < Duration::from_secs(3), "{waited:?}");
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_link_closes_is_read_at_once() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        env.journal(journal, 0..1);
+        let registration = env.registration(4521, &[journal]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // The terminal UI writes its last records as it stops, with no nudge, and goes.
+        env.journal(journal, 1..2);
+        drop((read, write));
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        // From here time moves only when the hub waits on a timer.
+        tokio::time::pause();
+        let started = Instant::now();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        assert_eq!(started.elapsed(), Duration::ZERO, "read on a timer");
+    }
+
+    #[tokio::test]
+    async fn a_session_that_goes_is_read_once_before_it_is_dropped() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        env.journal(journal, 0..1);
+        let registration = env.registration(4522, &[journal]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.nudged_every = Duration::from_secs(3600);
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // Its last record, then its registration goes before anything read the record.
+        env.journal(journal, 1..2);
+        registration.remove(&env.run).await;
+        sessions.refresh().await;
+        assert!(sessions.list().is_empty());
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+    }
+
+    #[tokio::test]
+    async fn with_every_session_nudging_a_record_with_no_nudge_waits_one_tick_at_most() {
+        let journal = "session-1-1.jsonl";
+        let env = Env::new();
+        env.journal(journal, 0..1);
+        let registration = env.registration(4523, &[journal]);
+        let bridge = Env::listen(&registration);
+        registration.write(&env.run).await.unwrap();
+        let mut sessions = Sessions::new(env.run.clone());
+        sessions.refresh().await;
+        let (stream, _) = bridge.accept().await.unwrap();
+        let (_read, mut write) = stream.into_split();
+        assert_eq!(next(&mut sessions).await, SessionUpdate::Changed);
+        // The first nudge makes the timer's period NUDGED_EVERY, starting then.
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(300), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // From here time moves only when the hub waits on a timer, or the test moves it.
+        tokio::time::pause();
+        let tick = sessions.tick.as_ref().expect("a timer").period();
+        assert_eq!(tick, NUDGED_EVERY);
+        // A nudge halfway to the next tick reads the session then.
+        tokio::time::advance(NUDGED_EVERY / 2).await;
+        write.write_all(wrote().as_bytes()).await.unwrap();
+        let quiet = timeout(Duration::from_millis(10), sessions.next()).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+        // A record whose nudge never comes is read on the next tick, not the one after.
+        env.journal(journal, 1..2);
+        let started = Instant::now();
+        assert_eq!(event(&next(&mut sessions).await), (journal, 1));
+        let waited = started.elapsed();
+        assert!(waited > Duration::ZERO, "read on the nudge, not the timer");
+        assert!(waited <= NUDGED_EVERY, "{waited:?}");
     }
 
     #[tokio::test]

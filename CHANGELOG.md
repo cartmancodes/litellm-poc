@@ -311,8 +311,11 @@ Claude Code and Codex CLIs.
   about 47 ms before). The terminal UI tells the hub each time its journal
   grew, and the hub reads it then; a session that has said so is read on the
   timer only once a second, as a safety net, so an idle hub with many
-  sessions does less. A hub from before this ignores the new line, and a
-  terminal UI from before it is read every 100 ms, as before.
+  sessions does less. The records a session writes as it stops, which it
+  does not report, are read when its link closes and once more as the hub
+  lets the session go; on `/new` or a model switch, within that second. A
+  hub from before this ignores the new line, and a terminal UI from before
+  it is read every 100 ms, as before.
 - The relay holds about 18 KiB per WebSocket, down from about 139 KiB: each
   socket keeps an 8 KiB read buffer instead of 128 KiB, so 20,000 sockets fit
   in about 360 MiB instead of 2.7 GiB. Messages up to the 66,560-byte cap
