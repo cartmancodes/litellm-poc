@@ -79,7 +79,7 @@ use crate::{
     git::{self, Git},
     keys::HubKeys,
     launch::{self, Launches, StartRequest, clip as clip_to},
-    push::{self, Limiter, Pusher, Sender, Snapshot},
+    push::{self, Due, Limiter, Pusher, Sender, Snapshot},
     relay::{self, Arrival, FIRST_FRAME_WITHIN, Log, RelayState, Room, Seat, Stream},
     secure::{Incoming, Secure},
     sessions::{SessionUpdate, Sessions},
@@ -1902,13 +1902,7 @@ impl Hub {
     /// When the next push window closes, or a device asked whether it is still there runs out
     /// of time to answer: the hub wakes then to send what is due.
     fn push_at(&self) -> Option<Instant> {
-        let windows = self
-            .pusher
-            .closes()
-            .filter(|(device, _)| !self.probes.contains_key(*device))
-            .map(|(_, at)| at);
-        let probes = self.probes.values().map(|probe| probe.until);
-        windows.chain(probes).min()
+        push_at(&self.pusher, &self.probes)
     }
 
     /// A push window closed: sends the pushes due, and the Live Activity sends, which are then
@@ -2018,49 +2012,19 @@ impl Hub {
         let now = Instant::now();
         self.pusher.prune();
         self.cap.prune(now);
-        let waiting = self.pusher.waiting();
-        self.probes.retain(|key, _| waiting.contains(key));
-        let mut batch = Vec::new();
-        for key in waiting {
-            let known = self.store.devices().iter().find(|device| device.key == key);
+        let (store, conns) = (&self.store, &self.conns);
+        let recipient = |key: &str| {
+            let known = store.devices().iter().find(|device| device.key == key);
             let token = known.and_then(|device| device.push_token.clone());
-            let kinds = known.map(|device| device.push_kinds).unwrap_or_default();
-            let front = token.is_some() && in_front(&self.conns, &key);
-            let mut connected = token.is_none() || front;
-            if !front {
-                self.probes.remove(&key);
-            } else if self.pusher.would_push(&key, kinds, now) {
-                match self.probe(&key, now) {
-                    Answer::Waiting => continue,
-                    Answer::Here => {}
-                    Answer::Away => connected = false,
-                }
+            let front = token.is_some() && in_front(conns, key);
+            Recipient {
+                token,
+                kinds: known.map(|device| device.push_kinds).unwrap_or_default(),
+                front,
             }
-            let due = self
-                .pusher
-                .due_for(&key, connected, kinds, &mut self.cap, now);
-            if let (Some(due), Some(token)) = (due, token) {
-                batch.push((token, due));
-            }
-        }
-        if batch.is_empty() {
-            return;
-        }
-        self.sender.dispatch(batch, self.keys.channel().to_owned());
-    }
-
-    /// Asks device `key`'s connections in front whether the phone is still there, or looks at
-    /// what they answered: [`Answer::Here`] once one answered, [`Answer::Away`] when none did
-    /// within [`PONG_WITHIN`] or none could be asked, [`Answer::Waiting`] meanwhile. A device's
-    /// question ends with its answer.
-    fn probe(&mut self, key: &str, now: Instant) -> Answer {
-        let Some(probe) = self.probes.get_mut(key) else {
-            let answers: Vec<oneshot::Receiver<()>> = self
-                .conns
-                .values()
-                .filter(|conn| {
-                    !conn.background && conn.device.as_ref().is_some_and(|d| d.key == key)
-                })
+        };
+        let ask = |key: &str| {
+            fronts(conns, key)
                 .filter_map(|conn| {
                     let (answer, answered) = oneshot::channel();
                     conn.out
@@ -2068,32 +2032,18 @@ impl Hub {
                         .ok()
                         .map(|()| answered)
                 })
-                .collect();
-            if answers.is_empty() {
-                return Answer::Away;
-            }
-            let until = now + PONG_WITHIN;
-            self.probes.insert(key.to_owned(), Probe { until, answers });
-            return Answer::Waiting;
+                .collect()
         };
-        let mut asking = false;
-        let mut here = false;
-        for answer in &mut probe.answers {
-            match answer.try_recv() {
-                Ok(()) => here = true,
-                Err(oneshot::error::TryRecvError::Empty) => asking = true,
-                Err(oneshot::error::TryRecvError::Closed) => {}
-            }
+        let batch = decide_pushes(
+            (&mut self.pusher, &mut self.probes, &mut self.cap),
+            now,
+            recipient,
+            ask,
+        );
+        if batch.is_empty() {
+            return;
         }
-        let answer = if here {
-            Answer::Here
-        } else if asking && now < probe.until {
-            return Answer::Waiting;
-        } else {
-            Answer::Away
-        };
-        self.probes.remove(key);
-        answer
+        self.sender.dispatch(batch, self.keys.channel().to_owned());
     }
 
     /// Sends what each device's Live Activity is due, in the background, while no connection of
@@ -2466,9 +2416,116 @@ async fn bind_control(path: &Path) -> Result<UnixListener, String> {
 /// Whether the device whose key is `key` has the app in front: a connection of it whose
 /// hello was not a background one, on any screen. The pusher and the Live Activity share it.
 fn in_front(conns: &HashMap<u64, Conn>, key: &str) -> bool {
-    conns.values().any(|conn| {
+    fronts(conns, key).next().is_some()
+}
+
+/// The connections of the device whose key is `key` that are the app in front (see
+/// [`in_front`]).
+fn fronts<'c>(conns: &'c HashMap<u64, Conn>, key: &'c str) -> impl Iterator<Item = &'c Conn> {
+    conns.values().filter(move |conn| {
         !conn.background && conn.device.as_ref().is_some_and(|device| device.key == key)
     })
+}
+
+/// What [`decide_pushes`] needs to know of one device.
+struct Recipient {
+    /// Its push token; none, and it is pushed nothing.
+    token: Option<String>,
+    /// The kinds it wants.
+    kinds: PushKinds,
+    /// It has a token and the app in front.
+    front: bool,
+}
+
+/// The pushes due at `now`, with their tokens, from `pusher`'s windows: a device away is pushed
+/// what its window holds; one in front is held from, as [`Pusher::due_for`] says, but only once
+/// it answered the ping `ask` sends its connections in front (the answers to come back), and
+/// pushed as if away when none did within [`PONG_WITHIN`]. `recipient` says what each device is.
+/// A device's question is dropped whenever its window closes without it, so no deadline outlives
+/// the window it was asked for.
+fn decide_pushes(
+    (pusher, probes, cap): (&mut Pusher, &mut HashMap<String, Probe>, &mut Limiter),
+    now: Instant,
+    recipient: impl Fn(&str) -> Recipient,
+    mut ask: impl FnMut(&str) -> Vec<oneshot::Receiver<()>>,
+) -> Vec<(String, Due)> {
+    let waiting = pusher.waiting();
+    probes.retain(|key, _| waiting.contains(key));
+    let mut batch = Vec::new();
+    for key in waiting {
+        let Recipient {
+            token,
+            kinds,
+            front,
+        } = recipient(&key);
+        let mut connected = token.is_none() || front;
+        if front && pusher.would_push(&key, kinds, now) {
+            match probe(probes, &key, now, &mut ask) {
+                Answer::Waiting => continue,
+                Answer::Here => {}
+                Answer::Away => connected = false,
+            }
+        } else {
+            // Away, or nothing left to push (its approval was answered while it was asked):
+            // the window closes below, and its question with it.
+            probes.remove(&key);
+        }
+        let due = pusher.due_for(&key, connected, kinds, cap, now);
+        if let (Some(due), Some(token)) = (due, token) {
+            batch.push((token, due));
+        }
+    }
+    batch
+}
+
+/// Asks device `key` whether the phone is still there, through `ask`, or looks at what it
+/// answered: [`Answer::Here`] once a connection answered, [`Answer::Away`] when none did within
+/// [`PONG_WITHIN`] or none could be asked, [`Answer::Waiting`] meanwhile. A device's question
+/// ends with its answer.
+fn probe(
+    probes: &mut HashMap<String, Probe>,
+    key: &str,
+    now: Instant,
+    ask: &mut impl FnMut(&str) -> Vec<oneshot::Receiver<()>>,
+) -> Answer {
+    let Some(probe) = probes.get_mut(key) else {
+        let answers = ask(key);
+        if answers.is_empty() {
+            return Answer::Away;
+        }
+        let until = now + PONG_WITHIN;
+        probes.insert(key.to_owned(), Probe { until, answers });
+        return Answer::Waiting;
+    };
+    let mut asking = false;
+    let mut here = false;
+    for answer in &mut probe.answers {
+        match answer.try_recv() {
+            Ok(()) => here = true,
+            Err(oneshot::error::TryRecvError::Empty) => asking = true,
+            Err(oneshot::error::TryRecvError::Closed) => {}
+        }
+    }
+    let answer = if here {
+        Answer::Here
+    } else if asking && now < probe.until {
+        return Answer::Waiting;
+    } else {
+        Answer::Away
+    };
+    probes.remove(key);
+    answer
+}
+
+/// When the next push window closes, or a device asked whether it is still there runs out of
+/// time to answer. A window with a question out waits for the question's deadline instead.
+fn push_at(pusher: &Pusher, probes: &HashMap<String, Probe>) -> Option<Instant> {
+    let windows = pusher
+        .closes()
+        .filter(|(device, _)| !probes.contains_key(*device))
+        .map(|(_, at)| at);
+    let deadlines = probes.values().map(|probe| probe.until);
+    windows.chain(deadlines).min()
 }
 
 /// The Live Activity, when `hub.json` names APNs and its key loads (read once, off the hub's
@@ -3195,5 +3252,114 @@ mod tests {
             assert!(!shown.contains(&secret), "{shown}");
             assert!(shown.contains("bytes"), "{shown}");
         }
+    }
+
+    /// One device in front, paired with a push token, seen by the push decision; `asked` counts
+    /// the questions put to it, and `answer` holds the sender of the last one.
+    struct Desk {
+        pusher: Pusher,
+        probes: HashMap<String, Probe>,
+        cap: Limiter,
+        asked: usize,
+        answer: Option<oneshot::Sender<()>>,
+    }
+
+    impl Desk {
+        const DEVICE: &str = "phone";
+
+        fn new() -> Self {
+            let mut desk = Self {
+                pusher: Pusher::default(),
+                probes: HashMap::new(),
+                cap: Limiter::default(),
+                asked: 0,
+                answer: None,
+            };
+            // A session's first state only seeds.
+            desk.pusher.observe(&[Self::snapshot(&[])]);
+            desk
+        }
+
+        fn snapshot(approvals: &[u64]) -> Snapshot {
+            Snapshot {
+                id: "s".into(),
+                journals: vec!["/j/session-1-1.jsonl".into()],
+                phase: Some("running".into()),
+                approvals: approvals.to_vec(),
+                errors: 0,
+            }
+        }
+
+        /// The session's open approvals are now `approvals`, at `now`.
+        fn approvals(&mut self, approvals: &[u64], now: Instant) {
+            let notices = self.pusher.observe(&[Self::snapshot(approvals)]);
+            self.pusher.offer(Self::DEVICE, &notices, now);
+        }
+
+        /// What the hub does when it wakes at `now`; the pushes sent.
+        fn flush(&mut self, now: Instant) -> usize {
+            let recipient = |_: &str| Recipient {
+                token: Some("ExpoPushToken[t]".into()),
+                kinds: PushKinds::default(),
+                front: true,
+            };
+            let (asked, answer) = (&mut self.asked, &mut self.answer);
+            let ask = |_: &str| {
+                *asked += 1;
+                let (tx, rx) = oneshot::channel();
+                *answer = Some(tx);
+                vec![rx]
+            };
+            let pushed = decide_pushes(
+                (&mut self.pusher, &mut self.probes, &mut self.cap),
+                now,
+                recipient,
+                ask,
+            )
+            .len();
+            let next = push_at(&self.pusher, &self.probes);
+            assert!(
+                next.is_none_or(|at| at > now),
+                "the hub would spin: next wake {next:?} is not after {now:?}"
+            );
+            pushed
+        }
+    }
+
+    #[test]
+    fn a_question_does_not_outlive_the_window_it_was_asked_for() {
+        let t = Instant::now();
+        let secs = |s: f64| t + Duration::from_secs_f64(s);
+        let mut desk = Desk::new();
+        desk.approvals(&[1], t);
+        assert_eq!(desk.flush(secs(2.0)), 0);
+        assert_eq!(desk.asked, 1, "the window closed, so the phone is asked");
+        // Answered on the phone while the question is out: nothing is left to push.
+        desk.approvals(&[], secs(2.3));
+        assert_eq!(desk.flush(secs(2.7)), 0);
+        // The next approval opens a window of its own, which gets a question of its own.
+        desk.approvals(&[2], secs(4.0));
+        assert_eq!(push_at(&desk.pusher, &desk.probes), Some(secs(6.0)));
+        assert_eq!(desk.flush(secs(5.0)), 0);
+        assert_eq!(desk.flush(secs(6.0)), 0);
+        assert_eq!(desk.asked, 2, "the old question decided the new window");
+        // Nobody answers it: the push goes 3 s on, as to a phone away.
+        assert_eq!(desk.flush(secs(8.0)), 0);
+        assert_eq!(desk.flush(secs(9.0)), 1);
+        assert_eq!(push_at(&desk.pusher, &desk.probes), None);
+    }
+
+    #[test]
+    fn a_phone_that_answers_is_not_pushed_and_nothing_is_left_to_wake_for() {
+        let t = Instant::now();
+        let secs = |s: f64| t + Duration::from_secs_f64(s);
+        let mut desk = Desk::new();
+        desk.approvals(&[1], t);
+        assert_eq!(desk.flush(secs(2.0)), 0);
+        assert_eq!(push_at(&desk.pusher, &desk.probes), Some(secs(5.0)));
+        desk.answer.take().expect("a question").send(()).unwrap();
+        assert_eq!(desk.flush(secs(2.5)), 0, "pushed to a phone that answered");
+        assert_eq!(push_at(&desk.pusher, &desk.probes), None);
+        assert_eq!(desk.asked, 1);
     }
 }
