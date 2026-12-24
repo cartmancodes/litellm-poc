@@ -381,6 +381,9 @@ Claude Code and Codex CLIs.
 - A typed key or a paste shows at once, also while a reply streams, instead
   of waiting up to 33 ms for the next frame. Keys that arrive together still
   paint once, and the vendor's output keeps the 30 Hz cap.
+- A long draft in the prompt box no longer slows the screen while a reply
+  streams: the draft is laid out again only when it, the cursor or the
+  width changes, not on every frame.
 
 ### Fixed
 

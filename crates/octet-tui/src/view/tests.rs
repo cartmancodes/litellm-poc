@@ -26,6 +26,40 @@ fn talkative_app() -> App {
     app
 }
 #[test]
+fn frames_without_an_edit_lay_a_large_draft_out_once() {
+    let mut app = talkative_app();
+    let draft: String = (0..960)
+        .map(|k| format!("draft line {k} with some words in it to fill the prompt box up\n"))
+        .collect();
+    assert!(draft.len() > 60_000);
+    app.composer.editor.set(draft);
+    crate::editor::LAID_OUT.set(0);
+    let first = screen(120, 40, &mut app);
+    let second = screen(120, 40, &mut app);
+    assert_eq!(
+        crate::editor::LAID_OUT.get(),
+        1,
+        "laid out once for two frames"
+    );
+    assert_eq!(first, second);
+    assert!(
+        first
+            .iter()
+            .any(|row| row.contains("draft line 959 with some words")),
+        "{}",
+        first.join("\n")
+    );
+    // An edit lays it out again, and the frame shows it.
+    app.composer.editor.backspace();
+    assert!(app.composer.editor.insert("!"));
+    let edited = screen(120, 40, &mut app);
+    assert!(edited.iter().any(|row| row.contains("prompt box up!")));
+    // So does a new width.
+    let narrow = screen(100, 40, &mut app);
+    assert_eq!(crate::editor::LAID_OUT.get(), 3);
+    assert!(narrow.iter().any(|row| row.contains("prompt box up!")));
+}
+#[test]
 fn the_model_picker_is_as_wide_as_its_longest_line() {
     let mut app = talkative_app();
     let long = octet_core::ModelInfo {
@@ -772,7 +806,7 @@ fn chips_give_way_in_a_box_with_one_inner_row() {
     let mut terminal = Terminal::new(TestBackend::new(38, 3)).unwrap();
     terminal
         .draw(|frame| {
-            composer(frame, frame.area(), 38, &app, draft);
+            composer(frame, frame.area(), 38, &app, &draft);
         })
         .unwrap();
     let buffer = terminal.backend().buffer();
