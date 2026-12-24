@@ -96,10 +96,11 @@ impl Tail {
     ///
     /// Fails if the file cannot be opened or read, or is not a regular file.
     pub(crate) async fn read(&mut self) -> std::io::Result<Vec<Value>> {
+        // A read that fails leaves nothing known to be waiting: the session must not stay due.
+        self.behind = false;
         let meta = tokio::fs::metadata(&self.path).await?;
         let identity = Some((meta.dev(), meta.ino()));
         if meta.len() == self.offset && self.identity == identity {
-            self.behind = false;
             return Ok(Vec::new());
         }
         let mut file = File::open(&self.path).await?;
@@ -529,6 +530,27 @@ mod tests {
         let dir = octet_testkit::TempDir::new(name);
         std::fs::create_dir_all(dir.path()).unwrap();
         dir
+    }
+
+    #[tokio::test]
+    async fn a_read_cut_at_the_cap_is_behind_until_a_read_ends_or_fails() {
+        let dir = temp("octet-hub-tail-behind");
+        let path = dir.path().join("a.jsonl");
+        let line = format!("{}\n", serde_json::json!({"pad": "x".repeat(1000)}));
+        let lines = usize::try_from(READ_CAP).unwrap() / line.len() + 2;
+        std::fs::write(&path, line.repeat(lines)).unwrap();
+        let mut tail = Tail::new(path.clone());
+        assert!(!tail.read().await.unwrap().is_empty());
+        assert!(tail.behind(), "a read cut at the cap has more waiting");
+        // The journal goes before the rest is read: the failed read leaves nothing waiting.
+        std::fs::remove_file(&path).unwrap();
+        assert!(tail.read().await.is_err());
+        assert!(!tail.behind(), "a failed read left the tail behind");
+        // A read that takes everything is not behind either.
+        std::fs::write(&path, &line).unwrap();
+        let mut whole = Tail::new(path.clone());
+        assert_eq!(whole.read().await.unwrap().len(), 1);
+        assert!(!whole.behind());
     }
 
     #[tokio::test]
