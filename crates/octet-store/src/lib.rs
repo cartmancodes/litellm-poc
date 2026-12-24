@@ -51,6 +51,42 @@ pub async fn create_private(path: &Path) -> io::Result<File> {
 pub async fn sync_directory(directory: &Path) -> io::Result<()> {
     File::open(directory).await?.sync_all().await
 }
+/// What [`make_durable`] makes durable.
+#[derive(Clone, Copy)]
+enum Durable {
+    /// A journal's records.
+    Records,
+    /// A directory's entries: a journal created in it.
+    Entries,
+}
+/// Makes what was written to `file` (a journal, or the directory it was
+/// created in) durable, off the async threads.
+///
+/// On Apple platforms that is an ordering barrier (`F_BARRIERFSYNC`): the
+/// records reach the drive before anything written after them, so neither
+/// an Octet crash nor a system crash can lose them, but they are not forced
+/// out of the drive's cache, which takes milliseconds, and a power cut can
+/// lose the last of them. Elsewhere it is `sync_data` for records and
+/// `sync_all` for a directory, which on Linux is already that cheap.
+async fn make_durable(file: &File, what: Durable) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::fd::AsFd;
+        match what {
+            Durable::Records | Durable::Entries => {
+                let file = std::fs::File::from(file.as_fd().try_clone_to_owned()?);
+                tokio::task::spawn_blocking(move || octet_proc::disk::barrier_sync(&file))
+                    .await
+                    .map_err(io::Error::other)?
+            }
+        }
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    match what {
+        Durable::Records => file.sync_data().await,
+        Durable::Entries => file.sync_all().await,
+    }
+}
 /// One session's append-only JSONL record, owner-only and capped at 64 MiB.
 #[derive(Debug)]
 pub struct Journal {
@@ -82,7 +118,7 @@ impl Journal {
             std::process::id()
         ));
         let file = create_private(&path).await?;
-        sync_directory(directory).await?;
+        make_durable(&File::open(directory).await?, Durable::Entries).await?;
         Ok(Self {
             file,
             path,
@@ -146,7 +182,7 @@ impl Journal {
         self.bytes += bytes.len() as u64;
         self.sequence += 1;
         if durable {
-            self.file.sync_data().await?;
+            make_durable(&self.file, Durable::Records).await?;
         }
         Ok(())
     }
@@ -337,6 +373,46 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["\"stopped\"", "\"error\""]);
+    }
+    #[tokio::test]
+    async fn durable_records_read_back_whole_and_in_order_after_a_reopen() {
+        let temp = octet_testkit::TempDir::new("octet-store-durable");
+        let mut journal = Journal::create(temp.path()).await.unwrap();
+        let path = journal.path().to_path_buf();
+        journal
+            .append("session", serde_json::json!({"engine":"codex"}), true)
+            .await
+            .unwrap();
+        for n in 0..5 {
+            journal
+                .append("text", serde_json::json!(format!("t{n}")), false)
+                .await
+                .unwrap();
+            journal
+                .append_closing("finished", serde_json::json!("completed"))
+                .await
+                .unwrap();
+        }
+        journal
+            .append_closing("stopped", serde_json::Value::Null)
+            .await
+            .unwrap();
+        drop(journal);
+        let text = tokio::fs::read_to_string(&path).await.unwrap();
+        let records: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records.len(), 12, "{text}");
+        for (seq, record) in records.iter().enumerate() {
+            assert_eq!(record["seq"], seq, "{record}");
+            assert_eq!(record["format"], FORMAT);
+        }
+        assert_eq!(records[0]["type"], "session");
+        assert_eq!(records[1]["data"], "t0");
+        assert_eq!(records[10]["type"], "finished");
+        assert_eq!(records[11]["type"], "stopped");
+        assert!(text.ends_with('\n'));
     }
     #[test]
     fn the_test_fixtures_write_this_format() {

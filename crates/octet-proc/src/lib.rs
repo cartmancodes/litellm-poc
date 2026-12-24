@@ -2,6 +2,8 @@
 #[cfg(not(unix))]
 compile_error!("Octet supports Linux and macOS only");
 
+#[cfg(target_vendor = "apple")]
+pub mod disk;
 mod group;
 pub mod signal;
 pub use group::GroupLeader;

@@ -1032,7 +1032,11 @@ Preview journals are separate append-only JSONL files under
 (the name dates from the Rust port's preview and is kept so existing journals
 are still found).
 Use `--journal-dir PATH` to choose another location. Files are created exclusively
-with mode 0600. Completed turns and shutdown events are synced. `/export` writes a
+with mode 0600. Completed turns and shutdown events are synced before they are
+shown. On macOS that sync is an ordering barrier (`F_BARRIERFSYNC`): neither an
+Octet crash nor a system crash can lose or reorder those records, but they are not
+forced out of the drive's cache, so a power cut can lose the last of them. On Linux
+it is `fdatasync`. `/export` writes a
 new JSONL file and refuses to overwrite an existing file. Journals may contain
 source code and tool output; keep them in a private directory.
 

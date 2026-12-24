@@ -277,6 +277,12 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- On macOS a turn's end no longer waits about 4 ms for the drive to empty its
+  cache. The journal's turn ends, its first record and its last are made
+  durable with an ordering barrier (`F_BARRIERFSYNC`) instead of a full flush,
+  so a queued prompt starts sooner (the 8th of 8 sent at once used to wait
+  27 ms). An Octet or system crash still cannot lose those records; a power
+  cut can now lose the last of them. Linux is unchanged.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of

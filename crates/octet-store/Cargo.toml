@@ -10,6 +10,10 @@ rust-version.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 
+# The ordering barrier a journal is made durable with on Apple platforms.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+octet-proc.workspace = true
+
 [dev-dependencies]
 libc.workspace = true
 octet-testkit.workspace = true
