@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::{approval, tool};
 use octet_core::{Event, ToolPhase};
 use ratatui::{Terminal, backend::TestBackend};
+use std::fmt::Write as _;
 fn screen(width: u16, height: u16, app: &mut App) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| draw(frame, app)).unwrap();
@@ -28,9 +29,13 @@ fn talkative_app() -> App {
 #[test]
 fn frames_without_an_edit_lay_a_large_draft_out_once() {
     let mut app = talkative_app();
-    let draft: String = (0..960)
-        .map(|k| format!("draft line {k} with some words in it to fill the prompt box up\n"))
-        .collect();
+    let mut draft = String::new();
+    for k in 0..960 {
+        let _ = writeln!(
+            draft,
+            "draft line {k} with some words in it to fill the prompt box up"
+        );
+    }
     assert!(draft.len() > 60_000);
     app.composer.editor.set(draft);
     crate::editor::LAID_OUT.set(0);
