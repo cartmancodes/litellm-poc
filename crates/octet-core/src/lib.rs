@@ -148,6 +148,28 @@ const BATCH: usize = 64;
 /// The longest text [`merge_text`] makes of adjacent ones: one event's worth.
 const MERGED_TEXT: usize = 32 * 1024;
 
+/// Whether `event` is one of the records that end a turn or a session: a
+/// turn's end, the session's, and an error (often why it ends). They are
+/// made durable, and may use the room the journal keeps for them. A long
+/// error may not, so it cannot fill the room.
+fn closing(event: &Event) -> bool {
+    match event {
+        Event::Finished { .. } | Event::Stopped => true,
+        Event::Error(error) => error.len() <= CLOSING_ERROR,
+        _ => false,
+    }
+}
+
+/// How many of `events` to journal and deliver first: up to the first
+/// closing event that follows another kind, so the events before it reach
+/// the interface without waiting for its sync.
+fn first_part(events: &[Event]) -> usize {
+    events
+        .windows(2)
+        .position(|pair| closing(&pair[1]) && !closing(&pair[0]))
+        .map_or(events.len(), |before| before + 1)
+}
+
 /// `events` with each run of adjacent texts joined into one, of up to
 /// [`MERGED_TEXT`] bytes; a longer run becomes several, and a text already
 /// longer stays as it is. Every other event stays as it is, where it is.
@@ -169,9 +191,11 @@ fn merge_text(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
 /// Journals the engine's events, then hands them to the interface. Each
 /// wake-up takes every event already waiting (up to [`BATCH`]; it never
 /// waits for more), joins adjacent texts, journals them with one write and
-/// then delivers them in order. A storage failure, or an interface that is
-/// gone or too slow, stops the session; nothing of a batch whose write
-/// failed is delivered.
+/// then delivers them in order. A turn's or the session's end starts a
+/// write of its own (see [`first_part`]), so what came before it is shown
+/// without waiting for its sync. A storage failure, or an interface that is
+/// gone or too slow, stops the session; nothing of a write that failed is
+/// delivered.
 async fn pump(
     mut engine_events: mpsc::Receiver<Event>,
     mut journal: Journal,
@@ -188,81 +212,82 @@ async fn pump(
     let mut journaled_skills = None;
     let mut waiting = Vec::with_capacity(BATCH);
     'session: while engine_events.recv_many(&mut waiting, BATCH).await > 0 {
-        let events = merge_text(waiting.drain(..));
-        let mut records = Vec::with_capacity(events.len());
-        for event in &events {
-            if let Event::ModeChanged(mode) = event {
-                if journaled_mode == Some(*mode) {
-                    continue;
-                }
-                journaled_mode = Some(*mode);
-            }
-            let record = if let Event::Text(text) = event {
-                Record::text("text", text)
-            } else {
-                let (kind, data) = record(event);
-                if let Event::Skills(_) = event {
-                    if journaled_skills.as_ref() == Some(&data) {
+        let mut batch = merge_text(waiting.drain(..));
+        // What comes before a turn's or the session's end is shown without
+        // waiting for that end's sync.
+        while !batch.is_empty() {
+            let rest = batch.split_off(first_part(&batch));
+            let events = std::mem::replace(&mut batch, rest);
+            let mut records = Vec::with_capacity(events.len());
+            for event in &events {
+                if let Event::ModeChanged(mode) = event {
+                    if journaled_mode == Some(*mode) {
                         continue;
                     }
-                    journaled_skills = Some(data.clone());
+                    journaled_mode = Some(*mode);
                 }
-                Record::new(kind, data)
-            };
-            // A turn's end, the session's, and an error (often why it
-            // ends) are the records that end a session: they may use the
-            // room the journal keeps for that. A long error may not, so it
-            // cannot fill the room.
-            let closing = match event {
-                Event::Finished { .. } | Event::Stopped => true,
-                Event::Error(error) => error.len() <= CLOSING_ERROR,
-                _ => false,
-            };
-            records.push(if closing { record.closing() } else { record });
-        }
-        let deadline = Instant::now() + JOURNAL_WRITE;
-        let written = timeout_at(deadline, journal.append_batch(&records)).await;
-        drop(records);
-        if !matches!(written, Ok(Ok(()))) {
-            let reason = match written {
-                Ok(Err(e)) => e.to_string(),
-                _ => "Journal write timed out".into(),
-            };
-            let mut message = format!("Storage failure: {reason}. Session stopped");
-            // The journal says why it ends, in the room it keeps for that
-            // (the limit leaves it), when it can still be written at all.
-            // A write that timed out may still hold the file, and the session
-            // stops within one write's limit: the closing records get what
-            // is left of it.
-            let closed = matches!(
-                timeout_at(deadline, async {
-                    journal
-                        .append_closing("error", json!(format!("{message}.")))
-                        .await?;
-                    journal.append_closing("stopped", Value::Null).await
-                })
-                .await,
-                Ok(Ok(()))
-            );
-            message.push_str(if closed {
-                "."
-            } else {
-                "; journal may have an incomplete tail."
-            });
-            let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
-            break;
-        }
-        for event in events {
-            if !deliver(&tx, event).await {
-                // Stopping on a stalled interface is by design; doing it
-                // silently is not. The journal says why the session ended.
-                let reason = "The interface did not keep up with the vendor; session stopped.";
-                let _ = timeout(
-                    JOURNAL_WRITE,
-                    journal.append_closing("error", json!(reason)),
-                )
-                .await;
+                let record = if let Event::Text(text) = event {
+                    Record::text("text", text)
+                } else {
+                    let (kind, data) = record(event);
+                    if let Event::Skills(_) = event {
+                        if journaled_skills.as_ref() == Some(&data) {
+                            continue;
+                        }
+                        journaled_skills = Some(data.clone());
+                    }
+                    Record::new(kind, data)
+                };
+                records.push(if closing(event) {
+                    record.closing()
+                } else {
+                    record
+                });
+            }
+            let deadline = Instant::now() + JOURNAL_WRITE;
+            let written = timeout_at(deadline, journal.append_batch(&records)).await;
+            drop(records);
+            if !matches!(written, Ok(Ok(()))) {
+                let reason = match written {
+                    Ok(Err(e)) => e.to_string(),
+                    _ => "Journal write timed out".into(),
+                };
+                let mut message = format!("Storage failure: {reason}. Session stopped");
+                // The journal says why it ends, in the room it keeps for that
+                // (the limit leaves it), when it can still be written at all.
+                // A write that timed out may still hold the file, and the session
+                // stops within one write's limit: the closing records get what
+                // is left of it.
+                let closed = matches!(
+                    timeout_at(deadline, async {
+                        journal
+                            .append_closing("error", json!(format!("{message}.")))
+                            .await?;
+                        journal.append_closing("stopped", Value::Null).await
+                    })
+                    .await,
+                    Ok(Ok(()))
+                );
+                message.push_str(if closed {
+                    "."
+                } else {
+                    "; journal may have an incomplete tail."
+                });
+                let _ = timeout(LAST_WORDS, tx.send(Event::Error(message))).await;
                 break 'session;
+            }
+            for event in events {
+                if !deliver(&tx, event).await {
+                    // Stopping on a stalled interface is by design; doing it
+                    // silently is not. The journal says why the session ended.
+                    let reason = "The interface did not keep up with the vendor; session stopped.";
+                    let _ = timeout(
+                        JOURNAL_WRITE,
+                        journal.append_closing("error", json!(reason)),
+                    )
+                    .await;
+                    break 'session;
+                }
             }
         }
     }
@@ -525,6 +550,20 @@ mod tests {
             ])),
             [Some(1), None, Some(5), None]
         );
+    }
+    #[test]
+    fn what_comes_before_a_turns_end_is_delivered_before_its_sync() {
+        let text = || Event::Text("t".into());
+        let finished = || Event::Finished {
+            outcome: Outcome::Completed,
+        };
+        assert_eq!(first_part(&[text(), text(), finished(), Event::Stopped]), 2);
+        assert_eq!(first_part(&[finished(), Event::Stopped, text()]), 3);
+        assert_eq!(first_part(&[finished(), text(), finished()]), 2);
+        assert_eq!(first_part(&[text(), Event::Error("e".repeat(4 * 1024))]), 2);
+        assert_eq!(first_part(&[text(), Event::Error("e".into())]), 1);
+        assert_eq!(first_part(&[text()]), 1);
+        assert_eq!(first_part(&[]), 0);
     }
     /// The records of the journal at `path`, as `(type, data)`.
     fn journal_records(path: &Path) -> Vec<(String, Value)> {
