@@ -35,7 +35,7 @@ const ROWS = MAX_SESSION_ROWS;
 /** Of each Mac's rows: running ones, whose NOW lines move, and ones with an approval waiting. */
 const RUNNING = 20;
 const WAITING = 8;
-/** Windows streamed and measured: one second of the client's 50 ms batches. */
+/** Windows streamed and measured: one second of the coalescer's 50 ms commits. */
 const WINDOWS = 20;
 /** Windows streamed first, not measured: V8 compiles the hot paths in these (the first window
  * took 24-55 ms where the rest took 5-15), and Hermes on the phone has no such warm-up to pay. */

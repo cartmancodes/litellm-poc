@@ -480,8 +480,9 @@ workspace. Tick each one on each phone.
 - A reply draws its newest 400 blocks, under "N earlier blocks of this reply are on the Mac".
 - A tool call costs a fixed 256 bytes toward the memory limits, even when its strings are empty.
   A tools entry holds 500 calls, then "N more calls on the Mac". An end finds its call by id.
-- The client delivers frames in one batch at most every 50 ms, and every Mac's batches go into one
-  store commit at most every 50 ms; the store applies them in one `set`, and every part a batch did
+- Each Mac's client hands its frames on as they come (`batchMs: 0`; a client alone batches every
+  50 ms), and every Mac's frames go into one store commit at most every 50 ms, so a frame waits
+  for that one window only; the store applies them in one `set`, and every part a batch did
   not change keeps its identity, so a screen that selects narrowly does not draw for another
   session's output.
 - Each Mac's sessions list is whole, at most 200 rows in 96 KiB, at most four a second (see [what

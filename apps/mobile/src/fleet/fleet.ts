@@ -265,6 +265,9 @@ export class Fleet {
     const hubKey = fromHex(pairing.hubKey) ?? new Uint8Array(0);
     return new HubClient({
       ...this.clientOptions,
+      // The coalescer already holds every Mac's frames to one store commit per 50 ms: a window
+      // of the client's own would stack on it, and with two Macs streaming double the wait.
+      batchMs: 0,
       ...extra,
       url: pairing.relay,
       channel: pairing.channel,

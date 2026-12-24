@@ -1,7 +1,8 @@
-// One store commit per 50 ms however many Macs stream: each Mac's client batches its own frames,
-// and this sits between those batches and the store. A batch commits at once when no commit
-// happened in the last 50 ms; otherwise it waits for the 50 ms mark, and every Mac that has one
-// waiting goes into that one commit, in the order they first arrived. No React here.
+// One store commit per 50 ms however many Macs stream: each Mac's client hands its frames on as
+// it takes them (the Fleet's clients have no batch window of their own, `batchMs: 0`, so a frame
+// waits for this window only), and this sits between them and the store. A batch commits at once
+// when no commit happened in the last 50 ms; otherwise it waits for the 50 ms mark, and every Mac
+// that has one waiting goes into that one commit, in the order they first arrived. No React here.
 import type { BatchItem } from "./client/HubClient";
 import { timeoutSchedule, type Schedule } from "./util/schedule";
 

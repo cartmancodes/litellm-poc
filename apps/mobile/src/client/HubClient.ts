@@ -51,6 +51,10 @@ export interface HubClientOptions {
    * send a Deny): its hello says `background: true`, so the hub doesn't take it for the app in
    * front. Any other client sends no such field. */
   background?: boolean;
+  /** The least time between two batches handed to `onBatch` listeners, in ms (default 50). At 0
+   * every frame is handed on as it is taken: for a consumer that batches already, as the Fleet's
+   * coalescer does for every Mac's client. */
+  batchMs?: number;
 }
 
 /** Past the hub's own deadline for an answer (30 s, swept every 1 s), and the trip back. */
@@ -108,7 +112,8 @@ export function fitsFrame(cmd: Record<string, unknown>): boolean {
  * key and ends in the `unpaired` state; a closed socket never does, whatever its code (the relay's
  * 4404 for a Mac it has no hub for is `offline`).
  *
- * Frames reach `onBatch` listeners in order, at most once per 50 ms. A session's events are
+ * Frames reach `onBatch` listeners in order, at most once per 50 ms (`batchMs`; at 0, each as it
+ * is taken). A session's events are
  * deduplicated by `(journal, seq)`. `subscribed` frames are passed on as they come, so a
  * consumer sees `from: "start"` (a reset) in its place in the stream.
  *
@@ -126,6 +131,7 @@ export class HubClient {
   private readonly now: () => number;
   private readonly schedule: Schedule;
   private readonly background: boolean;
+  private readonly batchMs: number;
   private readonly backoff: Backoff;
   private readonly cursors: Cursors;
   /** The channel's ping while ready (keepalive.ts); it also knows when the link last spoke. */
@@ -162,6 +168,7 @@ export class HubClient {
     this.channel = opts.channel;
     this.keyValue = opts.key;
     this.background = opts.background === true;
+    this.batchMs = opts.batchMs ?? BATCH_INTERVAL_MS;
     this.factory = opts.factory;
     this.now = opts.now ?? Date.now;
     this.schedule = opts.schedule ?? timeoutSchedule;
@@ -345,7 +352,8 @@ export class HubClient {
     return () => this.subscribeFailedListeners.delete(fn);
   }
 
-  /** Called with each batch of frames, at most once per 50 ms. Returns the unsubscribe function. */
+  /** Called with each batch of frames, at most once per 50 ms (`batchMs`). Returns the
+   * unsubscribe function. */
   onBatch(fn: (frames: BatchItem[]) => void): () => void {
     this.batchListeners.add(fn);
     return () => this.batchListeners.delete(fn);
@@ -554,8 +562,12 @@ export class HubClient {
 
   private queue(frame: BatchItem): void {
     this.buffer.push(frame);
+    if (this.batchMs <= 0) {
+      this.flush(); // no window of its own: the consumer batches
+      return;
+    }
     if (this.cancelFlush) return;
-    const wait = Math.max(0, this.lastFlush + BATCH_INTERVAL_MS - this.now());
+    const wait = Math.max(0, this.lastFlush + this.batchMs - this.now());
     this.cancelFlush = this.schedule(() => {
       this.cancelFlush = null;
       this.flush();

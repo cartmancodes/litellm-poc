@@ -382,6 +382,10 @@ Claude Code and Codex CLIs.
   instead of waiting for the hub's welcome, so on every connect and every
   return to the app a session's catch-up starts one round trip through the
   relay sooner. Requests still wait for the welcome.
+- With two or more Macs streaming, an approval or a reply's text reaches the
+  phone app's screens within 50 ms of arriving, instead of up to 100: each
+  Mac's connection hands its frames straight to the one 50 ms store commit
+  every Mac shares, instead of holding them in a 50 ms batch of its own first.
 
 ### Fixed
 

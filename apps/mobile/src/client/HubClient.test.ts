@@ -522,6 +522,22 @@ describe("batching", () => {
     expect(eventSeqs(delivered(r))).toEqual(Array.from({ length: 150 }, (_, i) => `a:${i + 1}`));
   });
 
+  it("with no window of its own (batchMs 0), each frame is handed on as it is taken, in order, with no timer", () => {
+    const r = rig({ batchMs: 0 });
+    ready(r);
+    r.client.subscribe("s1");
+    r.sockets.last.receive({ type: "subscribed", session: "s1", from: "start", journals: ["a"] });
+    expect(r.batches.at(-1)).toEqual([{ v: 1, type: "subscribed", session: "s1", from: "start", journals: ["a"] }]);
+    r.batches.length = 0;
+    for (let seq = 1; seq <= 3; seq++) {
+      r.sockets.last.receive(event("s1", "a", seq));
+      expect(r.batches).toHaveLength(seq); // synchronous: no wait for a window
+    }
+    r.sockets.last.receive(event("s1", "a", 2)); // seen already: not handed on
+    expect(eventSeqs(delivered(r))).toEqual(["a:1", "a:2", "a:3"]);
+    expect(r.clock.pending).toBe(1); // only the keepalive
+  });
+
   it("an idle ready client has only the keepalive timer", () => {
     const r = rig();
     ready(r);
