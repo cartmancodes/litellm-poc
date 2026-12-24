@@ -476,11 +476,12 @@ mod tests {
                 )
             })
             .collect();
-        let mut index = Index::from_paths(paths);
         for query in ["m", "main", "handler_rs"] {
-            // The best of three measures the code, not a busy moment.
+            // The best of three measures the code, not a busy moment. Each
+            // ranks a fresh index, so none narrows the last one's matches.
             let took = (0..3)
                 .map(|_| {
+                    let mut index = Index::from_paths(paths.clone());
                     let started = std::time::Instant::now();
                     let _ = index.rank(query);
                     started.elapsed()
