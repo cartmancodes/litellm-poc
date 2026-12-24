@@ -277,6 +277,10 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- The relay holds about 18 KiB per WebSocket, down from about 139 KiB: each
+  socket keeps an 8 KiB read buffer instead of 128 KiB, so 20,000 sockets fit
+  in about 360 MiB instead of 2.7 GiB. Messages up to the 66,560-byte cap
+  still pass both ways.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of
