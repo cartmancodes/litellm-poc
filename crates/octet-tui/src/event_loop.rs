@@ -141,7 +141,7 @@ pub(crate) async fn run_session(
 impl Loop<'_> {
     /// Draws a frame if one is due and nothing else has the terminal.
     fn paint(&mut self, app: &mut App) -> io::Result<()> {
-        if self.dirty && self.editing.is_none() && self.last_paint.elapsed() >= FRAME_TIME {
+        if self.dirty && self.editing.is_none() && frame_due(self.last_paint) {
             self.terminal.draw(|f| view::draw(f, app))?;
             self.last_paint = Instant::now();
             self.dirty = false;
@@ -304,6 +304,13 @@ impl Loop<'_> {
         session: &Session,
         input: Input,
     ) -> io::Result<Option<Exit>> {
+        let waiting = !self.keys.held.is_empty()
+            || self
+                .keys
+                .reader
+                .as_ref()
+                .is_some_and(|reader| !reader.events.is_empty());
+        self.last_paint = after_input(self.last_paint, &input, waiting);
         let action = match input {
             Input::Key(key) if key.kind != KeyEventKind::Release => {
                 key_action(app, &session.handle, key).await
@@ -436,6 +443,29 @@ impl Loop<'_> {
         {
             let _ = child.kill().await;
         }
+    }
+}
+
+/// Whether the frame cap lets a frame be painted now, `last_paint` being when the last one was.
+fn frame_due(last_paint: Instant) -> bool {
+    last_paint.elapsed() >= FRAME_TIME
+}
+
+/// When the last frame counts as painted once `input` is handled. The
+/// user's own typing (a key press or a paste) makes the next frame due at
+/// once, as a turn's end does, unless more input already waits: that is
+/// handled first, so a burst of keys or a held key paints once per batch.
+/// Anything else keeps the frame cap.
+fn after_input(last_paint: Instant, input: &Input, waiting: bool) -> Instant {
+    let typed = match input {
+        Input::Key(key) => key.kind != KeyEventKind::Release,
+        Input::Paste(_) => true,
+        _ => false,
+    };
+    if typed && !waiting {
+        Instant::now() - FRAME_TIME
+    } else {
+        last_paint
     }
 }
 
@@ -597,6 +627,38 @@ mod tests {
             &app,
             key(KeyCode::Char('a'), KeyModifiers::NONE)
         ));
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_typed_key_paints_at_once_and_vendor_text_waits_for_the_frame() {
+        let key = |kind| {
+            Input::Key(KeyEvent::new_with_kind(
+                KeyCode::Char('a'),
+                KeyModifiers::NONE,
+                kind,
+            ))
+        };
+        let painted = Instant::now();
+        tokio::time::advance(Duration::from_millis(5)).await;
+        // Vendor text only marks the screen dirty: its frame waits for the cap.
+        assert!(!frame_due(painted), "a frame 5 ms after the last is early");
+        // A key press and a paste paint at once.
+        for typed in [key(KeyEventKind::Press), Input::Paste("pasted".into())] {
+            assert!(frame_due(after_input(painted, &typed, false)), "{typed:?}");
+        }
+        // A key release, a resize, and a key with more input waiting behind it do not.
+        for (other, waiting) in [
+            (key(KeyEventKind::Release), false),
+            (Input::Resize(80, 24), false),
+            (key(KeyEventKind::Press), true),
+            (Input::Paste("pasted".into()), true),
+        ] {
+            assert!(
+                !frame_due(after_input(painted, &other, waiting)),
+                "{other:?}, waiting {waiting}"
+            );
+        }
+        tokio::time::advance(FRAME_TIME).await;
+        assert!(frame_due(painted), "the frame comes when the cap allows");
     }
     #[tokio::test]
     async fn maybe_waits_forever_on_none() {

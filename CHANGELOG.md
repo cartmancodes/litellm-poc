@@ -378,6 +378,9 @@ Claude Code and Codex CLIs.
 - A streaming reply re-wraps only its last line on each update. A reply
   over 64 KiB drops its start in 16 KiB steps, so it may briefly show up
   to 80 KiB.
+- A typed key or a paste shows at once, also while a reply streams, instead
+  of waiting up to 33 ms for the next frame. Keys that arrive together still
+  paint once, and the vendor's output keeps the 30 Hz cap.
 
 ### Fixed
 

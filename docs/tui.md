@@ -1038,7 +1038,8 @@ source code and tool output; keep them in a private directory.
 
 The viewport retains at most 160 blocks / 512 KiB of text, with 64 KiB per block;
 earlier content remains in the journal. Wrapping is cached by block and width.
-Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer.
+Rendering is dirty-triggered and capped near 30 Hz, with no idle animation timer;
+a typed key or a paste is painted at once, once for keys that arrive together.
 Prompts are limited to 64 KiB, stdout frames to 8 MiB, queued raw frames to 16 MiB,
 and each session journal to 64 MiB. A session that reaches the journal limit stops
 with an error, and its journal still ends with that `error` record and `stopped`
