@@ -325,7 +325,10 @@ your own EAS and Apple or Firebase accounts), and nothing is sent until it does.
   has no open connection to the hub (a short background connection the app
   makes for the Live Activity doesn't count). The app closes its connection when it goes
   to the background, so a phone you are holding with the app open gets
-  nothing. An approval that arrived while you were looking and is still
+  nothing. Before it holds a push for a phone with a connection open, the hub
+  pings that connection; with no answer within 3 seconds (the phone left
+  Wi-Fi with the app open, say, and its link died without a close) it pushes
+  as if the phone were away. An approval that arrived while you were looking and is still
   waiting when the app goes to the background is pushed then, once (within the
   same limits).
 - **How often.** One push per approval, however often it is shown again; one per

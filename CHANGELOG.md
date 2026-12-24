@@ -280,6 +280,12 @@ Claude Code and Codex CLIs.
 - An approval's push leaves when its 2-second collecting window closes, not
   at the hub's next once-a-second look, so 2 seconds after the approval
   instead of 2 to 3. A Live Activity send due then goes no later.
+- A phone whose link died without a close no longer holds back its pushes for
+  20 to 40 seconds. Before holding a push for a phone with a connection open,
+  the hub pings that connection, and with no answer within 3 seconds pushes as
+  if the phone were away: about 5 seconds after the approval. A phone that
+  answers gets nothing, as before. That ping counts as the connection's
+  regular one, so such a phone is let go 20 seconds after it.
 - A phone sees transcript events, the end of a turn and a closed approval as
   soon as the session journals them, not up to 100 ms later (a median of
   about 47 ms before). The terminal UI tells the hub each time its journal

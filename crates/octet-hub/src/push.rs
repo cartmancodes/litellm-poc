@@ -461,6 +461,27 @@ impl Pusher {
             }
             return None;
         }
+        let (kind, session) = self.pick(&window, kinds)?;
+        let due = Due {
+            kind,
+            session: session.clone(),
+        };
+        cap.allow(device, now).then_some(due)
+    }
+
+    /// Whether `device`'s window has been open for [`WINDOW`] at `now` and holds something it
+    /// would be pushed, were it away: an approval still open, an error or a finished turn, of
+    /// the kinds it wants. The window stays as it is.
+    pub(crate) fn would_push(&self, device: &str, kinds: PushKinds, now: Instant) -> bool {
+        self.windows.get(device).is_some_and(|window| {
+            now.saturating_duration_since(window.opened) >= WINDOW
+                && self.pick(window, kinds).is_some()
+        })
+    }
+
+    /// What `window` pushes, of `kinds`: the newest approval still open, else the newest error,
+    /// else the newest finished turn, with its session.
+    fn pick<'w>(&self, window: &'w Window, kinds: PushKinds) -> Option<(Kind, &'w String)> {
         let still_open = |(session, id): &&(String, u64)| self.is_open(session, *id);
         let approval = kinds
             .approvals
@@ -481,12 +502,7 @@ impl Pusher {
                 .flatten()
                 .map(|session| (Kind::Turn, session))
         };
-        let (kind, session) = approval.or_else(error).or_else(turn)?;
-        let due = Due {
-            kind,
-            session: session.clone(),
-        };
-        cap.allow(device, now).then_some(due)
+        approval.or_else(error).or_else(turn)
     }
 }
 

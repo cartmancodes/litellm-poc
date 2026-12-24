@@ -163,6 +163,9 @@ const REVOKED_GRACE: Duration = Duration::from_secs(1);
 /// How often a connection is sent an encrypted ping; one whose last ping is still unanswered
 /// when the next falls due is let go.
 const PING_EVERY: Duration = Duration::from_secs(20);
+/// How long a device whose push would be held only because it has the app in front gets to
+/// answer the ping that asks whether it is still there; with no answer, it is pushed as if away.
+const PONG_WITHIN: Duration = Duration::from_secs(3);
 /// How long accepting control clients waits after a failure (out of descriptors, say) before
 /// trying again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -356,6 +359,29 @@ enum Out {
     Sessions,
     /// The closing handshake, then the end.
     Close,
+    /// Asks whether the phone is still there: an encrypted ping now, unless one is waiting
+    /// already, which then counts as this one. The sender is told when the pong comes.
+    Probe(oneshot::Sender<()>),
+}
+
+/// A device whose push is held only because it has the app in front, asked whether it is still
+/// there (see [`PONG_WITHIN`]).
+#[derive(Debug)]
+struct Probe {
+    /// When it counts as away without an answer.
+    until: Instant,
+    /// One answer for each of its connections in front.
+    answers: Vec<oneshot::Receiver<()>>,
+}
+
+/// What came of asking a device whether it is still there.
+enum Answer {
+    /// Not yet known.
+    Waiting,
+    /// A connection answered: the app is in front.
+    Here,
+    /// None answered in time, or none could be asked: push as to a phone away.
+    Away,
 }
 
 /// The `sessions` frame waiting to be written to one phone, latest wins: while one waits, a newer
@@ -445,6 +471,7 @@ impl std::fmt::Debug for Out {
             Self::Text(text) => f.debug_tuple("Text").field(&Redacted(text.len())).finish(),
             Self::Sessions => f.write_str("Sessions"),
             Self::Close => f.write_str("Close"),
+            Self::Probe(_) => f.write_str("Probe"),
         }
     }
 }
@@ -697,6 +724,8 @@ pub struct Hub {
     lingering: Option<Instant>,
     /// The pairing held for the owner's answer, and the Mac waiting to hear of one.
     pairings: Pairings,
+    /// Devices asked whether they are still there before a push is held from them, by key.
+    probes: HashMap<String, Probe>,
     /// The last id given to a connection, hub req or replay.
     ids: u64,
 }
@@ -812,6 +841,7 @@ impl Hub {
             observed: Vec::new(),
             lingering: None,
             pairings: Pairings::default(),
+            probes: HashMap::new(),
             ids: 0,
         };
         hub.want_relay();
@@ -1869,9 +1899,16 @@ impl Hub {
         self.want_relay();
     }
 
-    /// When the next push window closes, if one is open: the hub wakes then to send what is due.
+    /// When the next push window closes, or a device asked whether it is still there runs out
+    /// of time to answer: the hub wakes then to send what is due.
     fn push_at(&self) -> Option<Instant> {
-        self.pusher.closes().map(|(_, at)| at).min()
+        let windows = self
+            .pusher
+            .closes()
+            .filter(|(device, _)| !self.probes.contains_key(*device))
+            .map(|(_, at)| at);
+        let probes = self.probes.values().map(|probe| probe.until);
+        windows.chain(probes).min()
     }
 
     /// A push window closed: sends the pushes due, and the Live Activity sends, which are then
@@ -1974,17 +2011,31 @@ impl Hub {
     }
 
     /// Posts the pushes whose windows have closed, in the background. A device with a phone
-    /// connected right now is looked at, so it gets none.
+    /// connected right now is looked at, so it gets none; but a push held only for that waits
+    /// until the phone answers a ping, and goes as to a phone away if none comes within
+    /// [`PONG_WITHIN`] (a link that died without a close still counts as a connection).
     fn flush_push(&mut self) {
         let now = Instant::now();
         self.pusher.prune();
         self.cap.prune(now);
+        let waiting = self.pusher.waiting();
+        self.probes.retain(|key, _| waiting.contains(key));
         let mut batch = Vec::new();
-        for key in self.pusher.waiting() {
+        for key in waiting {
             let known = self.store.devices().iter().find(|device| device.key == key);
             let token = known.and_then(|device| device.push_token.clone());
             let kinds = known.map(|device| device.push_kinds).unwrap_or_default();
-            let connected = token.is_none() || in_front(&self.conns, &key);
+            let front = token.is_some() && in_front(&self.conns, &key);
+            let mut connected = token.is_none() || front;
+            if !front {
+                self.probes.remove(&key);
+            } else if self.pusher.would_push(&key, kinds, now) {
+                match self.probe(&key, now) {
+                    Answer::Waiting => continue,
+                    Answer::Here => {}
+                    Answer::Away => connected = false,
+                }
+            }
             let due = self
                 .pusher
                 .due_for(&key, connected, kinds, &mut self.cap, now);
@@ -1996,6 +2047,53 @@ impl Hub {
             return;
         }
         self.sender.dispatch(batch, self.keys.channel().to_owned());
+    }
+
+    /// Asks device `key`'s connections in front whether the phone is still there, or looks at
+    /// what they answered: [`Answer::Here`] once one answered, [`Answer::Away`] when none did
+    /// within [`PONG_WITHIN`] or none could be asked, [`Answer::Waiting`] meanwhile. A device's
+    /// question ends with its answer.
+    fn probe(&mut self, key: &str, now: Instant) -> Answer {
+        let Some(probe) = self.probes.get_mut(key) else {
+            let answers: Vec<oneshot::Receiver<()>> = self
+                .conns
+                .values()
+                .filter(|conn| {
+                    !conn.background && conn.device.as_ref().is_some_and(|d| d.key == key)
+                })
+                .filter_map(|conn| {
+                    let (answer, answered) = oneshot::channel();
+                    conn.out
+                        .try_send(Out::Probe(answer))
+                        .ok()
+                        .map(|()| answered)
+                })
+                .collect();
+            if answers.is_empty() {
+                return Answer::Away;
+            }
+            let until = now + PONG_WITHIN;
+            self.probes.insert(key.to_owned(), Probe { until, answers });
+            return Answer::Waiting;
+        };
+        let mut asking = false;
+        let mut here = false;
+        for answer in &mut probe.answers {
+            match answer.try_recv() {
+                Ok(()) => here = true,
+                Err(oneshot::error::TryRecvError::Empty) => asking = true,
+                Err(oneshot::error::TryRecvError::Closed) => {}
+            }
+        }
+        let answer = if here {
+            Answer::Here
+        } else if asking && now < probe.until {
+            return Answer::Waiting;
+        } else {
+            Answer::Away
+        };
+        self.probes.remove(key);
+        answer
     }
 
     /// Sends what each device's Live Activity is due, in the background, while no connection of
@@ -2814,6 +2912,8 @@ async fn pump(
     let mut replaying = true;
     let mut pings = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Who asked whether the phone is still there, told at its next pong.
+    let mut asked: Vec<oneshot::Sender<()>> = Vec::new();
     loop {
         // `ping` and `send` are not cancel safe: they run in handlers, never as branches.
         tokio::select! {
@@ -2831,7 +2931,12 @@ async fn pump(
                         return;
                     }
                 }
-                Incoming::Pong | Incoming::Skip => {}
+                Incoming::Pong => {
+                    for answer in asked.drain(..) {
+                        let _ = answer.send(());
+                    }
+                }
+                Incoming::Skip => {}
                 Incoming::Closed => return,
             },
             item = replays.recv(), if replaying => match item {
@@ -2863,6 +2968,17 @@ async fn pump(
                     {
                         return;
                     }
+                }
+                Some(Out::Probe(answer)) => {
+                    if !channel.pinging() {
+                        if !timeout(WRITE_STALL, channel.ping()).await.unwrap_or(false) {
+                            return;
+                        }
+                        // This ping is the regular one, early: it has a whole period for its
+                        // pong before the next falls due.
+                        pings.reset();
+                    }
+                    asked.push(answer);
                 }
                 Some(Out::Close) | None => {
                     let _ = timeout(CLOSE_WITHIN, channel.close()).await;
