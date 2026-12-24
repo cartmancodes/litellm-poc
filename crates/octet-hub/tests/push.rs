@@ -28,7 +28,9 @@ use tokio::{
 };
 
 const WAIT: Duration = Duration::from_secs(5);
-/// How long a push may take: the 2 s window, the hub's 1 s sweep, and `curl`.
+/// How long pushes to one device collect (the hub's `push::WINDOW`).
+const WINDOW: Duration = Duration::from_secs(2);
+/// How long a push may take: the 2 s window and `curl`, with room.
 const PUSH_WITHIN: Duration = Duration::from_secs(10);
 const JOURNAL: &str = "session-1-1.jsonl";
 
@@ -448,6 +450,7 @@ fn push_goes_out_content_free_to_a_phone_in_the_background() {
                 &fake,
                 root.join("e")
             ),
+            an_approval_is_pushed_as_its_window_closes(&fake, root.join("f")),
         );
         assert_content_free(&fake);
         // No call to curl, whoever made it, had a push token in its argv.
@@ -645,4 +648,32 @@ async fn a_phone_that_stops_answering_encrypted_pings_is_dropped_and_its_pushes_
         fake.wait_for(TOKEN, 0).await,
         approval_message(TOKEN, &env.id, &env.channel())
     );
+}
+
+/// An approval is pushed as its 2 s window closes, not at the hub's next 1 s look: three
+/// approvals a third of a second apart in that second's phase each go within half a second of
+/// their window's close (on the 1 s look alone, one of them would wait two thirds of a second).
+async fn an_approval_is_pushed_as_its_window_closes(fake: &Fake, root: PathBuf) {
+    const TOKEN: &str = "ExpoPushToken[story-f-token]";
+    let env = Env::start(root, 6106).await;
+    let mut link = env.link().await;
+    let phone = env.phone("Story F phone", TOKEN, None).await;
+    background(phone).await;
+    link.state("idle", &[]).await;
+    let mut open = Vec::new();
+    for n in 0..3_u64 {
+        open.push(n + 1);
+        let raised = Instant::now();
+        link.state("idle", &open).await;
+        let index = usize::try_from(n).expect("a small count");
+        fake.wait_for(TOKEN, index).await;
+        let took = raised.elapsed();
+        assert!(
+            took >= WINDOW && took < WINDOW + Duration::from_millis(500),
+            "approval {n} pushed after {took:?}"
+        );
+        // The next approval lands a third of a second later in the hub's second.
+        let next = raised + Duration::from_millis(3333);
+        tokio::time::sleep_until(next).await;
+    }
 }

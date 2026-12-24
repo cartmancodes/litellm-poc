@@ -330,7 +330,7 @@ your own EAS and Apple or Firebase accounts), and nothing is sent until it does.
   same limits).
 - **How often.** One push per approval, however often it is shown again; one per
   finished turn; and errors, however many, once per collecting window. Pushes to
-  a phone collect for about two seconds and go out as one, ranked approval, then
+  a phone collect for two seconds and go out as one when that window closes, ranked approval, then
   error, then finished turn, and a phone gets at most six in any minute, so a
   session that keeps failing can't flood it. A phone Expo reports as gone has
   its token cleared.

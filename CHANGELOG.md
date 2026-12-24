@@ -277,6 +277,9 @@ Claude Code and Codex CLIs.
 
 ### Changed
 
+- An approval's push leaves when its 2-second collecting window closes, not
+  at the hub's next once-a-second look, so 2 seconds after the approval
+  instead of 2 to 3. A Live Activity send due then goes no later.
 - A phone sees transcript events, the end of a turn and a closed approval as
   soon as the session journals them, not up to 100 ms later (a median of
   about 47 ms before). The terminal UI tells the hub each time its journal

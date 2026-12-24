@@ -416,6 +416,14 @@ impl Pusher {
         self.windows.keys().cloned().collect()
     }
 
+    /// Each device with a window open, and when that window closes: [`WINDOW`] after it opened.
+    /// The hub wakes then, so a push leaves as its window closes.
+    pub(crate) fn closes(&self) -> impl Iterator<Item = (&str, Instant)> + '_ {
+        self.windows
+            .iter()
+            .map(|(device, window)| (device.as_str(), window.opened + WINDOW))
+    }
+
     /// The push due to `device` at `now`, if its window has been open for [`WINDOW`]; the window
     /// then closes either way. Of the kinds the device wants (`kinds`), an approval still open
     /// beats an error, which beats a finished turn. Nothing is due to a device that `connected`

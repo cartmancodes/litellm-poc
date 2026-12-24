@@ -825,6 +825,7 @@ impl Hub {
         let mut shutdown = std::pin::pin!(shutdown);
         let _ = ready.send(());
         loop {
+            let push_at = hub.push_at();
             // `refresh` is not cancel-safe, so it runs in a handler, never as a branch.
             tokio::select! {
                 () = &mut shutdown => break,
@@ -842,6 +843,8 @@ impl Hub {
                 Some(done) = saved.recv() => hub.on_saved(done).await,
                 () = sleep_until(hub.relist_at.unwrap_or_else(Instant::now)),
                     if hub.relist_at.is_some() => hub.flush_relist(Instant::now()),
+                () = sleep_until(push_at.unwrap_or_else(Instant::now)),
+                    if push_at.is_some() => hub.flush_sends(),
             }
         }
         control_task.abort();
@@ -1864,6 +1867,18 @@ impl Hub {
         self.flush_push();
         self.flush_activity();
         self.want_relay();
+    }
+
+    /// When the next push window closes, if one is open: the hub wakes then to send what is due.
+    fn push_at(&self) -> Option<Instant> {
+        self.pusher.closes().map(|(_, at)| at).min()
+    }
+
+    /// A push window closed: sends the pushes due, and the Live Activity sends, which are then
+    /// no later than the push.
+    fn flush_sends(&mut self) {
+        self.flush_push();
+        self.flush_activity();
     }
 
     /// Whether `device` is still paired.
