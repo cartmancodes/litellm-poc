@@ -318,10 +318,12 @@ Claude Code and Codex CLIs.
   more as the hub lets the session go; on `/new` or a model switch, within
   that second. A hub from before this ignores the new line, and a terminal
   UI from before it is read every 100 ms, as before.
-- The relay holds about 18 KiB per WebSocket, down from about 139 KiB: each
-  socket keeps an 8 KiB read buffer instead of 128 KiB, so 20,000 sockets fit
-  in about 360 MiB instead of 2.7 GiB. Messages up to the 66,560-byte cap
-  still pass both ways.
+- The relay holds about 18 KiB per idle WebSocket, down from about 139 KiB:
+  each socket starts with an 8 KiB read buffer instead of 128 KiB, so 20,000
+  idle sockets need about 360 MiB instead of 2.7 GiB. A socket keeps the
+  room it grew for its largest message: about 100 KiB more after a 40 KiB
+  message, about 160 KiB more after a 64 KiB one. Messages up to the
+  66,560-byte cap still pass both ways.
 - The hub and the phone at the stated scale (4 Macs, 200 sessions each).
   - The sessions list goes to the phones at most four times a second. A
     change after a quiet spell goes at once, and the rest within a quarter of

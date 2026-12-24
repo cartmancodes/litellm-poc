@@ -131,7 +131,9 @@ established splice is never dropped for one.
 Memory is what bounds a relay at its ceilings. Each socket keeps an 8 KiB read buffer, which grows
 only for a message longer than that: an idle socket costs about 18 KiB (measured on macOS), so
 20,000 sockets need at least about 360 MiB, more once their buffers have grown for longer
-messages. Each spliced phone holds two sockets.
+messages. A socket keeps the room it grew for its largest message: about 100 KiB more after a
+40 KiB message, about 160 KiB more after a 64 KiB one (measured on macOS; a second message of
+the same size adds nothing). Each spliced phone holds two sockets.
 
 ## Updating and rolling back
 
