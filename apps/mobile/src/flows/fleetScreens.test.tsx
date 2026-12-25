@@ -105,6 +105,14 @@ describe("cards name their Mac", () => {
     expect(session.flexBasis).toBeUndefined();
   });
 
+  it("a long session name leaves the Mac's name at least 60 pt, so the card still says which Mac it is for", async () => {
+    await pairedMacs(2);
+    await launchMacs("/", ROUTES, { studio: [info("a", { last_activity: 100 })], mini: [] });
+    await fireEvent.press(tab("Done"));
+    // Only the simulator proves the layout; this pins the floor beside the 0 basis.
+    expect(style(inCard(inStudio("a")).getByText("studio"))).toEqual(expect.objectContaining({ flexBasis: 0, minWidth: 60 }));
+  });
+
   it("orders as one list across Macs, newest first, a tie by the Mac's name, then by key", async () => {
     await pairedMacs(2);
     await launchMacs("/", ROUTES, {

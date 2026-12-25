@@ -36,8 +36,9 @@ function makeStyles(theme: Theme) {
     ago: { ...type.body, color: theme.muted },
     // The Mac's name gives way (to one line, then cut) before the session's name; "ago" never does.
     // Its basis is 0, so it takes only the room the two leave: with its own width as its basis it
-    // shrank beside the session's name, and a long one cut "s1" to "s…".
-    macName: { ...type.body, color: theme.muted, flexBasis: 0, flexGrow: 1, flexShrink: 1, textAlign: "right" },
+    // shrank beside the session's name, and a long one cut "s1" to "s…". It keeps 60 pt, so a long
+    // session's name (or a large text size) still leaves the card saying which Mac it is for.
+    macName: { ...type.body, color: theme.muted, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 60, textAlign: "right" },
     agoFixed: { ...type.body, color: theme.muted, flexShrink: 0 },
     amber: { ...type.body, color: theme.amber },
     accent: { ...type.body, color: theme.accent },
