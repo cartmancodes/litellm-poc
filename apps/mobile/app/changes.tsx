@@ -65,9 +65,11 @@ function makeStyles(theme: Theme) {
       borderWidth: 1,
     },
     commit: { flex: 1, borderColor: theme.edge },
-    commitLabel: { ...type.body, color: theme.fg },
+    // A label wraps, centred, past the button's width (the button grows): what a tap does is
+    // never cut short, at any text size.
+    commitLabel: { ...type.body, textAlign: "center", color: theme.fg },
     pr: { flex: 1.5, borderColor: theme.accent, backgroundColor: theme.accent },
-    prLabel: { ...type.body, fontWeight: "700", color: theme.bg },
+    prLabel: { ...type.body, fontWeight: "700", textAlign: "center", color: theme.bg },
     actionOff: { opacity: dim.off },
   });
 }
@@ -261,12 +263,12 @@ export default function Changes() {
             onPress={openCommit}
             style={[s.action, s.commit, commitOff && s.actionOff]}
           >
-            <Text numberOfLines={1} style={s.commitLabel}>
+            <Text style={s.commitLabel}>
               Commit
             </Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Open PR on the desk" onPress={openPr} style={[s.action, s.pr]}>
-            <Text numberOfLines={1} style={s.prLabel}>
+            <Text style={s.prLabel}>
               Open PR on the desk
             </Text>
           </Pressable>

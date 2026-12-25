@@ -129,6 +129,20 @@ describe("the action bar", () => {
       expect(look(button).minWidth).toBeGreaterThanOrEqual(44);
     }
   });
+
+  it("never cuts a label short: past the button's width it wraps, centred, and the button grows", async () => {
+    const rig = await open();
+    await answer(rig);
+    for (const [button, words] of [
+      [commitButton(), "Commit"],
+      [prButton(), "Open PR on the desk"],
+    ] as const) {
+      const label = within(button).getByText(words);
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(look(label).textAlign).toBe("center");
+      expect(look(button).height).toBeUndefined();
+    }
+  });
 });
 
 describe("the commit sheet", () => {
