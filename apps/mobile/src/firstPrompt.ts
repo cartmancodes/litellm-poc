@@ -11,7 +11,7 @@ import { hasEnded, type OctetState, type OctetStore } from "./store";
 /** How long a first prompt waits for its session to connect. */
 export const FIRST_WAIT_MS = 60_000;
 /** The Conversation's NOW line while its first prompt waits. */
-export const FIRST_WAITING = "Connecting — your prompt goes once it's ready";
+export const FIRST_WAITING = "Connecting — your prompt goes next";
 /** Said after a first prompt the Mac did not take. */
 export const KEPT_TEXT = "Your text is in the prompt.";
 export const STOPPED_FIRST = `The session stopped before it took your prompt. ${KEPT_TEXT}`;

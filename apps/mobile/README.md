@@ -202,7 +202,7 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   default and goes through the models that the Mac's running sessions list for that engine; a
   change of engine takes it back to the default. The conversation opens at once, and the first
   prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt
-  goes once it's ready`). A session that stops first, or does not connect within 60 s, gets the
+  goes next`). A session that stops first, or does not connect within 60 s, gets the
   text back in its prompt, with a note.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
   with its slash menu, and a key bar for the terminal's keys. Words in the prompt that were not

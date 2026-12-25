@@ -1,7 +1,7 @@
 // A New session's first prompt (firstPrompt.ts): it goes at once to a session that can take a
 // turn, waits for one that is connecting, and is never sent twice or after its Mac is forgotten.
 import { Refusal } from "./client/HubClient";
-import { ENDED_FIRST, FIRST_WAIT_MS, STOPPED_FIRST, lateFirst, sendFirst } from "./firstPrompt";
+import { ENDED_FIRST, FIRST_WAITING, FIRST_WAIT_MS, STOPPED_FIRST, lateFirst, sendFirst } from "./firstPrompt";
 import { createOctetStore, type OctetStore } from "./store";
 import { info } from "./testing/builders";
 import { M, applyFor, k, keyed } from "./testing/keys";
@@ -15,6 +15,12 @@ beforeEach(() => {
   store = createOctetStore();
 });
 afterEach(() => jest.useRealTimers());
+
+describe("the waiting line", () => {
+  it("fits the folded Task strip, which shows 39 characters beside TASK on an iPhone 17", () => {
+    expect(FIRST_WAITING.length).toBeLessThanOrEqual(36);
+  });
+});
 
 describe("sendFirst", () => {
   it("sends at once to a session that can take a turn", async () => {
