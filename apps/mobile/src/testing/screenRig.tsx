@@ -9,6 +9,7 @@ import { AppState, Text } from "react-native";
 import type { ComponentType } from "react";
 
 import RootLayout from "../../app/_layout";
+import NotFound from "../../app/+not-found";
 import Pair from "../../app/pair";
 import Sessions from "../../app/index";
 import { FakeClock, Sockets, pairingOf, phoneUrlOf, type FakeSocket } from "./fakes";
@@ -91,6 +92,7 @@ export async function mount(url: string, routes: Record<string, ComponentType>, 
       changes: () => null,
       new: () => null,
       settings: () => null,
+      "+not-found": NotFound,
       ...routes,
     },
     { initialUrl: url },

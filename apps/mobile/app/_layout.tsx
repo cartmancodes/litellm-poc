@@ -127,6 +127,8 @@ export default function RootLayout() {
           </Stack.Protected>
           {/* Unguarded: the only screen of a phone with no Mac, and how a paired one adds another. */}
           <Stack.Screen name="pair" options={{ title: "Pair", headerShown: false }} />
+          {/* Unguarded too: a path no screen has, sent on to the Inbox or Pair (app/+not-found.tsx). */}
+          <Stack.Screen name="+not-found" options={{ headerShown: false }} />
         </Stack>
       </DrawerHost>
       {paired && !offer ? <ApprovalToasts /> : null}

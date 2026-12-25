@@ -9,7 +9,8 @@
 // A pairing link (`octet://pair/...`, from the phone's camera, a tap, or a paste into the browser)
 // opens Pair with the link filled in, in its add mode (a phone with no Mac shows the first
 // pairing's screen anyway). The link only fills the field: pairing waits for the user's tap, and
-// then for the owner's answer at the Mac. Every other path is the router's, as it was.
+// then for the owner's answer at the Mac. Every other path is the router's, as it was; one no screen
+// has lands on the Inbox, or on Pair with no Mac (app/+not-found.tsx).
 import { handOverApproveLink, isApproveUrl, isPairUrl } from "../src/navigation";
 
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string | null {

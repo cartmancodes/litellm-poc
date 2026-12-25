@@ -234,6 +234,9 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   approval newly arrives for a session other than the one you are in (its Conversation, Changes
   or Usage), and you are not on the Inbox, `<name> needs approval` appears with **View**, which
   opens it.
+- **Links.** A pairing link (`octet://pair/…`) opens Pair with the link filled in; the Live
+  Activity's links are under [Live Activity](#live-activity-dynamic-island). Any other `octet://` link the app has
+  no screen for opens the Inbox, or Pair on a phone with no Mac.
 
 ## Notifications
 
