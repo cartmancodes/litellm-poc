@@ -203,7 +203,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
 - **Changes.** What the session's workspace changed since the last commit, opened from **view ›**
   beside a tool entry that edited a file, or **Changes ›** in Usage or Session info. Each file shows
   its status, `+added −removed` and a bar, and a tap opens its diff; **Checks** shows the last test
-  command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again.
+  command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again
+  (while the Mac can't be reached, a pull does nothing).
   - **Commit** opens a sheet with the message, prefilled with the session's first prompt as one
     line of at most 72 characters; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
     asked every time, whatever **Face ID to allow** says, and a failed or cancelled check sends
@@ -471,6 +472,10 @@ workspace. Tick each one on each phone.
 - The Inbox and the drawer turn off FlashList 2's default of keeping the first visible row in place
   (`maintainVisibleContentPosition={{ disabled: true }}`): they are drawn from their top, so a card
   that arrives is never scrolled out of sight above the list, and one that leaves leaves no gap.
+- A list's pull to refresh is never taken away while it is shown: on iOS that changes the scroll
+  view's children, which remounts the rows, and FlashList's scroll anchor then draws them about a
+  million points down. Changes keeps its pull while the Mac can't be reached, and the pull does
+  nothing then.
 - Rows (`TranscriptRow`, `InboxCard`, the drawer's rows, `RecentRow`) are `React.memo` with stable
   callbacks and no inline object or function props. An Inbox card draws again only when what it
   shows changed (`sameItem`).

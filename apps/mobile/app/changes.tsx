@@ -110,9 +110,15 @@ export default function Changes() {
   const name = sessionName(lastWorkspace);
 
   // The listing and the diffs, asked for only while the session's Mac is ready.
-  const { view, loader } = useChangesLoader(id, file, send, known && hub === "ready");
+  const ready = known && hub === "ready";
+  const { view, loader } = useChangesLoader(id, file, send, ready);
   const { listing, expanded, diffs } = view;
-  const pull = useCallback(() => loader.load(true), [loader]);
+  // Pull to refresh is always there, and does nothing while the Mac can't be reached: taking it
+  // away changes the scroll view's children on iOS, which remounts the list's rows, and FlashList's
+  // scroll anchor then drew them about a million points down (after every trip to the background).
+  const pull = useCallback(() => {
+    if (ready) loader.load(true);
+  }, [loader, ready]);
   const retry = useCallback(() => loader.load(false), [loader]);
   const toggle = useCallback((raw: string) => loader.toggle(raw), [loader]);
 
@@ -243,7 +249,7 @@ export default function Changes() {
           ListEmptyComponent={empty}
           ListFooterComponent={footer}
           refreshing={listing.pulling}
-          onRefresh={offline ? undefined : pull}
+          onRefresh={pull}
           contentContainerStyle={s.list}
         />
         <View testID="changes-actions" style={[s.actions, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
