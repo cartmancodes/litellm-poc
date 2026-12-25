@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, StyleSheet, Text } from "react-native";
 
 import Session from "../app/session/[id]";
 import { DRAWER_MS, DRAWER_WIDTH } from "./components/Drawer";
@@ -164,6 +164,16 @@ describe("the drawer", () => {
       expect(drawerStore.getState().open).toBe(false);
       await wait(DRAWER_MS + 20);
       expect(isOpen()).toBe(false);
+    });
+
+    it("puts the keyboard away as it opens, so the keyboard covers none of its rows", async () => {
+      await open([info("a")]);
+      const dismiss = jest.spyOn(Keyboard, "dismiss");
+      await openFromStore();
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      await act(async () => closeDrawer());
+      await wait(DRAWER_MS + 20);
+      expect(dismiss).toHaveBeenCalledTimes(1);
     });
 
     it("is 304 pt wide over a scrim of 0.6 opacity", async () => {

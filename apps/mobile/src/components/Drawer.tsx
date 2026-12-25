@@ -1,7 +1,7 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Animated, BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { closeDrawer, useDrawerOpen } from "../drawer";
@@ -124,6 +124,12 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
     });
     return () => slide.stop();
   }, [open, reduce, progress, onGone]);
+
+  // Opening puts the keyboard away (a Conversation's prompt line may have it up): the keyboard
+  // would cover the drawer's last rows, Settings among them.
+  useEffect(() => {
+    if (open) Keyboard.dismiss();
+  }, [open]);
 
   // Android back closes it before it goes anywhere else.
   useEffect(() => {
