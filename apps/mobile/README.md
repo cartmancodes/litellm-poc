@@ -558,7 +558,10 @@ be installed, the workspace must be one the hub allows (a folder from your recen
 Inbox to refresh it; after a Start the app says "NAME hasn't appeared yet. Check tmux on the Mac." when the session is late.
 
 **Pairing says the link is invalid, expired or already used.** A link works once and lasts 10
-minutes. Run `octet pair` again for a new one. If the app says `Pairing was refused on the Mac`, the
+minutes. Run `octet pair` again for a new one. A Mac with no phone paired leaves the relay when its
+link runs out, so there an aged link says `This link has expired, or your Mac is offline`: the
+relay finds no Mac on the link's channel, which is also what a Mac that is asleep or off gives,
+and the phone can't tell the two apart. If the app says `Pairing was refused on the Mac`, the
 owner answered no, or two minutes passed with no answer.
 
 **The Mac asks to pair but the phone shows no code.** Answer no at the Mac and run `octet pair`

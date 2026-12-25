@@ -1,6 +1,6 @@
 import { FakeClock, FakeSocket, TEST_RELAY, channelOf } from "../testing/fakes";
 import { REQUEST_TIMEOUT_MS } from "./HubClient";
-import { PAIR_HANDSHAKE_TIMEOUT_MS, PAIR_TIMEOUT_MS, pairOver } from "./pairing";
+import { NOT_WAITING, PAIR_HANDSHAKE_TIMEOUT_MS, PAIR_TIMEOUT_MS, pairOver } from "./pairing";
 import type { Refusal } from "./types";
 
 /** The phone socket's address: the relay, then the Mac's channel. */
@@ -168,6 +168,14 @@ describe("pairing", () => {
     silent.clock.advance(PAIR_TIMEOUT_MS);
     await expect(silent.done).rejects.toMatchObject({ code: "lost" });
     expect(silent.socket.closed).toBe(true);
+  });
+
+  it("a relay with no hub on the channel (4404 before it opens) rejects unsent: the link may have expired", async () => {
+    const a = attempt();
+    a.socket.drop(4404);
+    await expect(a.done).rejects.toMatchObject({ code: "unsent", message: NOT_WAITING });
+    expect(a.clock.pending).toBe(0);
+    expect(a.socket.commands()).toHaveLength(0);
   });
 
   it("a socket that closes before its channel opens rejects lost", async () => {
