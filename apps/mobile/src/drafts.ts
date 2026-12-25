@@ -33,6 +33,9 @@ let kept = new Map<string, Kept>();
 /** Sessions changed since the launch, whose saved draft (from before it) is out of date. */
 let touched = new Set<string>();
 let loaded = false;
+/** The Macs unpaired (or "all", every Mac) before the saved drafts were read: the read skips
+ * their saved drafts. */
+let unpaired: Set<string> | "all" = new Set();
 let loading: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
@@ -101,7 +104,13 @@ function forget(drop: (session: string) => boolean): void {
 /** Forgets the drafts of Mac `mac`'s sessions (it was unpaired), or with no Mac every draft. */
 export function forgetDraftsOf(mac?: string): void {
   forget((session) => mac === undefined || macOfKey(session) === mac);
+  if (loaded) return;
+  if (mac === undefined) unpaired = "all";
+  else if (unpaired !== "all") unpaired.add(mac);
 }
+
+/** Whether `session`'s saved draft was unpaired before the read. */
+const wasUnpaired = (session: string): boolean => unpaired === "all" || unpaired.has(macOfKey(session) ?? "");
 
 function schedule(): void {
   if (timer !== null) clearTimeout(timer);
@@ -176,13 +185,15 @@ export function loadDrafts(store: OctetStore): Promise<void> {
       raw = await AsyncStorage.getItem(DRAFTS_KEY);
     } catch {
       // Unreadable: the drafts of this launch only, and nothing written over the saved ones.
+      unpaired = new Set();
       return;
     }
     if (mine !== generation) return;
     const next = new Map<string, Kept>();
-    for (const [session, k] of parse(raw)) if (!touched.has(session)) next.set(session, k);
+    for (const [session, k] of parse(raw)) if (!touched.has(session) && !wasUnpaired(session)) next.set(session, k);
     for (const [session, k] of kept) next.set(session, k);
     kept = next;
+    unpaired = new Set();
     loaded = true;
     forget((session) => hasEnded(store.getState(), session));
     schedule();
@@ -198,6 +209,7 @@ export function forgetDrafts(): void {
   following = null;
   kept = new Map();
   touched = new Set();
+  unpaired = new Set();
   loaded = false;
   loading = null;
   if (timer !== null) clearTimeout(timer);

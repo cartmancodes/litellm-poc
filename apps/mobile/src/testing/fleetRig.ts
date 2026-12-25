@@ -6,6 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
 
 import { fromHex } from "../client/link";
+import { forgetDraftsOf } from "../drafts";
 import { newKeyPair } from "../client/noise";
 import { Fleet, tokenKeyOf, unpairedNotice, type Keychain } from "../fleet";
 import type { Pairing } from "../macs";
@@ -168,8 +169,13 @@ export function stubKeychain() {
 export function macsRig(keychain?: Keychain, newId: (() => string) | null = ids()) {
   const sockets = new Sockets();
   const clock = new FakeClock();
-  // A Mac's toast goes at its reset, as with the app's store (src/store/hooks.ts).
-  const store = createOctetStore({ onReset: hideToastOf });
+  // A Mac's toast and drafts go at its reset, as with the app's store (src/store/hooks.ts).
+  const store = createOctetStore({
+    onReset: (mac) => {
+      hideToastOf(mac);
+      forgetDraftsOf(mac);
+    },
+  });
   /** The private key, as hex, the next pairing makes; and the keys each link's sockets were made with. */
   const next = { key: TOKEN };
   const keys: { hubKey: Uint8Array; device: { publicKey: Uint8Array; privateKey: Uint8Array } }[] = [];

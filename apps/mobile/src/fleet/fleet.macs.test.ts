@@ -10,6 +10,7 @@ import { info } from "../testing/builders";
 import { settle } from "../testing/async";
 import { turnOffNotifications } from "../testing/push";
 import { TOKEN_KEY, tokenKeyOf, unpairedNotice, type Keychain } from ".";
+import { draftOf, forgetDrafts, keepDraft, loadDrafts } from "../drafts";
 import { keyOf, macStatus } from "../macs";
 import { loadSettings, saveSettings } from "../persist";
 import { showToast, toastStore } from "../toast";
@@ -442,6 +443,8 @@ describe("the Mac unpairs this phone", () => {
 });
 
 describe("unpairing the last pairing, one with no link", () => {
+  afterEach(() => forgetDrafts());
+
   /** studio and laptop paired, then a launch whose keychain will not give the tokens of `locked`. */
   async function relaunch(...locked: string[]) {
     const r = rig();
@@ -474,6 +477,18 @@ describe("unpairing the last pairing, one with no link", () => {
     await r.fleet.unpair("m00000002");
     await settle(30);
     expect(n.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets the drafts of a Mac with no link, as of one with a link", async () => {
+    const r = await relaunch("m00000001");
+    await loadDrafts(r.store);
+    keepDraft(keyOf("m00000001", "s1"), "for studio");
+    keepDraft(keyOf("m00000002", "s1"), "for laptop");
+    await r.fleet.unpair("m00000001");
+    expect(draftOf(keyOf("m00000001", "s1"))).toBe("");
+    expect(draftOf(keyOf("m00000002", "s1"))).toBe("for laptop");
+    await r.fleet.unpair("m00000002");
+    expect(draftOf(keyOf("m00000002", "s1"))).toBe("");
   });
 
   it("drops it once when all go at once and none has a link", async () => {

@@ -2,7 +2,8 @@
 // bounded, and gone once sent, ended or unpaired.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { DRAFTS_KEY, DRAFT_SAVE_MS, MAX_KEPT, draftOf, forgetDrafts, keepDraft, loadDrafts, saveDrafts } from "./drafts";
+import { DRAFTS_KEY, DRAFT_SAVE_MS, MAX_KEPT, draftOf, forgetDrafts, forgetDraftsOf, keepDraft, loadDrafts, saveDrafts } from "./drafts";
+import { keyOf } from "./macs";
 import { PROMPT_LIMIT } from "./prompt";
 import { createOctetStore, octetStore, type OctetStore } from "./store";
 import { info } from "./testing/builders";
@@ -98,6 +99,34 @@ describe("drafts", () => {
     keepDraft(k("a"), "mine");
     octetStore.getState().reset(M);
     expect(draftOf(k("a"))).toBe("");
+  });
+
+  it("of a Mac unpaired before the saved drafts were read do not come back with the read", async () => {
+    const other = keyOf("m00000002", "a");
+    keepDraft(k("a"), "mine");
+    keepDraft(other, "theirs");
+    await later();
+    forgetDrafts();
+    store = createOctetStore();
+    const read = loadDrafts(store);
+    forgetDraftsOf(M); // the read has not finished
+    await read;
+    expect(draftOf(k("a"))).toBe("");
+    expect(draftOf(other)).toBe("theirs");
+    await later();
+    expect((await saved()).map((d) => d.session)).toEqual([other]);
+    // Every Mac unpaired before the read: none comes back.
+    forgetDrafts();
+    store = createOctetStore();
+    const again = loadDrafts(store);
+    forgetDraftsOf();
+    await again;
+    expect(draftOf(other)).toBe("");
+    // The read and a new launch let go of what was unpaired: the next launch reads its drafts.
+    keepDraft(k("a"), "new");
+    await later();
+    await relaunch();
+    expect(draftOf(k("a"))).toBe("new");
   });
 
   it("garbage saved reads as none, and a whole entry beside a broken one is kept", async () => {

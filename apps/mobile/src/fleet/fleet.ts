@@ -441,6 +441,9 @@ export class Fleet {
         link.goodbye(last);
         this.drop(link);
       }
+      // A pairing with no link fed the store nothing, but its drafts are kept on this phone: its
+      // reset forgets them, as dropping a link does.
+      for (const id of ids) if (!going.some((l) => l.id === id)) this.store.getState().reset(id);
       // No Mac is left, and none of these had a link to say "notifications off" on (each had its
       // key unreadable): the phone drops its push registration itself, so that any Mac still
       // pushing to it bounces and forgets the token.
