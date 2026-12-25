@@ -424,6 +424,17 @@ describe("the Session screen", () => {
       expect([dark.amber, light.amber]).toContain(color(head().getByText("APPROVAL")));
     });
 
+    it("says CONNECTING, not IDLE, while the agent connects, and IDLE once it has", async () => {
+      const rig = await launch([info("a", { phase: "connecting" })]);
+      await open(rig, "a");
+      await feed(rig, subscribed(), stateFrame({ phase: "connecting", now: "Connecting" }));
+      expect(head().getByText("CONNECTING")).toBeTruthy();
+      expect(head().queryByText("IDLE")).toBeNull();
+      await feed(rig, stateFrame({ phase: "idle", now: "Idle" }));
+      expect(head().getByText("IDLE")).toBeTruthy();
+      expect(head().queryByText("CONNECTING")).toBeNull();
+    });
+
     it("Aa cycles the transcript's text size, and the next screen opens at it", async () => {
       const rig = await launch([info("a", { phase: "idle" }), info("b", { phase: "idle" })]);
       await open(rig, "a");

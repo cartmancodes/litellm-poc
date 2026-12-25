@@ -160,8 +160,8 @@ export default function Session() {
   const model = headModel(catalog, head);
   const modes = catalog?.modes ?? null;
   const transcriptHeader = useMemo(
-    () => <TranscriptHeader pose={pose} mode={mode} engineModel={line} workspace={workspace ?? ""} mac={mac} size={size} />,
-    [pose, mode, line, workspace, mac, size],
+    () => <TranscriptHeader pose={pose} phase={phase} mode={mode} engineModel={line} workspace={workspace ?? ""} mac={mac} size={size} />,
+    [pose, phase, mode, line, workspace, mac, size],
   );
   // Where the screen's body starts in the window: the keyboard's offset, and the prompt line's.
   const [offset, setOffset] = useState(0);
