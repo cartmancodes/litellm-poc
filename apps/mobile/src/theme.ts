@@ -84,9 +84,10 @@ export const type = {
 } as const;
 
 /** The most the system's text size may scale a piece of chrome that cannot grow: the key bar, the
- * Inbox's tabs and a menu's segments, a header's glyph buttons (☰ ‹ + Aa ⋯) and the drawer's + and
- * badge. Past it their text would be cut or drawn over its neighbours. Words the user reads
- * (messages, names, commands, a button that says what it does) are never capped. */
+ * Inbox's tabs and a menu's segments, a header's glyph buttons (☰ ‹ + Aa ⋯) and the drawer's +.
+ * Past it their text would be cut or drawn over its neighbours. Words the user reads (messages,
+ * names, commands, a button that says what it does) are never capped, nor is the count on the
+ * drawer's Inbox badge: the badge has a least size, not a fixed one, and grows with its count. */
 export const CHROME_SCALE = 1.6;
 
 /** From this text size on (iOS's accessibility sizes start at 1.786 times the default), what sits
