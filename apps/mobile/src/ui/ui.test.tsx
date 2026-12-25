@@ -68,6 +68,9 @@ describe("Card", () => {
     expect(style(title)).toMatchObject({ marginTop: 1 - half, marginBottom: -1 - half });
     // The content starts as far under the title's last line as it does at the default size.
     expect(style(screen.getByTestId("card")).paddingTop).toBeCloseTo(half + 8, 5);
+    // What the title rises over the card past its default 8 pt is room the card takes above it, so
+    // the title never reaches what is over the card.
+    expect(style(title.parent as never).paddingTop).toBeCloseTo(half - 8, 5);
   });
 
   it("has no notch without a title", async () => {

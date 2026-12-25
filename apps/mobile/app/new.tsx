@@ -1,6 +1,6 @@
 import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
@@ -21,7 +21,7 @@ import { NO_MODELS, startModels } from "../src/recent";
 import { sessionName } from "../src/sessionWords";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
 import { octetStore, useCatalogs, useLinkState, useReadyMacs, useTried } from "../src/store";
-import { layout, spacing, type, useTheme } from "../src/theme";
+import { layout, spacing, type, useLargeText, useTheme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { StatusLine } from "../src/ui";
 
@@ -241,19 +241,26 @@ export default function NewSession() {
   const hasText = text.trim() !== "";
   const startColor = hasText && !startOff ? theme.accent : theme.muted;
   const styles = useMemo(() => makeStyles(insets.top, insets.bottom), [insets.top, insets.bottom]);
+  // At a large text size Cancel, the title and Start no longer fit on one line: the title goes on
+  // a line of its own above them.
+  const large = useLargeText();
+  const title = (
+    <Text accessibilityRole="header" style={[type.body, styles.title, large && styles.titleAlone, { color: theme.fg }]}>
+      New session
+    </Text>
+  );
 
   // The keyboard pads the screen on Android too: edge-to-edge, the window no longer shrinks for
   // it, and padding adds only what the keyboard still covers.
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.screen, { backgroundColor: theme.bg }]}>
       <Stack.Screen options={{ title: "New session", headerShown: false }} />
-      <View style={styles.header}>
+      <View style={[styles.header, large && styles.wrap]}>
+        {large ? title : null}
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={cancel} style={styles.side}>
           <Text style={[type.body, { color: theme.muted }]}>Cancel</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={[type.body, styles.title, { color: theme.fg }]}>
-          New session
-        </Text>
+        {large ? null : title}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Start session"
@@ -266,62 +273,72 @@ export default function NewSession() {
         </Pressable>
       </View>
       <HubBanner state={hub} announce={focused} />
-      <TextInput
-        accessibilityLabel="What should the agent do?"
-        placeholder="What should the agent do?"
-        placeholderTextColor={theme.muted}
-        multiline
-        autoFocus
-        spellCheck={false}
-        textAlignVertical="top"
-        selectionColor={theme.accent}
-        cursorColor={theme.accent}
-        value={text}
-        onChangeText={setText}
-        style={[type.body, styles.field, { color: theme.fg }]}
-      />
-      {notice ? (
-        <StatusLine text={notice} tone="muted" style={styles.notice} />
-      ) : null}
-      {armed ? <FullAccessConfirm busy={locked} onTurnOn={turnOn} onCancel={cancelFull} /> : null}
-      <NewChips
-        mac={targetName}
-        status={macWord}
-        online={reachable}
-        folder={workspace === null ? "" : sessionName(workspace)}
-        loading={workspace === null && !foldersLoaded}
-        engine={engine}
-        model={model?.name ?? "default model"}
-        mode={armed ? "full access" : (mode ?? "default mode")}
-        fullAccess={armed}
-        onMac={onMac}
-        onFolder={onFolder}
-        onEngine={onEngine}
-        onModel={onModel}
-        onMode={onMode}
-        onFullAccess={onFullAccess}
-      />
-      <Pressable accessibilityRole="button" accessibilityLabel="Resume a past session" onPress={resume} style={styles.resume}>
-        <Text style={[type.body, { color: theme.muted }]}>Resume a past session ›</Text>
-      </Pressable>
+      <ScrollView testID="new-scroll" contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>
+        <TextInput
+          accessibilityLabel="What should the agent do?"
+          placeholder="What should the agent do?"
+          placeholderTextColor={theme.muted}
+          multiline
+          autoFocus
+          spellCheck={false}
+          textAlignVertical="top"
+          selectionColor={theme.accent}
+          cursorColor={theme.accent}
+          value={text}
+          onChangeText={setText}
+          style={[type.body, styles.field, { color: theme.fg }]}
+        />
+        {notice ? (
+          <StatusLine text={notice} tone="muted" style={styles.notice} />
+        ) : null}
+        {armed ? <FullAccessConfirm busy={locked} onTurnOn={turnOn} onCancel={cancelFull} /> : null}
+        <NewChips
+          mac={targetName}
+          status={macWord}
+          online={reachable}
+          folder={workspace === null ? "" : sessionName(workspace)}
+          loading={workspace === null && !foldersLoaded}
+          engine={engine}
+          model={model?.name ?? "default model"}
+          mode={armed ? "full access" : (mode ?? "default mode")}
+          fullAccess={armed}
+          onMac={onMac}
+          onFolder={onFolder}
+          onEngine={onEngine}
+          onModel={onModel}
+          onMode={onMode}
+          onFullAccess={onFullAccess}
+        />
+        <Pressable accessibilityRole="button" accessibilityLabel="Resume a past session" onPress={resume} style={styles.resume}>
+          <Text style={[type.body, { color: theme.muted }]}>Resume a past session ›</Text>
+        </Pressable>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
+
+/** The field's least height: three lines of the default size, and its padding. */
+const FIELD_MIN = 3 * type.body.lineHeight + 2 * spacing.lg;
 
 function makeStyles(top: number, bottom: number) {
   return StyleSheet.create({
     screen: { flex: 1, paddingTop: top },
     header: {
-      height: 48,
+      minHeight: 48,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: spacing.md,
     },
     side: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
+    wrap: { flexWrap: "wrap" },
     title: { fontWeight: "700" },
+    titleAlone: { width: "100%", textAlign: "center" },
+    // Under the header: the field fills what the chips and Resume leave; once a large text size
+    // makes them taller than the room over the keyboard, it all scrolls, the field keeping 3 lines.
+    body: { flexGrow: 1 },
     start: { fontWeight: "700" },
-    field: { flex: 1, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
+    field: { flex: 1, minHeight: FIELD_MIN, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
     notice: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
     resume: {
       minHeight: 44,

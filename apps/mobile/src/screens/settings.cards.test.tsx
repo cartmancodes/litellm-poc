@@ -8,7 +8,7 @@ import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import * as ReactNative from "react-native";
-import { Alert, AppState, Platform, type AlertButton } from "react-native";
+import { Alert, AppState, Platform, StyleSheet, type AlertButton } from "react-native";
 
 import Settings from "../../app/settings";
 import { drawerStore, closeDrawer } from "../drawer";
@@ -158,6 +158,19 @@ describe("Settings", () => {
     });
     expect(screen.getByText("○ mac")).toBeTruthy();
     expect(screen.getByText("asleep")).toBeTruthy();
+  });
+
+  it("wraps a row at a large text size: what is on its right goes under it, and a name keeps at least 160 pt", async () => {
+    await open();
+    const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+    const name = screen.getByText("● mac");
+    expect(look(name)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
+    expect(look(name.parent as never)).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
+    // Rename and Unpair, and Save and Cancel, wrap too, never off the card's edge.
+    expect(look(screen.getByRole("button", { name: "Rename mac" }).parent as never)).toMatchObject({ flexWrap: "wrap" });
+    // Encryption speed: the words, then Measure under them once both do not fit.
+    expect(look(screen.getByText("Not measured"))).toMatchObject({ flexBasis: 0, minWidth: 160 });
+    expect(look(screen.getByText("Not measured").parent as never)).toMatchObject({ flexWrap: "wrap" });
   });
 
   it("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {

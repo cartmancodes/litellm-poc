@@ -19,7 +19,7 @@ import { dark, light } from "../theme";
 import { applyM, k, sessionPath } from "../testing/keys";
 import { info } from "../testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush, keyboardBehavior } from "../testing/ui";
+import { LARGEST_TEXT, flush, keyboardBehavior, setTextScale } from "../testing/ui";
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 
@@ -112,6 +112,28 @@ describe("New session", () => {
         const s = StyleSheet.flatten(b?.props.style);
         expect(Number(s.minHeight ?? s.height)).toBeGreaterThanOrEqual(44);
       }
+    });
+
+    it("at a large text size puts the title on a line of its own over Cancel and Start, and scrolls what is under them", async () => {
+      await open();
+      const look = (node: unknown) => StyleSheet.flatten((node as { props: { style?: unknown } }).props.style as never) as Record<string, unknown>;
+      const header = () => screen.getByText("New session").parent as never;
+      expect(look(header()).height).toBeUndefined();
+      expect(look(header())).toMatchObject({ minHeight: 48, flexDirection: "row" });
+      // The field, the chips and Resume scroll once they are taller than the room over the
+      // keyboard; at the default size they fit, and the field fills what the rest leave.
+      const scroll = screen.getByTestId("new-scroll");
+      expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
+      expect(look({ props: { style: scroll.props.contentContainerStyle } }).flexGrow).toBe(1);
+      expect(look(field())).toMatchObject({ flex: 1, minHeight: expect.any(Number) });
+      await setTextScale(LARGEST_TEXT);
+      // The title first, whole width; Cancel and Start under it, wrapping if they must.
+      expect(look(header())).toMatchObject({ flexWrap: "wrap" });
+      expect(look(screen.getByText("New session"))).toMatchObject({ width: "100%", textAlign: "center" });
+      const order = (header() as { children: { props: { accessibilityLabel?: string; children?: unknown } }[] }).children.map(
+        (c) => c.props.accessibilityLabel ?? c.props.children,
+      );
+      expect(order).toEqual(["New session", "Cancel", "Start session"]);
     });
 
     it("pads itself over the keyboard on Android too, whose edge-to-edge window does not shrink for it", async () => {

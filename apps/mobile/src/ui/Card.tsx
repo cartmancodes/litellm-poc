@@ -28,8 +28,10 @@ export const Card = memo(function Card({ title, style, testID, children }: CardP
     </View>
   );
   if (!title) return box;
+  // What the title rises over the card past its default half line is room above the card, so a
+  // larger title never reaches what is over it.
   return (
-    <View>
+    <View style={{ paddingTop: Math.max(0, half - type.label.lineHeight / 2) }}>
       <Text style={[type.label, styles.title, { marginTop: BORDER - half, marginBottom: -BORDER - half, backgroundColor: theme.bg, color: theme.muted }]}>
         {title}
       </Text>

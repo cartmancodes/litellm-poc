@@ -50,19 +50,24 @@ function makeStyles(theme: Theme) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.bg },
     body: { gap: spacing.xl, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
-    row: { flexDirection: "row", gap: spacing.sm },
-    label: { ...type.body, width: 96, color: theme.muted },
-    value: { ...type.body, flex: 1, color: theme.fg },
+    // A key and its value side by side; once a large text size leaves the value less than its
+    // 160 pt beside the key, the value goes under it.
+    row: { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm },
+    label: { ...type.body, minWidth: 96, flexShrink: 0, color: theme.muted },
+    value: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 160, color: theme.fg },
     line: { ...type.body, color: theme.fg },
     lineUsage: { ...type.body, color: theme.muted },
     status: { paddingHorizontal: layout.side, paddingTop: spacing.md },
     buttons: { gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    // At least 52 pt, and as tall as its words: the command goes under the name when both do not fit.
     action: {
-      height: 52,
-      minHeight: 44,
+      minHeight: 52,
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
+      columnGap: spacing.md,
+      paddingVertical: spacing.sm,
       paddingHorizontal: spacing.lg,
       borderWidth: 1,
       borderRadius: radius.card,

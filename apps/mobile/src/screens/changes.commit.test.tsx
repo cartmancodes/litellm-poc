@@ -22,7 +22,7 @@ import { stubSend } from "../testing/fakes";
 import { applyM, k } from "../testing/keys";
 import { info, journal } from "../testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
 import { MONO, dark, light, type Theme } from "../theme";
 import { hideToast, toastStore } from "../toast";
 
@@ -142,6 +142,18 @@ describe("the action bar", () => {
       expect(look(label).textAlign).toBe("center");
       expect(look(button).height).toBeUndefined();
     }
+  });
+});
+
+describe("the action bar at a large text size", () => {
+  it("stacks Commit over Open PR on the desk, each the bar's width; side by side at the default size", async () => {
+    const rig = await open();
+    await answer(rig);
+    const bar = screen.getByTestId("changes-actions");
+    expect(look(bar).flexDirection).toBe("row");
+    await setTextScale(LARGEST_TEXT);
+    expect(look(screen.getByTestId("changes-actions")).flexDirection).toBe("column");
+    for (const button of [commitButton(), prButton()]) expect(look(button).flex ?? 0).toBe(0);
   });
 });
 

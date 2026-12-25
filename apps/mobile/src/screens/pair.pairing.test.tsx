@@ -140,7 +140,9 @@ describe("the Pair screen", () => {
     const style = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as never) as Record<string, unknown>;
     const frame = style(screen.getByTestId("scan-frame"));
     expect(frame.width).toBe(240);
-    expect(frame.height).toBe(240);
+    // At least square: with the camera off, a large text size grows it to hold its words.
+    expect(frame.minHeight).toBe(240);
+    expect(frame.height).toBeUndefined();
     expect(screen.getByTestId("camera")).toBeTruthy();
     const corners = screen.getAllByTestId(/^scan-corner-/);
     expect(corners).toHaveLength(4);

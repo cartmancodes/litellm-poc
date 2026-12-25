@@ -244,8 +244,9 @@ const styles = StyleSheet.create({
   addHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
   grow: { flex: 1 },
   scan: { flex: 1, minHeight: FRAME + 2 * spacing.xl, alignItems: "center", justifyContent: "center" },
-  frame: { width: FRAME, height: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  off: { textAlign: "center", paddingHorizontal: spacing.xl },
+  // At least square; with the camera off, a large text size grows it to hold its words.
+  frame: { width: FRAME, minHeight: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  off: { textAlign: "center", paddingHorizontal: spacing.xl, paddingVertical: CORNER },
   corner: { position: "absolute", width: CORNER, height: CORNER },
   tl: { left: 0, top: 0, borderLeftWidth: CORNER_LINE, borderTopWidth: CORNER_LINE, borderTopLeftRadius: radius.card },
   tr: { right: 0, top: 0, borderRightWidth: CORNER_LINE, borderTopWidth: CORNER_LINE, borderTopRightRadius: radius.card },
