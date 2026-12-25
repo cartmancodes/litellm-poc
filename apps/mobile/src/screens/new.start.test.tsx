@@ -10,6 +10,7 @@ import Recent from "../../app/recent";
 import Session from "../../app/session/[id]";
 import { hear, launch, pairedStorage, type Rig } from "../testing/screenRig";
 import type { CatalogInfo, RecentInfo, RefusalCode } from "../protocol";
+import { FIRST_WAITING, FIRST_WAIT_MS } from "../firstPrompt";
 import { STARTED_TOAST } from "../start";
 import { octetStore } from "../store";
 import { hideToast, toastStore } from "../toast";
@@ -519,6 +520,80 @@ describe("New session", () => {
       expect(toastStore.getState().toast?.text).toBe("The session is busy. Your text is in the prompt.");
       await press("View");
       expect(rig.view.getPathname()).toBe(`/session/${k("fresh")}`);
+    });
+
+    describe("a session still connecting", () => {
+      const fresh = (phase: "connecting" | "idle" | "running" | "stopped") => [info("live"), info("fresh", { tmux: "octet-0a1b2c", phase })];
+      const begin = async (text: string) => {
+        const rig = await open();
+        await write(text);
+        await start();
+        await ack(rig, "start", "Starting octet-0a1b2c in /w");
+        await hear(rig, fresh("connecting"));
+        await flush();
+        return rig;
+      };
+
+      it("the first prompt waits, the conversation says so, and it goes once the session can take a turn", async () => {
+        const rig = await begin("fix the build");
+        expect(rig.view.getPathname()).toBe(`/session/${k("fresh")}`);
+        expect(prompts(rig)).toHaveLength(0); // the desk would refuse it now
+        expect(screen.getByText(FIRST_WAITING)).toBeTruthy();
+        await act(async () => void jest.advanceTimersByTime(8_000));
+        expect(prompts(rig)).toHaveLength(0);
+        await hear(rig, fresh("idle"));
+        await flush();
+        expect(prompts(rig)).toEqual([expect.objectContaining({ type: "prompt", session: "fresh", text: "fix the build" })]);
+        expect(screen.queryByText(FIRST_WAITING)).toBeNull();
+        expect(screen.getByLabelText("Message").props.value).toBe("");
+        // Nothing goes twice, however the phase moves after.
+        await hear(rig, fresh("running"));
+        await hear(rig, fresh("idle"));
+        await act(async () => void jest.advanceTimersByTime(120_000));
+        expect(prompts(rig)).toHaveLength(1);
+      });
+
+      it("the session's own state frame saying idle is enough", async () => {
+        const rig = await begin("go");
+        await act(async () => {
+          applyM(octetStore, [{ v: 1, type: "state", session: "fresh", state: { phase: "idle", queue: [], queued: 0, now: "Idle", mode: "ask", approvals: [] } }]);
+          rig.clock.advance(50);
+        });
+        await flush();
+        expect(prompts(rig)).toHaveLength(1);
+      });
+
+      it("one that does not connect in time gets its text back in the prompt, with a note, and nothing is sent", async () => {
+        const rig = await begin("never mind");
+        await act(async () => void jest.advanceTimersByTime(FIRST_WAIT_MS - 1_000));
+        expect(toastStore.getState().toast).toBeNull();
+        await act(async () => void jest.advanceTimersByTime(2_000));
+        await flush();
+        expect(toastStore.getState().toast?.text).toBe("Claude didn't connect within 60 s. Your text is in the prompt.");
+        expect(screen.getByLabelText("Message").props.value).toBe("never mind");
+        expect(screen.queryByText(FIRST_WAITING)).toBeNull();
+        await hear(rig, fresh("idle")); // too late: the user sends it now
+        await flush();
+        expect(prompts(rig)).toHaveLength(0);
+      });
+
+      it("one that stops before it connects gets its text back in the prompt, with a note", async () => {
+        const rig = await begin("stop me");
+        await hear(rig, fresh("stopped"));
+        await flush();
+        expect(toastStore.getState().toast?.text).toBe("The session stopped before it took your prompt. Your text is in the prompt.");
+        expect(screen.getByLabelText("Message").props.value).toBe("stop me");
+        expect(prompts(rig)).toHaveLength(0);
+      });
+
+      it("one that ends before it connects says so and sends nothing", async () => {
+        const rig = await begin("gone");
+        await hear(rig, [info("live")]);
+        await flush();
+        expect(toastStore.getState().toast?.text).toBe("The session ended before it took your prompt.");
+        await act(async () => void jest.advanceTimersByTime(FIRST_WAIT_MS));
+        expect(prompts(rig)).toHaveLength(0);
+      });
     });
 
     it("refuses a slash command here: it runs only on the desk", async () => {

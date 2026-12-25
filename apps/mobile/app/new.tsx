@@ -4,10 +4,11 @@ import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
+import { sendFirst } from "../src/firstPrompt";
 import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, useSend } from "../src/send";
+import { useSend } from "../src/send";
 import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/fleet";
 import { macStatus } from "../src/macs";
@@ -26,7 +27,6 @@ import { StatusLine } from "../src/ui";
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
 const LOADING_FOLDERS = "Loading the Mac's folders…";
-const KEPT_TEXT = "Your text is in the prompt.";
 const ARMED_HINT = `Type ${FULL_ACCESS_WORDS} below to start.`;
 
 /** What a tap on the mode chip cycles through, null (the Mac's default) first: full access is
@@ -79,8 +79,8 @@ export default function NewSession() {
   const pending = useRef("");
 
   const sendPrompt = useRef<(id: string, text: string) => Promise<string | null>>(() => Promise.resolve(null));
-  // The first prompt goes to the launched session, and the conversation opens whether or not the
-  // Mac takes it. A refusal is a toast in the hub's words, and the text goes back to that
+  // The first prompt goes to the launched session once it can take a turn, and the conversation
+  // opens at once. A refusal is a toast in the hub's words, and the text goes back to that
   // session's prompt box.
   const openStarted = useOpenStarted();
   const listed = useCallback(
@@ -98,15 +98,10 @@ export default function NewSession() {
   // The first prompt goes to the launched session's own Mac, by its key: whatever the chip says
   // by the time it is listed.
   const sendToSession = useSend();
+  // It waits while the session is still connecting (src/firstPrompt.ts).
   useEffect(() => {
     sendPrompt.current = (id, prompt) =>
-      sendToSession({ type: "prompt", session: id, text: prompt }).then(
-        () => null,
-        (error: unknown) => {
-          octetStore.getState().setDraft(id, prompt);
-          return `${failure(error).text.replace(/\.$/, "")}. ${KEPT_TEXT}`;
-        },
-      );
+      sendFirst(octetStore, id, prompt, (words) => sendToSession({ type: "prompt", session: id, text: words }));
   }, [sendToSession]);
 
   // A refused start (or a phone with no Face ID) is a toast.

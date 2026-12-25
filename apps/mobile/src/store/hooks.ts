@@ -82,6 +82,8 @@ export function bindHooks(store: OctetStore) {
     useListedMacs: (): ReadonlySet<string> => useStore(store, (s) => s.listed),
     /** A session's draft (its first prompt, not taken by the Mac), or undefined. */
     useDraft: (id: string): string | undefined => useStore(store, (s) => s.drafts.get(id)),
+    /** The first prompt waiting for session `id` to connect, if one is. */
+    useFirst: (id: string): string | undefined => useStore(store, (s) => s.firsts.get(id)),
     /** The texts the Mac took from this phone for a session, newest last; the same array until
      * one more is sent. */
     useSent: (id: string): readonly string[] => useStore(store, (s) => s.sent.get(id) ?? NO_SENT),
@@ -158,6 +160,7 @@ export const {
   useTaskOpen,
   useReplying,
   useDraft,
+  useFirst,
   useSent,
   useApprovals,
   useCatalog,

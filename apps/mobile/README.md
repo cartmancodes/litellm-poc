@@ -197,7 +197,10 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
 - **Inbox.** The live sessions in three tabs (Needs you, Running, Done). An approval is answered
   right on its card; **Allow all N once** answers the ones still open and fully shown.
 - **New session / Resume.** Tap the chips for the Mac, folder, engine and model, and mode, write
-  the prompt and start; or resume a recent session.
+  the prompt and start; or resume a recent session. The conversation opens at once, and the first
+  prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt
+  goes once it's ready`). A session that stops first, or does not connect within 60 s, gets the
+  text back in its prompt, with a note.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
   with its slash menu, and a key bar for the terminal's keys.
 - **Changes.** What the session's workspace changed since the last commit, opened from **view ›**
