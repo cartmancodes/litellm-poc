@@ -59,6 +59,9 @@ const useStyles = themed(makeSheet);
 
 const keyOf = (item: DrawerItem): string => item.id;
 const typeOf = (item: DrawerItem): string => item.kind;
+/** Drawn from its top, like the Inbox: FlashList 2's default kept the first visible row in place,
+ * so a session that came above it was scrolled over the list's top edge. */
+const FROM_THE_TOP = { disabled: true } as const;
 
 /**
  * The side drawer: the Inbox, the Mac's sessions and Settings. Mounted once, over the stack, in
@@ -257,6 +260,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
             getItemType={typeOf}
             ListHeaderComponent={header}
             contentContainerStyle={s.listContent}
+            maintainVisibleContentPosition={FROM_THE_TOP}
           />
         </View>
         <View style={s.foot}>

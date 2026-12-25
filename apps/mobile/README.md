@@ -468,6 +468,9 @@ workspace. Tick each one on each phone.
   recycled rows are like for like), `maintainVisibleContentPosition={{ startRenderingFromBottom:
   true }}` (it opens at the end and keeps its place when rows change), and `scrollEventThrottle`
   32 for the follow-the-output logic.
+- The Inbox and the drawer turn off FlashList 2's default of keeping the first visible row in place
+  (`maintainVisibleContentPosition={{ disabled: true }}`): they are drawn from their top, so a card
+  that arrives is never scrolled out of sight above the list, and one that leaves leaves no gap.
 - Rows (`TranscriptRow`, `InboxCard`, the drawer's rows, `RecentRow`) are `React.memo` with stable
   callbacks and no inline object or function props. An Inbox card draws again only when what it
   shows changed (`sameItem`).
