@@ -1,7 +1,8 @@
 // The Fleet's one batch window between a frame and the store: each Mac's client hands its frames
 // on as they come (`batchMs: 0`), and the shared coalescer alone holds them, to one store commit
 // per 50 ms. With two Macs streaming, the client's own window and the coalescer's drifted apart
-// and stacked: an approval took up to 100 ms to reach the store.
+// and stacked: an approval took up to 100 ms to reach the store. An approval does not wait for
+// the window at all: it is the frame someone is waiting on.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 
@@ -27,7 +28,7 @@ beforeEach(async () => {
 const ROW = { id: "a", engine: "claude", workspace: "/w", mode: "ask", phase: "running", approvals: 0, from_phone: false };
 
 describe("one batch window between a frame and the store", () => {
-  it("with two Macs streaming, an approval reaches the store within 50 ms, in at most one commit per 50 ms", async () => {
+  it("with two Macs streaming, an approval reaches the store at once, and records in at most one commit per 50 ms", async () => {
     const r = macsRig();
     r.fleet.setForeground(true);
     await r.fleet.init();
@@ -50,14 +51,16 @@ describe("one batch window between a frame and the store", () => {
     const send = (mac: (typeof macs)[number], event: object) =>
       mac.socket.receive({ type: "event", session: "a", journal: "j", seq: ++mac.seq, event });
     const approvalsOf = (mac: (typeof macs)[number]) => r.store.getState().bySession.get(keyOf(mac.id, "a"))?.approvals ?? [];
-    const commits: number[] = [];
-    const off = r.store.subscribe(() => commits.push(r.clock.now()));
+    const waits: number[] = [];
+    let waiting: { mac: (typeof macs)[number]; id: number; at: number } | null = null;
+    const commits: { at: number; approval: boolean }[] = [];
+    const off = r.store.subscribe(() =>
+      commits.push({ at: r.clock.now(), approval: waiting !== null && approvalsOf(waiting.mac).some((a) => a.id === waiting?.id) }),
+    );
 
     // Text from both Macs every 10 ms (the second 3 ms behind), and an approval every 113 ms,
     // from each Mac in turn: 113 is 13 past a multiple of 50, so over 100 approvals each Mac's
     // lands at every point of both windows, each answered before the next.
-    const waits: number[] = [];
-    let waiting: { mac: (typeof macs)[number]; id: number; at: number } | null = null;
     for (let t = 0, id = 1; waits.length < 100; t++) {
       if (t > 20_000) throw new Error(`only ${waits.length} approvals arrived`);
       macs.forEach((mac, i) => {
@@ -79,9 +82,13 @@ describe("one batch window between a frame and the store", () => {
     }
     off();
 
-    expect(Math.max(...waits)).toBeLessThanOrEqual(COALESCE_MS);
-    // The coalescer still caps the store at one commit per 50 ms, whatever the clients hand it.
-    const gaps = commits.slice(1).map((at, i) => at - (commits[i] ?? 0));
+    // In the store the tick it came in, wherever it fell in the window.
+    expect(Math.max(...waits)).toBeLessThanOrEqual(1);
+    // The coalescer still caps the store at one commit of records per 50 ms, whatever the clients
+    // hand it: only the commit that brings an approval comes sooner.
+    const gaps = commits.slice(1).filter((c) => !c.approval).map((c) => c.at - (commits[commits.indexOf(c) - 1]?.at ?? 0));
+    expect(gaps.length).toBeGreaterThan(100);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(COALESCE_MS);
+    expect(commits.filter((c) => c.approval)).toHaveLength(100);
   });
 });

@@ -482,7 +482,8 @@ workspace. Tick each one on each phone.
   A tools entry holds 500 calls, then "N more calls on the Mac". An end finds its call by id.
 - Each Mac's client hands its frames on as they come (`batchMs: 0`; a client alone batches every
   50 ms), and every Mac's frames go into one store commit at most every 50 ms, so a frame waits
-  for that one window only; the store applies them in one `set`, and every part a batch did
+  for that one window only; an approval being raised does not wait for it, and commits at once
+  (at most once per 50 ms). The store applies them in one `set`, and every part a batch did
   not change keeps its identity, so a screen that selects narrowly does not draw for another
   session's output.
 - Each Mac's sessions list is whole, at most 200 rows in 96 KiB, at most four a second (see [what

@@ -13,6 +13,17 @@ const text = (session: string, seq: number): ToPhone => ({
   event: { type: "text", data: `${seq} ` },
 });
 
+const record = (session: string, seq: number, type: string, data: unknown = null): ToPhone => ({
+  v: 1,
+  type: "event",
+  session,
+  journal: "j1",
+  seq,
+  event: { type, data } as never,
+});
+const approval = (session: string, seq: number, id: number): ToPhone =>
+  record(session, seq, "approval", { id, summary: { action: "Bash", command: "ls", files: [], scope: "once" }, detail: "" });
+
 describe("the coalescer", () => {
   it("commits a lone batch at once", () => {
     const clock = new FakeClock();
@@ -167,5 +178,65 @@ describe("the coalescer", () => {
     expect(commits).toHaveLength(1);
     clock.advance(50);
     expect(commits).toHaveLength(2);
+  });
+
+  it("commits an approval raised 5 ms after another record at once, not at the 50 ms mark", () => {
+    const clock = new FakeClock();
+    const t0 = clock.now();
+    const commits: { at: number; list: Batch[] }[] = [];
+    const c = createCoalescer((list) => (commits.push({ at: clock.now() - t0, list }), list.map(() => [])), { now: clock.now, schedule: clock.schedule });
+    c.push("m1", [record("m1/a", 1, "started")]);
+    clock.advance(5);
+    c.push("m1", [approval("m1/a", 2, 7)]);
+    expect(commits.map((x) => x.at)).toEqual([0, 5]);
+    expect(commits[1]?.list[0]?.frames.map((f) => (f as { seq: number }).seq)).toEqual([2]);
+    expect(clock.pending).toBe(0);
+  });
+
+  it("an approval behind a 100-a-second stream commits at once, with what waited before it; the records still commit once per 50 ms", () => {
+    const clock = new FakeClock();
+    const t0 = clock.now();
+    const commits: { at: number; approval: boolean }[] = [];
+    const seqs: number[] = [];
+    const c = createCoalescer(
+      (list) => {
+        const frames = list.flatMap((b) => b.frames) as { seq: number; event: { type: string } }[];
+        seqs.push(...frames.map((f) => f.seq));
+        commits.push({ at: clock.now() - t0, approval: frames.some((f) => f.event.type === "approval") });
+        return list.map(() => []);
+      },
+      { now: clock.now, schedule: clock.schedule },
+    );
+    let seq = 0;
+    for (let t = 0; t < 1_000; t++) {
+      if (t % 10 === 0) c.push("m1", [text("m1/a", ++seq)]);
+      if (t % 113 === 7) c.push("m1", [approval("m1/a", ++seq, seq)]);
+      clock.advance(1);
+    }
+    clock.advance(50);
+    // Each approval went into a commit the moment it came.
+    const raised = commits.filter((x) => x.approval).map((x) => x.at);
+    expect(raised).toEqual(Array.from({ length: 9 }, (_, i) => i * 113 + 7));
+    // A commit of records alone comes 50 ms or more after the one before it.
+    commits.forEach((x, i) => {
+      if (i > 0 && !x.approval) expect(x.at - (commits[i - 1]?.at ?? 0)).toBeGreaterThanOrEqual(COALESCE_MS);
+    });
+    // Nothing lost, nothing out of order.
+    expect(seqs).toEqual(Array.from({ length: seq }, (_, i) => i + 1));
+  });
+
+  it("cuts the wait for at most one approval per 50 ms: a burst of them (a journal replayed) commits at most twice per 50 ms", () => {
+    const clock = new FakeClock();
+    const t0 = clock.now();
+    const commits: number[] = [];
+    const c = createCoalescer((list) => (commits.push(clock.now() - t0), list.map(() => [])), { now: clock.now, schedule: clock.schedule });
+    let seq = 0;
+    for (let t = 0; t < 500; t++) {
+      c.push("m1", [approval("m1/a", ++seq, seq)]);
+      c.push("m1", [record("m1/a", ++seq, "approval_closed", seq - 1)]);
+      clock.advance(1);
+    }
+    clock.advance(50);
+    for (let t = 0; t < 500; t++) expect(commits.filter((at) => at >= t && at < t + COALESCE_MS).length).toBeLessThanOrEqual(2);
   });
 });
