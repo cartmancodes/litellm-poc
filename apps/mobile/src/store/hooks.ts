@@ -9,6 +9,7 @@ import { EMPTY_VIEW, type PendingApproval, type SessionState, type SessionView, 
 import type { Entry } from "../model/transcript";
 import type { CatalogInfo } from "../protocol";
 import type { SessionHead } from "../conversationWords";
+import { forgetDraftsOf } from "../drafts";
 import { hideToastOf } from "../toast";
 import { NO_SENT, createOctetStore, type OctetStore } from "./core";
 import type { ListedSession } from "./rows";
@@ -146,6 +147,8 @@ export const octetStore = createOctetStore({
     clearParsed();
     // An approval toast of the Mac (or of any Mac) points at a session that is going.
     hideToastOf(mac);
+    // So do its sessions' drafts, on this phone too.
+    forgetDraftsOf(mac);
   },
 });
 export const {

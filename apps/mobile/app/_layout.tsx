@@ -10,6 +10,7 @@ import { ApprovalToasts } from "../src/components/ApprovalToasts";
 import { Drawer } from "../src/components/Drawer";
 import { DrawerHost } from "../src/components/DrawerHost";
 import { closeDrawer, drawerScreen, setDrawerEnabled } from "../src/drawer";
+import { loadDrafts, saveDrafts } from "../src/drafts";
 import { useFleet, useFleetStatus, useOffer } from "../src/fleet";
 import { useIncoming } from "../src/incoming";
 import { clearDelivered, configureNotifications } from "../src/notifications";
@@ -47,6 +48,8 @@ export default function RootLayout() {
     live.start();
     return () => live.stop();
   }, [live]);
+  // The drafts saved before this launch, and from now on the store's words for each prompt.
+  useEffect(() => void loadDrafts(fleet.store), [fleet]);
 
   // The drawer belongs to the Inbox, a Conversation and Settings of a paired phone: anywhere else
   // (Pair, New session) it is closed and disabled. A layout effect, so no frame shows it open there.
@@ -77,6 +80,8 @@ export default function RootLayout() {
       } else if (state === "background") {
         fleet.setForeground(false);
         live.setForeground(false);
+        // A draft typed just now is written before the app may be closed.
+        void saveDrafts();
       }
     });
     void fleet.init();

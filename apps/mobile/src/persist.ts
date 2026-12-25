@@ -1,6 +1,6 @@
-// The only things the phone keeps on disk: non-secret settings. Each pairing's private key is in
-// expo-secure-store (src/fleet/keychain.ts); cursors are in memory and transcripts are never
-// saved, so a cold start subscribes fresh.
+// What the phone keeps on disk: non-secret settings, here, and the prompts' unsent words
+// (src/drafts.ts). Each pairing's private key is in expo-secure-store (src/fleet/keychain.ts);
+// cursors are in memory and transcripts are never saved, so a cold start subscribes fresh.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { isHex32 } from "./client/link";

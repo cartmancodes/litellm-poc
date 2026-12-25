@@ -9,6 +9,7 @@ import { octetStore, useDraft } from "../store";
 import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "../deskCommand";
+import { draftOf, keepDraft, subscribeDrafts } from "../drafts";
 import { KeyBar } from "./KeyBar";
 import type { Permission } from "../permission";
 import { SLASH_NOTE, TOO_LONG, isSlash, placeholderFor, sendLabelOf, tooLong } from "../prompt";
@@ -129,7 +130,8 @@ export const PromptLine = memo(function PromptLine({
   const theme = useTheme();
   const s = useStyles();
   const field = useRef<TextInput>(null);
-  const [text, setText] = useState("");
+  // What the field held when this session's conversation was last open, or before the app closed.
+  const [text, setText] = useState(() => draftOf(session));
   const prompt = useAction(send);
   const control = useAction(send);
   const { run: runPrompt, fail: failPrompt } = prompt;
@@ -162,6 +164,25 @@ export const PromptLine = memo(function PromptLine({
     const words = octetStore.getState().takeDraft(session);
     if (words !== "") restore(words);
   }, [draft, session, restore]);
+  // The words not sent are kept as the session's draft, on this phone: they are there again after
+  // leaving the conversation or closing the app, and go when they are sent (src/drafts.ts).
+  const keptFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (keptFor.current !== session) {
+      keptFor.current = session; // what it opened with is kept already
+      return;
+    }
+    keepDraft(session, text);
+  }, [session, text]);
+  // Opened before the saved drafts were read: an empty field takes this session's.
+  useEffect(
+    () =>
+      subscribeDrafts(() => {
+        const saved = draftOf(session);
+        if (saved !== "") setText((current) => (current === "" ? saved : current));
+      }),
+    [session],
+  );
 
   // ↑ brings back what was sent, into the field, and focuses it.
   const recalled = useCallback((words: string) => {
