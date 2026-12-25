@@ -5,6 +5,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CHROME_SCALE, dark, light, radius, scrim, type } from "../theme";
 import { LARGEST_TEXT, setTextScale } from "../testing/ui";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
+import { CommandSheet } from "../components/CommandSheet";
+import { approval, controls, rig } from "../testing/controlsRig";
 import { Button, Card, Chip, Label, ScreenHeader, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
@@ -569,5 +571,19 @@ describe("Sheet", () => {
       </Sheet>,
     );
     expect(style(screen.getByTestId("t-body").parent as never)).not.toHaveProperty("paddingBottom");
+  });
+});
+
+// Android scrolls a ScrollView inside another only when the inner one asks to (iOS ignores it). This
+// project runs on Android too; the scrolling itself is not run on a device here.
+describe("a scroll inside another scroll", () => {
+  it("the Permission card's body scrolls inside the card's own scroll", async () => {
+    await render(controls(rig().send, { approvals: [approval(7, { command: "npm test" })] }));
+    expect(within(screen.getByTestId("permission-scroll")).getByTestId("permission-body").props.nestedScrollEnabled).toBe(true);
+  });
+
+  it("a command's text scrolls inside its sheet's own scroll", async () => {
+    await render(<CommandSheet title="Session" text="Session s1" onClose={jest.fn()} />);
+    expect(within(screen.getByTestId("command-sheet-scroll")).getByTestId("command-sheet-text").props.nestedScrollEnabled).toBe(true);
   });
 });

@@ -145,7 +145,8 @@ function Card({ approval, more, answer }: CardProps) {
         {approval.cut ? <Text style={s.shortened}>{SHORTENED}</Text> : null}
         {/* Out of the scrolled body: however far a long command scrolls, its size stays in sight. */}
         {command && command.lines > COUNT_PAST ? <Text style={s.muted}>{`${command.lines} lines`}</Text> : null}
-        <ScrollView testID="permission-body" style={s.body} contentContainerStyle={s.rows}>
+        {/* Inside the card's own scroll: Android scrolls it only when it asks to. */}
+        <ScrollView testID="permission-body" style={s.body} contentContainerStyle={s.rows} nestedScrollEnabled>
           <Row label="TOOL" s={s}>
             <Text style={s.text}>{summary.action}</Text>
           </Row>
