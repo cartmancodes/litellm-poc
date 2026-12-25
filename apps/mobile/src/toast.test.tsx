@@ -24,6 +24,8 @@ const ROUTES = {
   settings: () => <Text>Settings screen</Text>,
   recent: () => <Text>Recent screen</Text>,
   new: () => <Text>New session screen</Text>,
+  changes: () => <Text>Changes screen</Text>,
+  usage: () => <Text>Usage screen</Text>,
 };
 
 beforeEach(async () => {
@@ -168,6 +170,14 @@ describe("the approval toast", () => {
 
   it("does not show for the session on screen, but does for another", async () => {
     const rig = await openAt(sessionPath("a"), [info("a"), info("b")]);
+    await hear(rig, [waiting("a", gist(1)), info("b")]);
+    expect(toastText()).toBeNull();
+    await hear(rig, [waiting("a", gist(1)), waiting("b", gist(7))]);
+    expect(toastText()).toBe("b needs approval");
+  });
+
+  it.each(["changes", "usage"])("does not show for the session whose %s screen is open, but does for another", async (screenName) => {
+    const rig = await openAt(`/${screenName}?id=${encodeURIComponent(k("a"))}`, [info("a"), info("b")]);
     await hear(rig, [waiting("a", gist(1)), info("b")]);
     expect(toastText()).toBeNull();
     await hear(rig, [waiting("a", gist(1)), waiting("b", gist(7))]);

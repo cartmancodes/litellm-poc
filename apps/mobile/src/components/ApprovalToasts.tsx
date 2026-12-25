@@ -1,4 +1,4 @@
-import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
+import { useGlobalSearchParams, useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import { memo, useEffect, useRef } from "react";
 
 import { useLatest } from "../hooks/useLatest";
@@ -46,10 +46,13 @@ export function freshApprovals<T extends SessionInfo>(
 const NONE: ReadonlyMap<string, number> = new Map();
 const NO_MACS: ReadonlySet<string> = new Set();
 
-/** The session a Conversation path shows, or null on any other screen. The path holds the key,
- * `/` and all (expo-router gives it decoded), or the key percent-encoded. */
+/** The session a screen of one session shows, or null on any other screen. A Conversation's path
+ * holds the key, `/` and all (expo-router gives it decoded), or the key percent-encoded; Changes
+ * and Usage name it in their `id` param. */
 const SESSION_PATH = /^\/session\/(.+)$/;
-function onScreen(pathname: string): string | null {
+const ID_PATHS: ReadonlySet<string> = new Set(["/changes", "/usage"]);
+function onScreen(pathname: string, param: string | string[] | undefined): string | null {
+  if (ID_PATHS.has(pathname)) return typeof param === "string" && param !== "" ? param : null;
   const id = SESSION_PATH.exec(pathname)?.[1];
   if (id === undefined) return null;
   try {
@@ -62,7 +65,8 @@ function onScreen(pathname: string): string | null {
 /**
  * Mounted once, in the shell: when an approval newly comes to a session that is not on screen,
  * a toast says so with a View that opens it. Not on the Inbox, which shows it as a card, and not
- * for the Conversation on screen, which shows its Permission card. Each Mac's first list (since
+ * for the session on screen, its Conversation (which shows its Permission card), Changes or Usage:
+ * the README's "a session other than the one you are in". Each Mac's first list (since
  * it was paired, or paired again) is its baseline: approvals already waiting then are not news,
  * whenever that Mac comes. Draws nothing.
  */
@@ -70,10 +74,12 @@ export const ApprovalToasts = memo(function ApprovalToasts() {
   const router = useRouter();
   const nav = useNavigationContainerRef();
   const pathname = usePathname();
+  const { id: param } = useGlobalSearchParams<{ id?: string | string[] }>();
   const sessions = useSessions();
   const listed = useListedMacs();
   // The latest screen, for the effect below, which runs on the sessions only.
   const here = useLatest(pathname);
+  const shownNow = useLatest(onScreen(pathname, param));
   const seen = useRef<{ listed: ReadonlySet<string>; sessions: readonly ListedSession[] }>({ listed: NO_MACS, sessions: [] });
   // The front approval each session last showed, so that one returning after a gap is not news.
   const toasted = useRef(new Map<string, number>());
@@ -93,13 +99,13 @@ export const ApprovalToasts = memo(function ApprovalToasts() {
     if (here.current === "/") return;
     // The first that is not the Conversation on screen: that one shows its Permission card, and
     // another session's news in the same list must not be lost behind it.
-    const shown = onScreen(here.current);
+    const shown = shownNow.current;
     const fresh = news.find((x) => x.id !== shown);
     if (!fresh) return;
     const id = fresh.id;
     // View opens it as the drawer does: back to it when it is in the stack already.
     showToast(`${sessionName(fresh.workspace)}${APPROVAL_TOAST}`, () => openSession(router, nav.getRootState(), here.current, id), VIEW, fresh.mac);
-  }, [sessions, listed, router, nav, here]);
+  }, [sessions, listed, router, nav, here, shownNow]);
 
   return null;
 });

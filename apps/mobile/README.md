@@ -206,14 +206,14 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again
   (while the Mac can't be reached, a pull does nothing).
   - **Commit** opens a sheet with the message, prefilled with the session's first prompt as one
-    line of at most 72 characters; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
+    line of at most 72 characters, cut at the last whole word; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
     asked every time, whatever **Face ID to allow** says, and a failed or cancelled check sends
     nothing. The Mac commits everything in the workspace (`git add -A`, then `git commit`), and
     its hooks run. A toast says `Committed <hash> on <branch>`, and the list refreshes. A refusal
     (a turn running, a merge under way, nothing to commit, a hook that failed) shows the Mac's
-    words in the sheet and keeps the message. If the answer is lost, the sheet says so and the
-    list is asked for again, which shows whether it committed. **Commit** is off while the Mac
-    can't be reached or an approval waits.
+    words in the sheet and keeps the message; the words go when **Commit** goes off for another
+    reason. If the answer is lost, the sheet says so and the list is asked for again, which shows
+    whether it committed. **Commit** is off while the Mac can't be reached or an approval waits.
   - **Open PR on the desk** shows `gh pr create` to run at the Mac, and sends nothing. The phone
     can't push, open a pull request or commit only some files.
 - **Settings.** Five cards: **Machines**, **Notify me when**, **Live Activity** (only on an iPhone
@@ -232,8 +232,12 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   **Encryption speed**: **Measure** times this phone's encryption, in every build, and shows the
   mean handshake time and the rate. The footer names the app version.
 - **Toasts.** One line at the top of a screen, under its header (over the drawer too). When an
-  approval newly arrives for a session other than the one you are in (and you are not on the
-  Inbox), `<name> needs approval` appears with **View**, which opens it.
+  approval newly arrives for a session other than the one you are in (its Conversation, Changes
+  or Usage), and you are not on the Inbox, `<name> needs approval` appears with **View**, which
+  opens it.
+- **Links.** A pairing link (`octet://pair/…`) opens Pair with the link filled in; the Live
+  Activity's links are under [Live Activity](#live-activity-dynamic-island). Any other `octet://` link the app has
+  no screen for opens the Inbox, or Pair on a phone with no Mac.
 
 ## Notifications
 
@@ -296,7 +300,9 @@ shows no switch for it.
   is run by both sides' tests), so the activity looks the same whoever drives it. An activity that is
   already there (the hub started it while you were away) is taken over as soon as ActivityKit hands
   its token to the app, even with every session idle: it is updated, and ended 5 minutes after they
-  went idle. When a new activity appears, the native module ends the ones it saw before it, so they
+  went idle as the app saw it. An app opened with every session idle already can't tell from the
+  Mac's list when they went idle, so it counts from its first list: the activity then ends 5
+  minutes after the app opened, not 5 minutes after the sessions went idle. When a new activity appears, the native module ends the ones it saw before it, so they
   don't stack; one it already saw, or one already over, ends nothing, so one activity always stays.
 - **While it isn't**, one Mac's hub starts, updates and ends that same activity through APNs, with
   content-free pushes (the state, the hub's own session id, its channel id, two times and a count; no
@@ -562,7 +568,10 @@ be installed, the workspace must be one the hub allows (a folder from your recen
 Inbox to refresh it; after a Start the app says "NAME hasn't appeared yet. Check tmux on the Mac." when the session is late.
 
 **Pairing says the link is invalid, expired or already used.** A link works once and lasts 10
-minutes. Run `octet pair` again for a new one. If the app says `Pairing was refused on the Mac`, the
+minutes. Run `octet pair` again for a new one. A Mac with no phone paired leaves the relay when its
+link runs out, so there an aged link says `This link has expired, or your Mac is offline`: the
+relay finds no Mac on the link's channel, which is also what a Mac that is asleep or off gives,
+and the phone can't tell the two apart. If the app says `Pairing was refused on the Mac`, the
 owner answered no, or two minutes passed with no answer.
 
 **The Mac asks to pair but the phone shows no code.** Answer no at the Mac and run `octet pair`

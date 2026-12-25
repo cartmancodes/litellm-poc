@@ -596,6 +596,10 @@ struct Pending {
     session: String,
     /// When it is refused unanswered.
     deadline: Instant,
+    /// The device that sent it and its audit line's `what`: a refusal from the session is
+    /// audited after it as `<what> refused`.
+    device: String,
+    what: String,
 }
 
 /// A device's command allowance: `units` (one command costs [`MINUTE_MS`]) as of `at`.
@@ -861,7 +865,7 @@ impl Hub {
                 () = &mut shutdown => break,
                 Some(arrival) = arrivals.recv() => hub.accept(arrival),
                 Some(event) = inbox.recv() => hub.on_event(event).await,
-                update = hub.sessions.next() => hub.on_update(update),
+                update = hub.sessions.next() => hub.on_update(update).await,
                 Some(request) = controls.recv() => hub.on_control(request).await,
                 _ = refresh.tick() => hub.sessions.refresh().await,
                 _ = reload.tick() => hub.reload().await,
@@ -1506,6 +1510,8 @@ impl Hub {
                     req,
                     session: session.to_owned(),
                     deadline: Instant::now() + REPLY_WITHIN,
+                    device: device.name.clone(),
+                    what: what.to_owned(),
                 };
                 self.pending.insert(hub_req, pending);
                 self.store.audit(&device.name, session, what).await;
@@ -1621,7 +1627,7 @@ impl Hub {
     }
 
     /// What a session did: events, state, catalog, replies and changed rows.
-    fn on_update(&mut self, update: SessionUpdate) {
+    async fn on_update(&mut self, update: SessionUpdate) {
         match update {
             SessionUpdate::Event {
                 id,
@@ -1669,6 +1675,14 @@ impl Hub {
                     refused(pending.req, code.unwrap_or(Code::Invalid), &message)
                 };
                 self.send(pending.conn, &frame);
+                // The audit said the command went; it says the session refused it too, so a
+                // refused prompt is told from one that ran. Never the session's words.
+                if !ok {
+                    let what = format!("{} refused", pending.what);
+                    self.store
+                        .audit(&pending.device, &pending.session, &what)
+                        .await;
+                }
             }
             SessionUpdate::Changed => {
                 self.update_turns();

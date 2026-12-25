@@ -415,6 +415,18 @@ describe("the Pair screen", () => {
     expect(screen.getByLabelText("Pairing link").props.value).toBe(LINK);
   });
 
+  it("says the link may have expired when the relay has no Mac on its channel, and keeps the link", async () => {
+    // A Mac with no phone paired leaves the relay once its link's 10 minutes are up, so an aged
+    // link finds no hub there: the relay closes with 4404. So does a Mac that is asleep or off.
+    const rig = await open();
+    await paste(LINK);
+    await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
+    rig.sockets.last.drop(4404);
+    expect(await screen.findByText("This link has expired, or your Mac is offline. A link lasts 10 minutes: run octet pair on the Mac for a new one.")).toBeTruthy();
+    expect(screen.queryByText("Can't reach your Mac")).toBeNull();
+    expect(screen.getByLabelText("Pairing link").props.value).toBe(LINK);
+  });
+
   it("shows the hub's words when it refuses", async () => {
     const rig = await open();
     await paste(LINK);
