@@ -5,7 +5,7 @@
 // are kept, and only what came since is parsed again. Plain TypeScript; `Markdown.tsx` draws the
 // result.
 import { utf8Length } from "../util/utf8";
-import { parse, type Block } from "./parse";
+import { clearStarts, parse, type Block } from "./parse";
 
 /** Blocks one reply draws; the rest are on the Mac. A reply's text is bounded in bytes, but a
  * paragraph can be three of them, and every block is a view. */
@@ -173,6 +173,81 @@ export function streamBlocks(text: string): Shown {
   return out;
 }
 
+// A streaming reply's growing block, in pieces
+
+/** A streaming block is drawn in pieces of at least this many characters, at most twice it. */
+export const PIECE_CHARS = 1_024;
+
+const SPACE = /\s/;
+
+/**
+ * Where a streaming block's text is cut into the pieces it is drawn in: the end of each piece but
+ * the last. A text view is laid out and drawn whole whenever its text changes, so a block drawn as
+ * one view costs its whole length on every chunk; drawn in pieces, only the last one, which grows,
+ * draws again. A piece ends after the first line break past `PIECE_CHARS`; with none in a window
+ * of `2 × PIECE_CHARS`, after the window's last space, else at the window's end. Each end depends
+ * only on the text before it, so as the text grows no piece but the last ever changes, and the
+ * ends after a known one (`from`) are found from it.
+ */
+export function pieceEnds(text: string, from = 0): number[] {
+  const ends: number[] = [];
+  let start = from;
+  for (;;) {
+    const nl = text.indexOf("\n", start + PIECE_CHARS - 1);
+    if (nl >= 0 && nl < start + 2 * PIECE_CHARS) {
+      start = nl + 1;
+    } else {
+      const window = start + 2 * PIECE_CHARS;
+      if (text.length <= window) return ends; // the rest is the last piece: it may still grow
+      let end = window;
+      while (end > start + PIECE_CHARS && !SPACE.test(text[end - 1] ?? "")) end--;
+      if (end === start + PIECE_CHARS) {
+        end = window;
+        const c = text.charCodeAt(end - 1);
+        if (c >= 0xd800 && c <= 0xdbff) end--; // never between the halves of a character
+      }
+      start = end;
+    }
+    if (start >= text.length) return ends; // a piece ends where the text does: nothing after it yet
+    ends.push(start);
+  }
+}
+
+/** Growing blocks whose pieces are kept: the ones on screen, a few at a time. */
+const PIECES_KEPT = 8;
+const PIECES: { kind: string; text: string; parts: unknown[] }[] = [];
+
+/**
+ * The pieces before the last of a growing block whose plain text is `plain`, each made by
+ * `make(from, to)`, and where the last one starts. Those made for the block's last chunk are kept,
+ * of each `kind`, while its text still begins with theirs: a chunk makes only what came since.
+ */
+export function closedPieces<P>(kind: string, plain: string, make: (from: number, to: number) => P): { parts: P[]; end: number } {
+  let at = -1;
+  for (let i = 0; i < PIECES.length; i++) {
+    const k = PIECES[i];
+    if (k && k.kind === kind && plain.startsWith(k.text) && (at < 0 || k.text.length > (PIECES[at]?.text.length ?? 0))) at = i;
+  }
+  const kept = at >= 0 ? PIECES.splice(at, 1)[0] : undefined;
+  let text = kept?.text ?? "";
+  let parts = (kept?.parts ?? []) as P[];
+  const more = pieceEnds(plain, text.length);
+  if (more.length > 0) {
+    parts = parts.slice();
+    let from = text.length;
+    for (const end of more) {
+      parts.push(make(from, end));
+      from = end;
+    }
+    text = plain.slice(0, from);
+  }
+  if (text !== "") {
+    PIECES.push({ kind, text, parts });
+    if (PIECES.length > PIECES_KEPT) PIECES.shift();
+  }
+  return { parts, end: text.length };
+}
+
 /** Bytes of text whose blocks the finished-reply cache holds. */
 export const cachedBytes = (): number => parsedBytes;
 
@@ -181,4 +256,6 @@ export function clearParsed(): void {
   PARSED.clear();
   parsedBytes = 0;
   STREAMS.length = 0;
+  PIECES.length = 0;
+  clearStarts();
 }

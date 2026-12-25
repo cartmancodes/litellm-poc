@@ -475,7 +475,11 @@ workspace. Tick each one on each phone.
   (`useSettings`), and a write that goes through updates it (`src/persist.ts`).
 - A reply is Markdown, whether it is streaming or done. A streaming reply keeps the blocks before
   its last whole one and parses only what came since, so a chunk costs the same however long the
-  reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
+  reply is. Within a long paragraph, the spans of a start that nothing after it can change are
+  kept, and only the rest is parsed again. The newest blocks of a streaming reply are drawn in
+  pieces of 1 to 2 K characters (a paragraph or quote cut after a line break, else after a space;
+  a code block likewise), so a chunk lays out and draws its last piece, not a whole block of up
+  to 80 KB; once the reply is done each block is one text again (a code block copies whole). A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
   clears.
 - A reply draws its newest 400 blocks, under "N earlier blocks of this reply are on the Mac".
   The phone keeps the last 64 KiB of a reply; N counts the blocks it let go of too (not those of

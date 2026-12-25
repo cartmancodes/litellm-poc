@@ -1,5 +1,5 @@
 import { octetStore } from "../store";
-import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, streamBlocks, wholeBlocks } from "./blocks";
+import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, PIECE_CHARS, pieceEnds, streamBlocks, wholeBlocks } from "./blocks";
 import { parse } from "./parse";
 import { utf8Length } from "../util/utf8";
 
@@ -207,5 +207,47 @@ describe("the blocks a cut-off start holds whole", () => {
     ["```\ncode\n```\n\n", 1],
   ])("%j holds %i", (text, n) => {
     expect(wholeBlocks(text)).toBe(n);
+  });
+});
+
+describe("the pieces a streaming block is drawn in", () => {
+  const P = PIECE_CHARS;
+  const sizes = (text: string, ends: number[]) => [0, ...ends].map((at, i) => (ends[i] ?? text.length) - at);
+
+  it("leaves a block of under two pieces whole", () => {
+    expect(pieceEnds("")).toEqual([]);
+    expect(pieceEnds("a ".repeat(P))).toEqual([]);
+  });
+
+  it("cuts after the first line break past a piece's length", () => {
+    const line = `${"x".repeat(99)}\n`;
+    const text = line.repeat(40);
+    const ends = pieceEnds(text);
+    expect(ends.length).toBeGreaterThan(0);
+    for (const end of ends) expect(text[end - 1]).toBe("\n");
+    for (const n of sizes(text, ends).slice(0, -1)) expect(n).toBeGreaterThanOrEqual(P);
+  });
+
+  it("cuts a line with no break after a space, else at two pieces' length, never inside a character", () => {
+    const words = "word ".repeat(2_000);
+    for (const end of pieceEnds(words)) expect(words[end - 1]).toBe(" ");
+    const solid = "x".repeat(2 * P - 1) + "😀".repeat(2 * P);
+    const ends = pieceEnds(solid);
+    expect(ends[0]).toBe(2 * P - 1);
+    for (const end of ends) expect(solid.codePointAt(end)).toBe(0x1f600);
+    for (const n of sizes(solid, ends).slice(0, -1)) expect(n).toBeLessThanOrEqual(2 * P);
+  });
+
+  it("never moves a piece but the last as the text grows", () => {
+    const chunk = (k: number) => (k % 37 === 0 ? `line ${k}\n` : k % 11 === 0 ? "x".repeat(300) : `chunk ${k} streamed text `);
+    let text = "";
+    let before: number[] = [];
+    for (let k = 0; k < 3_000; k++) {
+      text += chunk(k);
+      const ends = pieceEnds(text);
+      expect(ends.slice(0, before.length)).toEqual(before);
+      for (const n of sizes(text, ends).slice(0, -1)) expect(n).toBeLessThanOrEqual(2 * P);
+      before = ends;
+    }
   });
 });
