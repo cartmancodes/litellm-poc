@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
-import { CHROME_SCALE, dim, radius, spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, dim, radius, spacing, themed, type, useLargeText, type Theme } from "../theme";
 
 /** A command the phone runs itself, from the prompt line. */
 export interface SlashCommand {
@@ -56,14 +56,16 @@ function makeSheet(theme: Theme) {
       borderRadius: radius.card,
     },
     content: { padding: PAD },
-    // The command and what it does side by side, what it does under it once both no longer fit.
-    row: { minHeight: ROW, flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
+    row: { minHeight: ROW, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
+    // At a large text size what a command does (and its value) goes on a line of its own.
+    wrap: { flexWrap: "wrap", paddingVertical: spacing.xs },
+    own: { flexBasis: "100%" },
     top: { backgroundColor: theme.selected },
     mark: { ...type.body, width: 20, color: theme.accent },
     cmd: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.fg },
     cmdTop: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.accent },
-    desc: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 120, color: theme.fg },
-    descTop: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 120, color: theme.accent },
+    desc: { ...type.body, flex: 1, color: theme.fg },
+    descTop: { ...type.body, flex: 1, color: theme.accent },
     value: { ...type.body, color: theme.muted, flexShrink: 1 },
     off: { opacity: dim.off },
   });
@@ -76,14 +78,24 @@ const rowLooks = (s: Sheet) => ({
   plain: [s.row],
   topOff: [s.row, s.top, s.off],
   plainOff: [s.row, s.off],
+  topLarge: [s.row, s.wrap, s.top],
+  plainLarge: [s.row, s.wrap],
+  topOffLarge: [s.row, s.wrap, s.top, s.off],
+  plainOffLarge: [s.row, s.wrap, s.off],
+  desc: [s.desc],
+  descTop: [s.descTop],
+  descLarge: [s.desc, s.own],
+  descTopLarge: [s.descTop, s.own],
+  value: [s.value],
+  valueLarge: [s.value, s.own],
 });
 const useStyles = themed((theme) => {
   const s = makeSheet(theme);
   return { ...s, looks: rowLooks(s) };
 });
 type Styles = ReturnType<typeof useStyles>;
-const rowStyle = (s: Styles, top: boolean, off: boolean) =>
-  off ? (top ? s.looks.topOff : s.looks.plainOff) : top ? s.looks.top : s.looks.plain;
+const rowStyle = (s: Styles, top: boolean, off: boolean, large: boolean) =>
+  s.looks[`${top ? "top" : "plain"}${off ? "Off" : ""}${large ? "Large" : ""}` as const];
 
 interface SlashMenuProps {
   /** `slashMatches` of the prompt's text; the first is marked ▸. */
@@ -99,6 +111,7 @@ interface SlashMenuProps {
 /** Over the prompt line while its text is a `/` word: ▸ /cmd, what it does, its current value. */
 export const SlashMenu = memo(function SlashMenu({ matches, values, disabled, onRun }: SlashMenuProps) {
   const s = useStyles();
+  const large = useLargeText();
   if (matches.length === 0) return null;
   return (
     // A row answers its first tap with the keyboard up.
@@ -110,7 +123,7 @@ export const SlashMenu = memo(function SlashMenu({ matches, values, disabled, on
       alwaysBounceVertical={false}
     >
       {matches.map((c, i) => (
-        <SlashRow key={c.cmd} command={c} top={i === 0} value={values[c.cmd] ?? ""} disabled={disabled} s={s} onRun={onRun} />
+        <SlashRow key={c.cmd} command={c} top={i === 0} value={values[c.cmd] ?? ""} disabled={disabled} large={large} s={s} onRun={onRun} />
       ))}
     </ScrollView>
   );
@@ -121,11 +134,13 @@ interface RowProps {
   top: boolean;
   value: string;
   disabled: boolean;
+  /** The system's text size is a large one (`useLargeText`). */
+  large: boolean;
   s: Styles;
   onRun: (cmd: SlashCommand["cmd"]) => void;
 }
 
-const SlashRow = memo(function SlashRow({ command, top, value, disabled, s, onRun }: RowProps) {
+const SlashRow = memo(function SlashRow({ command, top, value, disabled, large, s, onRun }: RowProps) {
   const run = useCallback(() => onRun(command.cmd), [onRun, command.cmd]);
   const label = value === "" ? `${command.cmd}, ${command.desc}` : `${command.cmd}, ${command.desc}, ${value}`;
   return (
@@ -135,16 +150,16 @@ const SlashRow = memo(function SlashRow({ command, top, value, disabled, s, onRu
       accessibilityState={{ disabled, selected: top }}
       disabled={disabled}
       onPress={run}
-      style={rowStyle(s, top, disabled)}
+      style={rowStyle(s, top, disabled, large)}
     >
       {/* A marker in a 20 pt column: capped to stay in it. */}
       <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.mark}>
         {top ? "▸" : " "}
       </Text>
       <Text style={top ? s.cmdTop : s.cmd}>{command.cmd}</Text>
-      <Text style={top ? s.descTop : s.desc}>{command.desc}</Text>
+      <Text style={s.looks[`${top ? "descTop" : "desc"}${large ? "Large" : ""}` as const]}>{command.desc}</Text>
       {value !== "" ? (
-        <Text numberOfLines={1} style={s.value}>
+        <Text numberOfLines={1} style={large ? s.looks.valueLarge : s.looks.value}>
           {value}
         </Text>
       ) : null}

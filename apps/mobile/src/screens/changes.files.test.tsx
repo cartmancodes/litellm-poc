@@ -93,8 +93,8 @@ describe("the files", () => {
     // The status letter is at least its 9 pt, as wide as a larger letter needs.
     expect(look(app.getByText("M"))).toMatchObject({ minWidth: 9 });
     expect(look(app.getByText("M")).width).toBeUndefined();
-    // The name and directory take the room the rest leave, and never less than 120 pt.
-    expect(look(app.getByText("app.ts").parent as never)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 120 });
+    // The name and directory take the room the rest leave, and never less than 160 pt (so a name at a large text size wraps by words, not letters).
+    expect(look(app.getByText("app.ts").parent as never)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
   });
 
   it("counts the files the Mac did not list", async () => {

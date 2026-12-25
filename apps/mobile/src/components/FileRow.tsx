@@ -10,7 +10,7 @@ function makeStyles(theme: Theme) {
   const line = { flexDirection: "row" as const, paddingHorizontal: layout.side };
   return StyleSheet.create({
     // One line at the default size; at a large text size the lines and the bar wrap under the
-    // name, which never gets less than its 120 pt.
+    // name, which never gets less than its 160 pt.
     row: {
       minHeight: 56,
       marginHorizontal: layout.side,
@@ -23,7 +23,7 @@ function makeStyles(theme: Theme) {
       borderBottomColor: theme.edge,
     },
     status: { ...type.body, minWidth: 9, color: theme.muted },
-    names: { flexBasis: 0, flexGrow: 1, minWidth: 120 },
+    names: { flexBasis: 0, flexGrow: 1, minWidth: 160 },
     name: { ...type.body, color: theme.fg },
     dir: { ...type.label, color: theme.muted },
     lines: { ...type.body, color: theme.muted },

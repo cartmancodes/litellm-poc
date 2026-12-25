@@ -22,9 +22,12 @@ const COUNT_PAST = 3;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    // The notch's line rises half over the card, into this room above it.
-    wrap: { marginTop: spacing.sm + 2, marginHorizontal: 14, marginBottom: spacing.sm },
+    // The notch's line rises half over the card, into this room above it. When the screen runs
+    // short (a large text size), the card gives up its scrolled rows' room first, so Allow, Deny
+    // and the prompt line under it stay on the screen.
+    wrap: { flexShrink: 1, marginTop: spacing.sm + 2, marginHorizontal: 14, marginBottom: spacing.sm },
     card: {
+      flexShrink: 1,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.md,
       gap: 10,
@@ -49,7 +52,7 @@ function makeStyles(theme: Theme) {
     rows: { gap: 2 },
     // A label and its value side by side, the value under its label once both no longer fit.
     row: { flexDirection: "row", flexWrap: "wrap" },
-    label: { ...type.body, minWidth: 64, flexShrink: 0, color: theme.muted },
+    label: { ...type.body, minWidth: 64, flexShrink: 0, paddingRight: spacing.sm, color: theme.muted },
     value: { flexBasis: 0, flexGrow: 1, minWidth: 160, gap: 2 },
     text: { ...type.body, color: theme.fg },
     muted: { ...type.body, color: theme.muted },

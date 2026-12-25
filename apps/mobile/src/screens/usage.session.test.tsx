@@ -14,7 +14,7 @@ import { octetStore } from "../store";
 import { applyM, k } from "../testing/keys";
 import { info } from "../testing/builders";
 import { ack as replyAck, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
 import { hideToast, toastStore } from "../toast";
 
 const SESSION = "a1b2c3d4";
@@ -91,6 +91,15 @@ describe("at a large text size", () => {
     expect(look(row)).toMatchObject({ minHeight: 52, flexWrap: "wrap" });
     expect(look(row).height).toBeUndefined();
     expect(look(button("Changes")!).height).toBeUndefined();
+  });
+
+  it("scrolls Export journal and Fresh context with the page at a large text size, and keeps them under it at the default", async () => {
+    await open();
+    const inScroll = () => within(screen.getByTestId("usage-scroll")).queryByRole("button", { name: "Export journal /export" });
+    expect(inScroll()).toBeNull();
+    await setTextScale(LARGEST_TEXT);
+    expect(inScroll()).toBeTruthy();
+    expect(within(screen.getByTestId("usage-scroll")).queryByRole("button", { name: "Fresh context /new" })).toBeTruthy();
   });
 });
 

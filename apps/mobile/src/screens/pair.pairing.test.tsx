@@ -22,7 +22,7 @@ import { dark, light } from "../theme";
 import { hideToast, toastStore } from "../toast";
 import { M, newM } from "../testing/keys";
 import { TOKEN } from "../testing/builders";
-import { keyboardBehavior } from "../testing/ui";
+import { LARGEST_TEXT, keyboardBehavior, setTextScale } from "../testing/ui";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};
@@ -454,6 +454,14 @@ describe("the Pair screen", () => {
     expect(screen.getByLabelText("Pairing link").props.value).toBe("");
   });
 
+  it("widens the frame to the page with the camera off at a large text size, so its words wrap whole", async () => {
+    await open(DENIED);
+    const look = () => StyleSheet.flatten(screen.getByTestId("scan-frame").props.style) as Record<string, unknown>;
+    expect(look().width).toBe(240);
+    await setTextScale(LARGEST_TEXT);
+    expect(look()).toMatchObject({ width: "auto", alignSelf: "stretch" });
+  });
+
   it("works with the camera off: the paste field stays usable", async () => {
     const rig = await open(DENIED);
     expect(screen.queryByTestId("camera")).toBeNull();
@@ -618,6 +626,11 @@ describe("pairing another machine", () => {
     const rig = await open();
     expect(screen.getByText("Pair another machine")).toBeTruthy();
     expect(screen.getByText("○ studio-mac")).toBeTruthy();
+    // The heading is as wide as its words, beside Cancel; at a large text size Cancel goes under it.
+    const heading = StyleSheet.flatten(screen.getByText("Pair another machine").props.style) as Record<string, unknown>;
+    expect(heading).toMatchObject({ flexGrow: 1, flexShrink: 1 });
+    expect(heading.flexBasis).toBeUndefined();
+    expect((StyleSheet.flatten(screen.getByText("Pair another machine").parent!.props.style) as Record<string, unknown>).flexWrap).toBe("wrap");
     expect(screen.queryByText("No Mac yet")).toBeNull();
     await paste(LINK);
     await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
@@ -625,6 +638,16 @@ describe("pairing another machine", () => {
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
     expect(rig.hub.snapshot().macs.map((m) => m.id)).toEqual([studio?.id, M]);
     expect(await SecureStore.getItemAsync(tokenKeyOf(M))).toBe(TOKEN);
+  });
+
+  it("puts Pair another machine on a line of its own at a large text size, Cancel under it", async () => {
+    await pairedWith("studio-mac");
+    mockParams = { add: "1" };
+    await open();
+    const heading = () => StyleSheet.flatten(screen.getByText("Pair another machine").props.style) as Record<string, unknown>;
+    expect(heading().flexBasis).toBeUndefined();
+    await setTextScale(LARGEST_TEXT);
+    expect(heading().flexBasis).toBe("100%");
   });
 
   it("Cancel goes back, pairing nothing", async () => {

@@ -12,7 +12,7 @@ import { useFleet, useFleetStatus, useMacs, useNotice, useOffer, type MacInfo, t
 import { isolateName } from "../src/macs";
 import { usePairing } from "../src/pairing";
 import { useLinkState } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { radius, spacing, type, useLargeText, useTheme } from "../src/theme";
 import { Button } from "../src/ui";
 import { confirmUnpair } from "../src/unpair";
 
@@ -34,6 +34,7 @@ const CORNER_LINE = 3;
  * is still saved (its key could not be read) is listed with Unpair, so the phone can be cleared. */
 export default function Pair() {
   const theme = useTheme();
+  const large = useLargeText();
   const insets = useSafeAreaInsets();
   const fleet = useFleet();
   const notice = useNotice();
@@ -88,7 +89,7 @@ export default function Pair() {
         <DevBuildBanner inset />
         {adding ? (
           <View style={styles.addHeader}>
-            <Text accessibilityRole="header" style={[type.body, styles.bold, styles.grow, { color: theme.fg }]}>
+            <Text accessibilityRole="header" style={[type.body, styles.bold, styles.heading2, large && styles.alone, { color: theme.fg }]}>
               Pair another machine
             </Text>
             <Button label="Cancel" accessibilityLabel="Cancel adding a Mac" variant="link" onPress={onBack} />
@@ -102,7 +103,7 @@ export default function Pair() {
         <Text style={[type.label, styles.hint, { color: theme.muted }]}>On your Mac, run octet pair in a terminal.</Text>
 
         <View style={styles.scan}>
-          <View testID="scan-frame" style={styles.frame}>
+          <View testID="scan-frame" style={cameraOff && large ? [styles.frame, styles.wide] : styles.frame}>
             {cameraOn && (
               <CameraView
                 style={StyleSheet.absoluteFill}
@@ -241,11 +242,17 @@ const styles = StyleSheet.create({
   heading: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
   hint: { paddingHorizontal: spacing.xl, paddingBottom: spacing.sm },
   bold: { fontWeight: "700" },
-  addHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
+  // The heading beside Cancel, as wide as its words; Cancel goes under it once both do not fit.
+  addHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
   grow: { flex: 1 },
+  heading2: { flexGrow: 1, flexShrink: 1 },
+  // At a large text size the heading takes its own line, Cancel under it.
+  alone: { flexBasis: "100%" },
   scan: { flex: 1, minHeight: FRAME + 2 * spacing.xl, alignItems: "center", justifyContent: "center" },
   // At least square; with the camera off, a large text size grows it to hold its words.
   frame: { width: FRAME, minHeight: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  // With the camera off at a large text size: as wide as the page, so its words wrap whole.
+  wide: { width: "auto", alignSelf: "stretch", marginHorizontal: spacing.xl },
   off: { textAlign: "center", paddingHorizontal: spacing.xl, paddingVertical: CORNER },
   corner: { position: "absolute", width: CORNER, height: CORNER },
   tl: { left: 0, top: 0, borderLeftWidth: CORNER_LINE, borderTopWidth: CORNER_LINE, borderTopLeftRadius: radius.card },

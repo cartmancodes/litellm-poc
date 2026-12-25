@@ -9,7 +9,7 @@ import { saveSettings } from "../persist";
 import { octetStore } from "../store";
 import { CHROME_SCALE, dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
-import { disabled, flush } from "../testing/ui";
+import { LARGEST_TEXT, disabled, flush, setTextScale } from "../testing/ui";
 import { SLASH_COMMANDS, slashMatches } from "./SlashMenu";
 
 const row = (cmd: string) => screen.getByRole("button", { name: new RegExp(`^${cmd}, `) });
@@ -224,15 +224,20 @@ describe("the slash menu at a large text size", () => {
   const look = (node: { props: { style?: unknown } }) =>
     StyleSheet.flatten(node.props.style as never) as { [k: string]: unknown };
 
-  it("grows a row to its words and wraps it, never cutting what a command does, and scrolls past six rows' height", async () => {
+  it("grows a row to its words, what a command does on a line of its own, never cut, and scrolls past six rows' height", async () => {
     await render(controls(rig().send));
     await fireEvent.changeText(input(), "/");
+    // At the default size a row is one line, as it was.
+    expect(look(row("/model")).flexWrap).toBeUndefined();
+    expect(look(within(row("/model")).getByText("Switch model")).flex).toBe(1);
+    await setTextScale(LARGEST_TEXT);
     const model = row("/model");
     expect(look(model).height).toBeUndefined();
     expect(look(model).minHeight).toBe(44);
     expect(look(model).flexWrap).toBe("wrap");
     const desc = within(model).getByText("Switch model");
     expect(desc.props.numberOfLines).toBeUndefined();
+    expect(look(desc).flexBasis).toBe("100%");
     expect(look(within(model).getByText("/model")).width).toBeUndefined();
     expect(within(model).getByText("▸").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
     const menu = screen.getByTestId("slash-menu");

@@ -694,11 +694,21 @@ describe("the Permission card at a large text size", () => {
     const label = look(within(screen.getByTestId("permission-REASON")).getByText("REASON"));
     expect(label.width).toBeUndefined();
     expect(label.minWidth).toBe(64);
+    // Its own room before the value, which its 64 pt column gave at the default size.
+    expect(label.paddingRight).toBe(8);
     expect(look(screen.getByTestId("permission-REASON")).flexWrap).toBe("wrap");
     // Allow and Deny are stacked, each at least 44 pt and grown to its label.
     expect(look(allow()).height).toBeUndefined();
     expect(look(allow()).minHeight).toBe(44);
     expect(look(allow().parent!).flexDirection).toBe("column");
+  });
+
+  it("gives up its scrolled rows' room, not Allow, Deny or the prompt line, when the screen runs short", async () => {
+    await render(<Card approvals={[approval(7)]} send={rig().send} />);
+    const box = screen.getByTestId("permission-card");
+    expect(look(box).flexShrink).toBe(1);
+    expect(look(box.parent!).flexShrink).toBe(1);
+    expect(look(screen.getByTestId("permission-body")).flexShrink ?? 1).toBe(1);
   });
 
   it("looks as it did at the default size", async () => {
