@@ -2,12 +2,19 @@
 // path) lands on the Inbox, or on Pair for a phone with no Mac (or with the notifications step
 // up, which Pair shows), in place of the router's own "Unmatched Route" page and its Sitemap. The
 // redirect replaces this route, so back never returns to it.
-import { Redirect } from "expo-router";
+// The router adds it to the shell's stack outside the paired group, so a phone with no Mac reaches
+// it too; its header is hidden here, for the moment before the redirect.
+import { Redirect, Stack } from "expo-router";
 
 import { useFleetStatus, useOffer } from "../src/fleet";
 
 export default function NotFound() {
   const status = useFleetStatus();
   const offer = useOffer();
-  return <Redirect href={status === "paired" && !offer ? "/" : "/pair"} />;
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <Redirect href={status === "paired" && !offer ? "/" : "/pair"} />
+    </>
+  );
 }
