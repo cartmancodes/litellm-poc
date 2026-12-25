@@ -203,7 +203,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   change of engine takes it back to the default. The conversation opens at once, and the first
   prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt
   goes next`). A session that stops first, or does not connect within 60 s, gets the
-  text back in its prompt, with a note.
+  text back in its prompt, with a note. The 60 s count only while the phone is linked to the Mac:
+  time in the background or offline is not counted, and the Mac's next list decides.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
   with its slash menu, and a key bar for the terminal's keys. Words in the prompt that were not
   sent (a draft) are there again after you leave the conversation or close the app, and go when

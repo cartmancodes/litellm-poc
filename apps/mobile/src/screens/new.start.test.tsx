@@ -663,6 +663,77 @@ describe("New session", () => {
         expect(prompts(rig)).toHaveLength(0);
       });
 
+      // The bound counts only time the phone could have seen the session connect: its Mac's link
+      // ready and its list current. Away (the app in the background, or the link down), the session
+      // may well connect; the past-due wait must not call it late before the Mac lists it again.
+      const sentAnywhere = (rig: Rig) => rig.sockets.all.flatMap((s) => requests(s, "prompt"));
+      const away = async (rig: Rig, ms: number) => {
+        await act(async () => rig.hub.setForeground(false));
+        await act(async () => void jest.advanceTimersByTime(ms));
+      };
+      const back = async (rig: Rig, list: ReturnType<typeof fresh> | ReturnType<typeof info>[]) => {
+        await act(async () => rig.hub.setForeground(true));
+        await hear(rig, list);
+        await flush();
+      };
+
+      it("one that connects while the app is in the background goes when the app is back, with no note", async () => {
+        const rig = await begin("while I was away");
+        await away(rig, 2 * FIRST_WAIT_MS);
+        expect(toastStore.getState().toast).toBeNull();
+        await back(rig, fresh("idle"));
+        expect(sentAnywhere(rig)).toEqual([expect.objectContaining({ type: "prompt", session: "fresh", text: "while I was away" })]);
+        expect(toastStore.getState().toast).toBeNull();
+        expect(screen.queryByText(FIRST_WAITING)).toBeNull();
+        await act(async () => void jest.advanceTimersByTime(2 * FIRST_WAIT_MS));
+        expect(sentAnywhere(rig)).toHaveLength(1);
+      });
+
+      it("one whose link drops and comes back in the foreground goes once the Mac lists it ready", async () => {
+        const rig = await begin("through the drop");
+        await act(async () => rig.sockets.last.drop());
+        await act(async () => void jest.advanceTimersByTime(2 * FIRST_WAIT_MS));
+        expect(toastStore.getState().toast).toBeNull();
+        const before = rig.sockets.all.length;
+        await act(async () => rig.clock.advance(60_000)); // the link tries again
+        expect(rig.sockets.all.length).toBeGreaterThan(before);
+        await hear(rig, fresh("idle"));
+        await flush();
+        expect(sentAnywhere(rig)).toHaveLength(1);
+        expect(toastStore.getState().toast).toBeNull();
+      });
+
+      it("the time away does not count, but the time linked does: still connecting after 60 s of it is late", async () => {
+        const rig = await begin("slow one");
+        await act(async () => void jest.advanceTimersByTime(40_000));
+        await away(rig, 10 * FIRST_WAIT_MS);
+        await back(rig, fresh("connecting"));
+        await act(async () => void jest.advanceTimersByTime(19_000));
+        expect(toastStore.getState().toast).toBeNull();
+        await act(async () => void jest.advanceTimersByTime(2_000));
+        await flush();
+        expect(toastStore.getState().toast?.text).toBe("Claude didn't connect within 60 s. Your text is in the prompt.");
+        expect(screen.getByLabelText("Message").props.value).toBe("slow one");
+        expect(sentAnywhere(rig)).toHaveLength(0);
+      });
+
+      it("one that ended while the app was away says so when the Mac lists again, and sends nothing", async () => {
+        const rig = await begin("gone away");
+        await away(rig, 2 * FIRST_WAIT_MS);
+        await back(rig, [info("live")]);
+        expect(toastStore.getState().toast?.text).toBe("The session ended before it took your prompt.");
+        expect(sentAnywhere(rig)).toHaveLength(0);
+      });
+
+      it("one that stopped while the app was away gets its text back when the Mac lists again", async () => {
+        const rig = await begin("stopped away");
+        await away(rig, 2 * FIRST_WAIT_MS);
+        await back(rig, fresh("stopped"));
+        expect(toastStore.getState().toast?.text).toBe("The session stopped before it took your prompt. Your text is in the prompt.");
+        expect(screen.getByLabelText("Message").props.value).toBe("stopped away");
+        expect(sentAnywhere(rig)).toHaveLength(0);
+      });
+
       it("one that ends before it connects says so and sends nothing", async () => {
         const rig = await begin("gone");
         await hear(rig, [info("live")]);

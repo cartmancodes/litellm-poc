@@ -13,6 +13,7 @@ const list = (...rows: Parameters<typeof info>[]) => applyFor(store, M, keyed([s
 beforeEach(() => {
   jest.useFakeTimers();
   store = createOctetStore();
+  store.getState().setHub(M, "ready"); // the lists below come over a ready link: they are current
 });
 afterEach(() => jest.useRealTimers());
 
@@ -50,6 +51,35 @@ describe("sendFirst", () => {
     list(["s", { phase: "idle" }]);
     await expect(outcome).resolves.toBe("Wait for the connection, or /reconnect. Your text is in the prompt.");
     expect(store.getState().drafts.get(k("s"))).toBe("go");
+  });
+
+  it("counts the wait only while its Mac's list is current, and goes when one comes saying it can", async () => {
+    list(["s", { phase: "connecting" }]);
+    const send = jest.fn(() => Promise.resolve());
+    const outcome = sendFirst(store, k("s"), "go", send);
+    jest.advanceTimersByTime(FIRST_WAIT_MS - 10_000);
+    store.getState().setHub(M, "offline"); // the app in the background, or the link down
+    jest.advanceTimersByTime(10 * FIRST_WAIT_MS);
+    store.getState().setHub(M, "ready");
+    jest.advanceTimersByTime(10 * FIRST_WAIT_MS); // ready, but its list not yet come again
+    expect(store.getState().firsts.get(k("s"))).toBe("go");
+    list(["s", { phase: "idle" }]);
+    await expect(outcome).resolves.toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("the wait counted before and after time away adds up to the bound", async () => {
+    list(["s", { phase: "connecting", engine: "codex" }]);
+    const outcome = sendFirst(store, k("s"), "go", () => Promise.resolve());
+    jest.advanceTimersByTime(FIRST_WAIT_MS / 2);
+    store.getState().setHub(M, "offline");
+    jest.advanceTimersByTime(10 * FIRST_WAIT_MS);
+    store.getState().setHub(M, "ready");
+    list(["s", { phase: "connecting", engine: "codex" }]);
+    jest.advanceTimersByTime(FIRST_WAIT_MS / 2 - 1);
+    expect(store.getState().firsts.has(k("s"))).toBe(true);
+    jest.advanceTimersByTime(1);
+    await expect(outcome).resolves.toBe(lateFirst("Codex"));
   });
 
   it("past the wait the text is the session's draft and nothing is sent, even when it connects later", async () => {

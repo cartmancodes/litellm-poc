@@ -2,13 +2,16 @@
 // session as soon as its terminal UI is up, while the vendor may still be connecting, and the desk
 // refuses a prompt then ("Wait for the connection, or /reconnect"). So the prompt waits for the
 // session's phase to be idle or running (from the list, or from its own state), for at most
-// `FIRST_WAIT_MS`, and is sent once. A session that stops or does not connect in time gets the
-// text back in its prompt; one that ends says so. Plain TypeScript over the store.
+// `FIRST_WAIT_MS` of the phone hearing from its Mac, and is sent once. A session that stops or does
+// not connect in time gets the text back in its prompt; one that ends says so. Plain TypeScript
+// over the store.
+import { macOfKey } from "./macs";
 import { engineName } from "./sessionWords";
 import { failure } from "./send";
 import { hasEnded, type OctetState, type OctetStore } from "./store";
 
-/** How long a first prompt waits for its session to connect. */
+/** How long a first prompt waits for its session to connect, counted only while its Mac's list is
+ * current (the link ready, and a list come over it): away, the phone cannot see it connect. */
 export const FIRST_WAIT_MS = 60_000;
 /** The Conversation's NOW line while its first prompt waits. */
 export const FIRST_WAITING = "Connecting — your prompt goes next";
@@ -64,11 +67,37 @@ export function sendFirst(
   const late = lateFirst(engine ? engineName(engine) : "The session");
   store.getState().setFirst(session, text);
   return new Promise((resolve) => {
+    const mac = macOfKey(session);
     let done = false;
+    // The wait left, and the timer counting it down while the Mac's list is current. The app in
+    // the background stops its links, so the timer stops before the app sleeps; back, it starts
+    // again once the Mac lists afresh, and `look` has seen that list first.
+    let left = waitMs;
+    let since = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const heard = (st: OctetState) => mac === null || st.current.has(mac);
+    const pause = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      left = Math.max(0, left - (Date.now() - since));
+    };
+    const count = (st: OctetState) => {
+      if (!heard(st)) pause();
+      else if (timer === null) {
+        since = Date.now();
+        timer = setTimeout(() => {
+          timer = null;
+          // A list gone stale, the store not yet told: wait for the next one.
+          if (!heard(store.getState())) return;
+          finish(() => keep(late));
+        }, left);
+      }
+    };
     const finish = (then: () => Promise<string | null> | string | null) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      pause();
       stop();
       store.getState().setFirst(session, null);
       resolve(then());
@@ -91,10 +120,11 @@ export function sendFirst(
           finish(() => ENDED_FIRST);
           return;
         case "connecting":
+          count(st);
           return;
       }
     };
-    const timer = setTimeout(() => finish(() => keep(late)), waitMs);
     const stop = store.subscribe(look);
+    count(store.getState());
   });
 }
