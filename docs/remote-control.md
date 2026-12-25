@@ -733,7 +733,9 @@ It then creates no socket and no file, and the hub and the phone never see it.
   readable by others, the hub makes it `0700`.
 - Every action from a phone (prompt, answer, mode, start and so on) is
   recorded with the phone's name in `hub-audit.jsonl`, without the prompt
-  text. The desk also shows a note naming the phone. A commit is recorded as
+  text, as it goes to the session; one the session refuses (a prompt before the
+  vendor connects, say) gets a second line, `prompt refused`, without the
+  session's words. The desk also shows a note naming the phone. A commit is recorded as
   `commit` with the phone's name and the session, never the message, and
   `commit failed` means git refused it after `git add` ran; the desk shows no
   note for a commit. Listing changes and reading diffs aren't recorded.
