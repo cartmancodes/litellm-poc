@@ -4,10 +4,11 @@ import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FullAccessConfirm } from "../src/components/FullAccessConfirm";
+import { sendFirst } from "../src/firstPrompt";
 import { FULL_ACCESS_WORDS, useFullAccessArm } from "../src/fullAccess";
 import { HubBanner } from "../src/components/HubBanner";
 import { NewChips } from "../src/components/NewChips";
-import { failure, useSend } from "../src/send";
+import { useSend } from "../src/send";
 import { lightTap } from "../src/haptics";
 import { useMacs } from "../src/fleet";
 import { macStatus } from "../src/macs";
@@ -15,7 +16,8 @@ import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
-import { modelsFor } from "../src/recent";
+import { keyOfModel } from "../src/catalog";
+import { NO_MODELS, startModels } from "../src/recent";
 import { sessionName } from "../src/sessionWords";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
 import { octetStore, useCatalogs, useLinkState, useReadyMacs, useTried } from "../src/store";
@@ -26,7 +28,6 @@ import { StatusLine } from "../src/ui";
 const BIOMETRIC_REASON = "Start a session with full access";
 const EMPTY_PROMPT = "Write a prompt first.";
 const LOADING_FOLDERS = "Loading the Mac's folders…";
-const KEPT_TEXT = "Your text is in the prompt.";
 const ARMED_HINT = `Type ${FULL_ACCESS_WORDS} below to start.`;
 
 /** What a tap on the mode chip cycles through, null (the Mac's default) first: full access is
@@ -73,14 +74,16 @@ export default function NewSession() {
   const { choices: workspaces, loaded: foldersLoaded } = useWorkspaceChoices(targetId);
   const [text, setText] = useState("");
   const [engine, setEngine] = useState<Engine>("claude");
+  // The model chosen for it (`keyOfModel`); null for the engine's own default.
+  const [modelKey, setModelKey] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   // The prompt to send when the session shows: what the user started with.
   const pending = useRef("");
 
   const sendPrompt = useRef<(id: string, text: string) => Promise<string | null>>(() => Promise.resolve(null));
-  // The first prompt goes to the launched session, and the conversation opens whether or not the
-  // Mac takes it. A refusal is a toast in the hub's words, and the text goes back to that
+  // The first prompt goes to the launched session once it can take a turn, and the conversation
+  // opens at once. A refusal is a toast in the hub's words, and the text goes back to that
   // session's prompt box.
   const openStarted = useOpenStarted();
   const listed = useCallback(
@@ -98,15 +101,10 @@ export default function NewSession() {
   // The first prompt goes to the launched session's own Mac, by its key: whatever the chip says
   // by the time it is listed.
   const sendToSession = useSend();
+  // It waits while the session is still connecting (src/firstPrompt.ts).
   useEffect(() => {
     sendPrompt.current = (id, prompt) =>
-      sendToSession({ type: "prompt", session: id, text: prompt }).then(
-        () => null,
-        (error: unknown) => {
-          octetStore.getState().setDraft(id, prompt);
-          return `${failure(error).text.replace(/\.$/, "")}. ${KEPT_TEXT}`;
-        },
-      );
+      sendFirst(octetStore, id, prompt, (words) => sendToSession({ type: "prompt", session: id, text: words }));
   }, [sendToSession]);
 
   // A refused start (or a phone with no Face ID) is a toast.
@@ -117,7 +115,9 @@ export default function NewSession() {
   // What will be sent: a workspace that has left the list is replaced by the first, and the
   // full-access approval goes with it (it is part of its key).
   const workspace = folder !== null && workspaces.includes(folder) ? folder : (workspaces[0] ?? null);
-  const model = modelsFor(catalogs, engine)[0] ?? null;
+  // A chosen model that has left the catalogs is the default again.
+  const models = useMemo(() => startModels(catalogs, engine), [catalogs, engine]);
+  const model = models.find((m) => keyOfModel(m) === modelKey) ?? null;
   const selection = model?.selection ?? null;
 
   const full = useFullAccessArm({
@@ -204,10 +204,22 @@ export default function NewSession() {
     const at = workspace === null ? -1 : workspaces.indexOf(workspace);
     setFolder(workspaces[(at + 1) % workspaces.length] ?? null);
   }, [workspaces, workspace, disarm, foldersLoaded]);
+  // Another engine starts at its own default model.
   const onEngine = useCallback(() => {
     disarm();
+    setModelKey(null);
     setEngine((e) => STARTABLE_ENGINES[(STARTABLE_ENGINES.indexOf(e) + 1) % STARTABLE_ENGINES.length] ?? "claude");
   }, [disarm]);
+  // The engine's default first, then the models its sessions' catalogs offer, in their order.
+  const onModel = useCallback(() => {
+    if (models.length === 0) {
+      showToast(NO_MODELS);
+      return;
+    }
+    disarm();
+    const choices = [null, ...models.map(keyOfModel)];
+    setModelKey(choices[(choices.indexOf(model === null ? null : keyOfModel(model)) + 1) % choices.length] ?? null);
+  }, [models, model, disarm]);
   const onMode = useCallback(() => {
     disarm();
     setMode((m) => MODES[(MODES.indexOf(m) + 1) % MODES.length] ?? null);
@@ -224,7 +236,6 @@ export default function NewSession() {
   // Resume takes New's place, so back from the resumed session (which takes Recent's) is the Inbox.
   const resume = useCallback(() => router.replace("/recent"), [router]);
 
-  const engineModel = `${engine} / ${model?.name ?? "default"}`;
   const reachable = hub === "ready";
   const startOff = locked;
   const hasText = text.trim() !== "";
@@ -279,12 +290,14 @@ export default function NewSession() {
         online={reachable}
         folder={workspace === null ? "" : sessionName(workspace)}
         loading={workspace === null && !foldersLoaded}
-        engineModel={engineModel}
+        engine={engine}
+        model={model?.name ?? "default model"}
         mode={armed ? "full access" : (mode ?? "default mode")}
         fullAccess={armed}
         onMac={onMac}
         onFolder={onFolder}
         onEngine={onEngine}
+        onModel={onModel}
         onMode={onMode}
         onFullAccess={onFullAccess}
       />

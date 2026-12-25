@@ -197,9 +197,19 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
 - **Inbox.** The live sessions in three tabs (Needs you, Running, Done). An approval is answered
   right on its card; **Allow all N once** answers the ones still open and fully shown.
 - **New session / Resume.** Tap the chips for the Mac, folder, engine and model, and mode, write
-  the prompt and start; or resume a recent session.
+  the prompt and start; or resume a recent session. The folder chip offers the folders of the
+  Mac's sessions and recent sessions, and those in its `hub.json` `workspaces`. The model chip starts at the engine's own
+  default and goes through the models that the Mac's running sessions list for that engine; a
+  change of engine takes it back to the default. The conversation opens at once, and the first
+  prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt
+  goes next`). A session that stops first, or does not connect within 60 s, gets the
+  text back in its prompt, with a note. The 60 s count only while the phone is linked to the Mac:
+  time in the background or offline is not counted, and the Mac's next list decides.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
-  with its slash menu, and a key bar for the terminal's keys.
+  with its slash menu, and a key bar for the terminal's keys. Words in the prompt that were not
+  sent (a draft) are there again after you leave the conversation or close the app, and go when
+  they are sent or the session ends. Drafts stay on the phone (app storage, at most 16 sessions),
+  are never logged or sent, and go with their Mac when you unpair it.
 - **Changes.** What the session's workspace changed since the last commit, opened from **view ›**
   beside a tool entry that edited a file, or **Changes ›** in Usage or Session info. Each file shows
   its status, `+added −removed` and a bar, and a tap opens its diff; **Checks** shows the last test

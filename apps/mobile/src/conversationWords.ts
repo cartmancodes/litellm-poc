@@ -124,3 +124,9 @@ export function homePath(path: string): string {
 export function poseWord(pose: PoseName): string {
   return pose === "sleeping" ? "STOPPED" : pose.toUpperCase();
 }
+
+/** The word over the transcript for a session in `phase` with mascot `pose`: CONNECTING while its
+ * agent connects (the mascot waits, idle), else the pose's word. */
+export function headWord(pose: PoseName, phase: Phase): string {
+  return phase === "connecting" && pose === "idle" ? "CONNECTING" : poseWord(pose);
+}

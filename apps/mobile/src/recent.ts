@@ -44,12 +44,28 @@ export function startedAgo(started: number, nowMs: number): string {
   return `${Math.floor(days / 365)} y ago`;
 }
 
-/** The workspaces a new session may start in: the live sessions' and the recent items', each
- * once, by folder name (the full path breaks a tie). The hub refuses any other. */
-export function workspaceChoices(sessions: readonly SessionInfo[], recent: readonly RecentInfo[]): string[] {
+/** The workspaces a `recent` answer says a new session may start in (hub.json's and the recent
+ * journals'), each the hub's and so unchecked until here: the strings that are whole paths, which
+ * cleaning leaves as they are (a cleaned one would not be the folder the hub allows). An older hub
+ * names none. */
+export function recentWorkspaces(frame: RecentFrame): string[] {
+  const listed: unknown = frame.workspaces;
+  if (!Array.isArray(listed)) return [];
+  return (listed as unknown[]).filter((w): w is string => typeof w === "string" && w !== "" && field(w, FIELD_CHARS) === w);
+}
+
+/** The workspaces a new session may start in: the live sessions', the recent items' and those the
+ * hub names (`allowed`), each once, by folder name (the full path breaks a tie). The hub refuses
+ * any other. */
+export function workspaceChoices(
+  sessions: readonly SessionInfo[],
+  recent: readonly RecentInfo[],
+  allowed: readonly string[] = [],
+): string[] {
   const all = new Set<string>();
   for (const s of sessions) if (s.workspace !== "") all.add(s.workspace);
   for (const r of recent) if (r.workspace !== "") all.add(r.workspace);
+  for (const w of allowed) all.add(w);
   return [...all].sort((a, b) => {
     const byFolder = folderName(a).localeCompare(folderName(b));
     return byFolder !== 0 ? byFolder : a < b ? -1 : a > b ? 1 : 0;
@@ -107,4 +123,13 @@ export function mergeRecent(
     }
   }
   return all.sort((a, b) => (b.started || 0) - (a.started || 0) || byText(a.macName, b.macName) || byText(recentKey(a), recentKey(b)));
+}
+
+/** Said when the Mac has listed no models for the engine yet. */
+export const NO_MODELS = "No models listed yet: the Mac lists them once one of its sessions is running.";
+
+/** The models a new session of `engine` may be started with, after the engine's own default
+ * (which is no model sent): `modelsFor`, less a model that is that default by name ("default"). */
+export function startModels(catalogs: readonly CatalogInfo[], engine: Engine): ModelInfo[] {
+  return modelsFor(catalogs, engine).filter((m) => m.selection !== "default");
 }

@@ -16,8 +16,10 @@ interface NewChipsProps {
   folder: string;
   /** The Mac's folders have not arrived: the folder chip says so. */
   loading: boolean;
-  /** "claude / Sonnet". */
-  engineModel: string;
+  /** "claude". */
+  engine: string;
+  /** The chosen model's name, or "default model" for the engine's own. */
+  model: string;
   /** "default mode", "ask", "accept-edits", "auto" or "full access". */
   mode: string;
   /** Full access is armed: the mode chip is amber. */
@@ -26,6 +28,7 @@ interface NewChipsProps {
   onMac: () => void;
   onFolder: () => void;
   onEngine: () => void;
+  onModel: () => void;
   onMode: () => void;
   onFullAccess: () => void;
 }
@@ -34,7 +37,7 @@ interface NewChipsProps {
 const FULL_ACCESS_ACTIONS = [{ name: "fullAccess", label: "full access" }] as const;
 const FULL_ACCESS_HINT = "Long-press for full access";
 
-/** The four choices under the field: tap to change. Each cycles its value; a long press on the
+/** The five choices under the field: tap to change. Each cycles its value; a long press on the
  * mode (or its "full access" action, for a screen reader) starts the guarded full-access flow. */
 export const NewChips = memo(function NewChips({
   mac,
@@ -42,12 +45,14 @@ export const NewChips = memo(function NewChips({
   online,
   folder,
   loading,
-  engineModel,
+  engine,
+  model,
   mode,
   fullAccess,
   onMac,
   onFolder,
   onEngine,
+  onModel,
   onMode,
   onFullAccess,
 }: NewChipsProps) {
@@ -74,7 +79,8 @@ export const NewChips = memo(function NewChips({
           accessibilityLabel={`Folder ${loading ? "loading…" : folder === "" ? "none" : folder}`}
           onPress={onFolder}
         />
-        <Chip label={engineModel} accessibilityLabel={`Engine and model ${engineModel}`} onPress={onEngine} />
+        <Chip label={engine} accessibilityLabel={`Engine ${engine}`} onPress={onEngine} />
+        <Chip label={model} accessibilityLabel={`Model ${model}`} onPress={onModel} />
         <Chip
           label={mode}
           color={fullAccess ? theme.amber : undefined}

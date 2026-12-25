@@ -6,8 +6,8 @@ import { Mascot } from "../mascot/Mascot";
 import type { PoseName } from "../mascot/poses";
 import { type TextSize } from "../persist";
 import { sizedStyles, transcriptText } from "../sizedStyles";
-import type { Mode } from "../protocol";
-import { homePath, poseWord } from "../conversationWords";
+import type { Mode, Phase } from "../protocol";
+import { headWord, homePath } from "../conversationWords";
 import { spacing, useTheme, type Theme } from "../theme";
 
 /** The mascot over the transcript, in points. */
@@ -32,6 +32,8 @@ const VERSION = Constants.expoConfig?.version;
 
 interface TranscriptHeaderProps {
   pose: PoseName;
+  /** The session's phase: "connecting" reads CONNECTING. */
+  phase: Phase;
   mode: Mode;
   /** "claude / Sonnet". */
   engineModel: string;
@@ -44,10 +46,11 @@ interface TranscriptHeaderProps {
 /**
  * The lines over the transcript, as the terminal UI's: the mascot in the session's pose, "Octet
  * v<version> · <mac>", the mode (accent unless ask) with the engine and model, and the phase
- * (accent; amber for an approval or an error) with the workspace. Every string is the Mac's, drawn
+ * (accent; amber for an approval or an error; CONNECTING while the agent connects) with the
+ * workspace. Every string is the Mac's, drawn
  * as text.
  */
-export const TranscriptHeader = memo(function TranscriptHeader({ pose, mode, engineModel, workspace, mac, size }: TranscriptHeaderProps) {
+export const TranscriptHeader = memo(function TranscriptHeader({ pose, phase, mode, engineModel, workspace, mac, size }: TranscriptHeaderProps) {
   const theme = useTheme();
   const s = stylesFor(theme, size);
   const alarm = pose === "approval" || pose === "error";
@@ -66,7 +69,7 @@ export const TranscriptHeader = memo(function TranscriptHeader({ pose, mode, eng
           <Text style={s.muted}>{` · ${engineModel}`}</Text>
         </Text>
         <Text numberOfLines={1} style={s.text}>
-          <Text style={alarm ? s.amber : s.accent}>{poseWord(pose)}</Text>
+          <Text style={alarm ? s.amber : s.accent}>{headWord(pose, phase)}</Text>
           <Text style={s.muted}>{`  ·  ${homePath(workspace)}`}</Text>
         </Text>
       </View>

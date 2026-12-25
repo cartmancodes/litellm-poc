@@ -1821,6 +1821,36 @@ async fn recent_lists_the_journals_sessions() {
 }
 
 #[tokio::test]
+async fn recent_offers_the_workspaces_a_phone_may_start_in() {
+    let mut env = Env::new();
+    let canonical = |name: &str| {
+        let path = env.root.join(name);
+        std::fs::create_dir_all(&path).expect("workspace");
+        std::fs::canonicalize(path).expect("canonical workspace")
+    };
+    let configured = canonical("configured");
+    let journaled = canonical("journaled");
+    let missing = env.root.join("not-there");
+    std::fs::write(
+        env.root.join("hub.json"),
+        json!({"workspaces": [configured, missing]}).to_string(),
+    )
+    .expect("hub.json");
+    recorded(&env, 1_000_000_000, &journaled, "s", "hi");
+    env.start().await;
+    let (mut phone, _) = env.phone("Pixel").await;
+    send(&mut phone, json!({"v": 1, "req": 5, "type": "recent"})).await;
+    let recent = recv_kind(&mut phone, "recent").await;
+    // hub.json's, though no session ran there yet, then the journals'; never one that is not a
+    // folder.
+    assert_eq!(
+        recent["workspaces"],
+        json!([configured.to_string_lossy(), journaled.to_string_lossy()]),
+        "{recent}"
+    );
+}
+
+#[tokio::test]
 async fn end_reaches_the_bridge_and_start_is_refused_when_not_allowed() {
     let mut env = Env::new();
     let bridge = env.bridge(5020, 0..1).await;

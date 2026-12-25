@@ -1426,10 +1426,11 @@ impl Hub {
             let scan = async {
                 let allowed = launch::allowed_workspaces(&directory, &configured).await;
                 let wanted = workspace.as_deref().map(Path::new);
-                launch::recent(&directory, &allowed, wanted).await
+                let items = launch::recent(&directory, &allowed, wanted).await?;
+                Ok::<_, launch::Refusal>((items, launch::offered(&allowed)))
             };
             let frame = match timeout(JOB_WITHIN, scan).await {
-                Ok(Ok(items)) => recent_frame(req, &items),
+                Ok(Ok((items, workspaces))) => recent_frame(req, &items, &workspaces),
                 Ok(Err((code, reason))) => refused(req, code, &reason),
                 Err(_) => refused(req, Code::Timeout, JOB_TIMED_OUT),
             };
