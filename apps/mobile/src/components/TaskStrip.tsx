@@ -44,9 +44,9 @@ const COLLAPSED = { expanded: false } as const;
 
 /** The terminal UI's Task card: the goal and its turns, what is happening now, and the queue.
  * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text.
- * At a large text size NOW is not cut to fit the default's lines: folded it takes up to 8 (a
- * running command's NOW can be 8,000 characters, and the folded strip sits over every
- * session), unfolded all it needs. Folded, a screen reader hears NOW as the button's value. */
+ * Folded it is one line at every text size: it sits over every session, and at a large size more
+ * lines took the room an approval and the key bar need with the keyboard up. Unfolded, at a large
+ * size, NOW takes all the lines it needs. Folded, a screen reader hears NOW as the button's value. */
 export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal, open, onOpen }: TaskStripProps) {
   const s = useStyles();
   const toggle = useCallback(() => onOpen(!open), [onOpen, open]);
@@ -69,7 +69,7 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
         {open ? (
           <Text style={[s.count, styles.end]}>{count}</Text>
         ) : (
-          <Text numberOfLines={large ? 8 : 1} style={s.summary}>
+          <Text numberOfLines={1} style={s.summary}>
             {count === "" ? now : `${now} · ${count}`}
           </Text>
         )}

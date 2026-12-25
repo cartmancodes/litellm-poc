@@ -19,10 +19,12 @@ describe("the Task strip's NOW line", () => {
     expect(screen.getByText(FIRST_WAITING).props.numberOfLines).toBe(2);
   });
 
-  it("at a large text size: up to 8 lines folded, in a row that grows, and whole unfolded", async () => {
+  it("at a large text size: one line folded, in a row that grows, and whole unfolded", async () => {
     await render(strip(false));
     await setTextScale(LARGEST_TEXT);
-    expect(screen.getByText(FIRST_WAITING).props.numberOfLines).toBe(8);
+    // Folded it sits over every session: more lines took the room the approval and the key bar
+    // need with the keyboard up. Unfolding it shows NOW whole.
+    expect(screen.getByText(FIRST_WAITING).props.numberOfLines).toBe(1);
     const row = StyleSheet.flatten(toggle().props.style) as { height?: unknown; minHeight?: unknown };
     expect(row.height).toBeUndefined();
     expect(row.minHeight).toBe(44);

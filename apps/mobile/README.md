@@ -193,8 +193,10 @@ puts the keyboard away.
 Every screen follows the system's text size, up to the largest accessibility size: text wraps,
 rows grow, and what sits side by side (two buttons, a key and its value) is stacked from 1.7 times
 the default size. The glyphs in fixed chrome (the key bar, the Inbox's tabs, a header's glyph
-buttons) stop growing at 1.6 times. A known limit: after the text size is changed while the app is
-open, text that was cut stays cut until the app is reopened.
+buttons) stop growing at 1.6 times. The Conversation's Task strip stays one line while folded, at
+every size, so the prompt line and the key bar keep their room; a tap on it unfolds it to show what
+is happening now whole. A known limit: after the text size is changed while the app is open, text
+that was cut stays cut until the app is reopened.
 
 - **Pair.** A panel with the camera in four accent corner brackets and a bottom sheet: `PAIRED`
   (the Macs this phone is paired with, each with **Unpair** while none of them has a working
