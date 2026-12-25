@@ -22,12 +22,10 @@ const COUNT_PAST = 3;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    // The notch's line rises half over the card, into this room above it. When the screen runs
-    // short (a large text size), the card gives up its scrolled rows' room first, so Allow, Deny
-    // and the prompt line under it stay on the screen.
-    wrap: { flexShrink: 1, marginTop: spacing.sm + 2, marginHorizontal: 14, marginBottom: spacing.sm },
+    // As tall as the card while there is room; when the screen runs short (a large text size) it
+    // takes what is left and scrolls, so it never lies over the prompt line under it.
+    scroll: { flexGrow: 0, flexShrink: 1, marginTop: spacing.sm + 2 - type.body.lineHeight / 2, marginHorizontal: 14, marginBottom: spacing.sm },
     card: {
-      flexShrink: 1,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.md,
       gap: 10,
@@ -120,7 +118,15 @@ function Card({ approval, more, answer }: CardProps) {
   const rest = summary.files.length - files.length;
   const command = summary.command ? foldCommand(summary.command) : null;
   return (
-    <View accessibilityLiveRegion="polite" style={[s.wrap, { paddingTop: Math.max(0, half - type.body.lineHeight / 2) }]}>
+    // The notch's line rises half over the card, into the room above it, inside what scrolls.
+    <ScrollView
+      testID="permission-scroll"
+      accessibilityLiveRegion="polite"
+      style={s.scroll}
+      contentContainerStyle={{ paddingTop: half }}
+      keyboardShouldPersistTaps="handled"
+      alwaysBounceVertical={false}
+    >
       {/* Its last line's middle on the card's border, at any text size: a long one wraps upward. */}
       <Text style={[s.notch, { marginTop: BORDER - half, marginBottom: -BORDER - half }]}>
         <Text style={s.bold}>Permission required</Text>
@@ -192,7 +198,7 @@ function Card({ approval, more, answer }: CardProps) {
           </Pressable>
         </View>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 

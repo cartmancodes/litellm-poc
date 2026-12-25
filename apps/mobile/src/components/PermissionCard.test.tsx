@@ -703,12 +703,16 @@ describe("the Permission card at a large text size", () => {
     expect(look(allow().parent!).flexDirection).toBe("column");
   });
 
-  it("gives up its scrolled rows' room, not Allow, Deny or the prompt line, when the screen runs short", async () => {
+  it("scrolls as a whole in the room left when the screen runs short, never lying over the prompt line", async () => {
     await render(<Card approvals={[approval(7)]} send={rig().send} />);
-    const box = screen.getByTestId("permission-card");
-    expect(look(box).flexShrink).toBe(1);
-    expect(look(box.parent!).flexShrink).toBe(1);
-    expect(look(screen.getByTestId("permission-body")).flexShrink ?? 1).toBe(1);
+    const scroll = screen.getByTestId("permission-scroll");
+    // As tall as it is while there is room; less, and scrolled, when there is not.
+    expect(look(scroll)).toMatchObject({ flexGrow: 0, flexShrink: 1 });
+    expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
+    // The notch's rise is inside what scrolls, so it is never clipped: half its line at the default size.
+    expect((StyleSheet.flatten(scroll.props.contentContainerStyle) as { paddingTop?: number }).paddingTop).toBe(10);
+    expect(within(scroll).getByText("Permission required #7")).toBeTruthy();
+    expect(within(scroll).getByRole("button", { name: "Deny" })).toBeTruthy();
   });
 
   it("looks as it did at the default size", async () => {
