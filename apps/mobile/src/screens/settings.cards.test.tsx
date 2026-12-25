@@ -197,14 +197,16 @@ describe("Settings", () => {
   it("draws a dimmed switch's off track in the muted ink in light mode, so it shows on the card", async () => {
     jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("light");
     await open();
-    /** The off track: iOS's `tintColor`, Android's `trackColorForFalse`. */
+    /** What shows of the off track: on iOS the switch's background (`ios_backgroundColor`: its
+     * `tintColor` is only an outline the off track shrinks into), on Android `trackColorForFalse`. */
     const offTrack = (name: string): unknown => {
-      const props = switchNamed(name).props as { tintColor?: unknown; trackColorForFalse?: unknown };
-      return props.tintColor ?? props.trackColorForFalse;
+      const props = switchNamed(name).props as { style?: unknown; trackColorForFalse?: unknown };
+      if (ReactNative.Platform.OS === "android") return props.trackColorForFalse;
+      return (StyleSheet.flatten(props.style as never) as { backgroundColor?: unknown }).backgroundColor;
     };
     expect(offTrack("A turn finishes")).toBe(light.muted);
-    // An enabled switch keeps the edge colour.
-    expect(offTrack(UNLOCK_CARD.title)).toBe(light.edge);
+    // An enabled switch keeps the system's own off track (iOS) or the edge colour (Android).
+    expect(offTrack(UNLOCK_CARD.title)).toBe(ReactNative.Platform.OS === "android" ? light.edge : undefined);
   });
 
   it("shows each switch from the saved kinds, and all off while notifications are off", async () => {

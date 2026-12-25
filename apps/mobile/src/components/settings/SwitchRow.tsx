@@ -18,9 +18,12 @@ interface SwitchRowProps {
 
 /** One row of switches: the label on the left, the switch on the right. A disabled switch says so to
  * a screen reader, and in light mode its dimmed off track is drawn in the muted ink, which the
- * system's dimming leaves visible on the card, where the edge colour all but vanished. */
+ * system's dimming leaves visible on the card, where the pale system track all but vanished. On
+ * iOS that is the switch's background (`ios_backgroundColor`), which shows through the off track;
+ * `trackColor.false` is only the outline it shrinks into there. */
 export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, value, disabled = false, first = true, onValueChange }: SwitchRowProps) {
   const theme = useTheme();
+  const dimLight = disabled && theme === light;
   return (
     <View style={[styles.switchRow, first ? null : [styles.rule, { borderTopColor: theme.edge }]]}>
       <View style={styles.grow}>
@@ -34,7 +37,8 @@ export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, va
         disabled={disabled}
         onValueChange={onValueChange}
         hitSlop={HIT}
-        trackColor={{ false: disabled && theme === light ? theme.muted : theme.edge, true: theme.accent }}
+        trackColor={{ false: dimLight ? theme.muted : theme.edge, true: theme.accent }}
+        ios_backgroundColor={dimLight ? theme.muted : undefined}
       />
     </View>
   );
