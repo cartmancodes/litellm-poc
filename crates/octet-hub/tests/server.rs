@@ -967,9 +967,7 @@ async fn audit_says_when_a_session_refused_a_command() {
         json!({"v": 1, "req": 1, "type": "prompt", "session": bridge.id, "text": "secret plans"}),
     )
     .await;
-    let req = bridge_line(&mut read).await["req"]
-        .as_u64()
-        .expect("a req");
+    let req = bridge_line(&mut read).await["req"].as_u64().expect("a req");
     bridge_write(
         &mut write,
         refused(
@@ -986,9 +984,7 @@ async fn audit_says_when_a_session_refused_a_command() {
         json!({"v": 1, "req": 2, "type": "prompt", "session": bridge.id, "text": "secret plans"}),
     )
     .await;
-    let req = bridge_line(&mut read).await["req"]
-        .as_u64()
-        .expect("a req");
+    let req = bridge_line(&mut read).await["req"].as_u64().expect("a req");
     bridge_write(&mut write, ack(req, "queued")).await;
     assert_eq!(recv_kind(&mut phone, "ack").await["req"], 2);
     let audit = std::fs::read_to_string(env.root.join("hub-audit.jsonl")).expect("the audit log");
