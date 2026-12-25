@@ -88,8 +88,8 @@ export default function Pair() {
       >
         <DevBuildBanner inset />
         {adding ? (
-          <View style={styles.addHeader}>
-            <Text accessibilityRole="header" style={[type.body, styles.bold, styles.heading2, large && styles.alone, { color: theme.fg }]}>
+          <View style={large ? [styles.addHeader, styles.stacked] : styles.addHeader}>
+            <Text accessibilityRole="header" style={[type.body, styles.bold, !large && styles.grow, { color: theme.fg }]}>
               Pair another machine
             </Text>
             <Button label="Cancel" accessibilityLabel="Cancel adding a Mac" variant="link" onPress={onBack} />
@@ -242,12 +242,10 @@ const styles = StyleSheet.create({
   heading: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
   hint: { paddingHorizontal: spacing.xl, paddingBottom: spacing.sm },
   bold: { fontWeight: "700" },
-  // The heading beside Cancel, as wide as its words; Cancel goes under it once both do not fit.
-  addHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
+  addHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
   grow: { flex: 1 },
-  heading2: { flexGrow: 1, flexShrink: 1 },
-  // At a large text size the heading takes its own line, Cancel under it.
-  alone: { flexBasis: "100%" },
+  // At a large text size the heading takes the width, Cancel under it.
+  stacked: { flexDirection: "column", alignItems: "flex-start" },
   scan: { flex: 1, minHeight: FRAME + 2 * spacing.xl, alignItems: "center", justifyContent: "center" },
   // At least square; with the camera off, a large text size grows it to hold its words.
   frame: { width: FRAME, minHeight: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },

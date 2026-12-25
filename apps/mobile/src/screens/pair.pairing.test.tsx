@@ -626,11 +626,6 @@ describe("pairing another machine", () => {
     const rig = await open();
     expect(screen.getByText("Pair another machine")).toBeTruthy();
     expect(screen.getByText("○ studio-mac")).toBeTruthy();
-    // The heading is as wide as its words, beside Cancel; at a large text size Cancel goes under it.
-    const heading = StyleSheet.flatten(screen.getByText("Pair another machine").props.style) as Record<string, unknown>;
-    expect(heading).toMatchObject({ flexGrow: 1, flexShrink: 1 });
-    expect(heading.flexBasis).toBeUndefined();
-    expect((StyleSheet.flatten(screen.getByText("Pair another machine").parent!.props.style) as Record<string, unknown>).flexWrap).toBe("wrap");
     expect(screen.queryByText("No Mac yet")).toBeNull();
     await paste(LINK);
     await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
@@ -644,10 +639,10 @@ describe("pairing another machine", () => {
     await pairedWith("studio-mac");
     mockParams = { add: "1" };
     await open();
-    const heading = () => StyleSheet.flatten(screen.getByText("Pair another machine").props.style) as Record<string, unknown>;
-    expect(heading().flexBasis).toBeUndefined();
+    const header = () => StyleSheet.flatten(screen.getByText("Pair another machine").parent!.props.style) as Record<string, unknown>;
+    expect(header().flexDirection).toBe("row");
     await setTextScale(LARGEST_TEXT);
-    expect(heading().flexBasis).toBe("100%");
+    expect(header()).toMatchObject({ flexDirection: "column", alignItems: "flex-start" });
   });
 
   it("Cancel goes back, pairing nothing", async () => {
