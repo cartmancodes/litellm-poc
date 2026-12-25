@@ -175,6 +175,19 @@ describe("the conversation header", () => {
       expect(covered).toHaveBeenLastCalledWith(false);
     });
 
+    it("puts Close under its heading at a large text size, where the two no longer fit side by side", async () => {
+      await hear(CATALOG);
+      await render(header(rig()));
+      await openInfo();
+      const head = () => StyleSheet.flatten(within(screen.getByTestId("info")).getByText("Session info").parent!.props.style) as Record<string, unknown>;
+      expect(head()).toMatchObject({ flexDirection: "row", justifyContent: "space-between" });
+      await setTextScale(LARGEST_TEXT);
+      // Only the simulator proves Close is whole on the screen; this pins the column it is in.
+      expect(head()).toMatchObject({ flexDirection: "column", alignItems: "flex-start" });
+      await press("Close");
+      expect(screen.queryByTestId("info")).toBeNull();
+    });
+
     it("is modal to a screen reader, whose escape closes it", async () => {
       await hear(CATALOG);
       const covered = jest.fn();

@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import type { CatalogInfo, Phase } from "../protocol";
 import { rawOf } from "../macs";
 import { engineModel, headMode, type SessionHead } from "../conversationWords";
-import { spacing, themed, type, type Theme } from "../theme";
+import { spacing, themed, type, useLargeText, type Theme } from "../theme";
 import { Button, Label, Sheet } from "../ui";
 import { useAction } from "../hooks/useAction";
 import type { Send } from "../send";
@@ -12,6 +12,8 @@ import type { Send } from "../send";
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
     head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    // At a large text size the heading and Close no longer fit side by side: Close goes under it.
+    stacked: { flexDirection: "column", alignItems: "flex-start", gap: spacing.sm },
     heading: { ...type.body, fontWeight: "700", color: theme.fg },
     field: { gap: 2 },
     value: { ...type.body, color: theme.fg },
@@ -66,6 +68,7 @@ export const SessionInfoSheet = memo(function SessionInfoSheet({
   onChanges,
 }: SessionInfoSheetProps) {
   const s = useStyles();
+  const large = useLargeText();
   const control = useAction(send);
   const { run } = control;
   const [ending, setEnding] = useState(false);
@@ -99,7 +102,7 @@ export const SessionInfoSheet = memo(function SessionInfoSheet({
   if (!open) return null;
   return (
     <Sheet testID="info" bodyTestID="info-body" onClose={hide}>
-      <View style={s.head}>
+      <View style={large ? [s.head, s.stacked] : s.head}>
         <Text accessibilityRole="header" style={s.heading}>
           Session info
         </Text>
