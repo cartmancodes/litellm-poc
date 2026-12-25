@@ -24,7 +24,7 @@ export const SESSION = "a1b2c3d4";
 export const A = (extra: Partial<SessionInfo> = {}) => info(SESSION, { workspace: "/Users/me/Projects/octet", ...extra });
 
 export const tones = (role: keyof Theme) => [dark[role], light[role]];
-export type Look = { color?: unknown; backgroundColor?: unknown; textDecorationLine?: unknown; opacity?: unknown };
+export type Look = { color?: unknown; backgroundColor?: unknown; textDecorationLine?: unknown; opacity?: unknown; width?: number };
 export const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
 
 export const file = (path: string, add = 3, del = 1, extra: Partial<FileChange> = {}): FileChange => ({ path, add, del, binary: false, status: "M", ...extra });

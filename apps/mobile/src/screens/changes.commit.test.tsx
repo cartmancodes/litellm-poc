@@ -40,7 +40,7 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 const tones = (role: keyof Theme) => [dark[role], light[role]];
-type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number };
+type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number; textAlign?: unknown; height?: number; flexDirection?: unknown; flex?: number };
 const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
 
 const file = (path: string, add = 3, del = 1, status: FileChange["status"] = "M"): FileChange => ({ path, add, del, binary: false, status });
