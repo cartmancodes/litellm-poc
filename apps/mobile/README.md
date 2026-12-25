@@ -197,7 +197,8 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
 - **Inbox.** The live sessions in three tabs (Needs you, Running, Done). An approval is answered
   right on its card; **Allow all N once** answers the ones still open and fully shown.
 - **New session / Resume.** Tap the chips for the Mac, folder, engine and model, and mode, write
-  the prompt and start; or resume a recent session. The model chip starts at the engine's own
+  the prompt and start; or resume a recent session. The folder chip offers the folders of the
+  Mac's sessions and recent sessions, and those in its `hub.json` `workspaces`. The model chip starts at the engine's own
   default and goes through the models that the Mac's running sessions list for that engine; a
   change of engine takes it back to the default. The conversation opens at once, and the first
   prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt

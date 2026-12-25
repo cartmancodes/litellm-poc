@@ -269,12 +269,13 @@ export interface CatalogFrame {
   catalog: CatalogInfo;
 }
 
-/** Recent sessions that can be resumed, answering the `recent` command `req`. */
+/** Recent sessions that can be resumed, answering the `recent` command `req`, and the workspaces a phone may start a session in (`hub.json`'s and the recent journals'). */
 export interface RecentFrame {
   v: 1;
   type: "recent";
   req: number;
   items: RecentInfo[];
+  workspaces?: string[] | null;
 }
 
 /** What the session's workspace changed against HEAD, answering the `changes` command `req`: the branch (none when detached), its upstream and how far ahead and behind it is, at most 500 files, and `more` counting the rest. */

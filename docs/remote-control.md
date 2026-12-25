@@ -751,7 +751,9 @@ It then creates no socket and no file, and the hub and the phone never see it.
   denied.
 - The phone can start sessions only in workspaces that appear in your recent
   sessions or in the `workspaces` list of `hub.json` in the data directory,
-  and at most eight phone-started sessions run at once.
+  and at most eight phone-started sessions run at once. The hub's answer to
+  `recent` names them (`workspaces`, at most 32), so New session offers a
+  `hub.json` folder before any session has run there.
 - The phone cannot trust a workspace. Antigravity loads a workspace's
   `.agents` configuration (hooks, MCP servers, plugins) only once you trust it
   with `/trust` in the terminal interface, and a session the phone starts

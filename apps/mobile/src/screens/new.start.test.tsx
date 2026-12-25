@@ -196,6 +196,37 @@ describe("New session", () => {
       expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder live");
     });
 
+    it("offers the workspaces the Mac allows (hub.json's), though no session ran there yet", async () => {
+      const rig = await open([info("live")]);
+      await act(async () => {
+        rig.sockets.last.receive({
+          type: "recent",
+          req: lastReq(rig.sockets.last, "recent"),
+          items: [],
+          workspaces: ["/Users/me/Projects/live", "/Users/me/ws/new", 7, "", "/bad\u0000path"],
+        });
+        rig.clock.advance(50);
+      });
+      await flush();
+      expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder live");
+      await press(/^Folder/);
+      expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder new");
+      await press(/^Folder/);
+      expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder live"); // each once, nothing else
+      await press(/^Folder/);
+      await write("go");
+      await start();
+      expect(starts(rig)[0]).toMatchObject({ workspace: "/Users/me/ws/new" });
+    });
+
+    it("a Mac that names no workspaces in its answer (an older hub) offers the sessions' as before", async () => {
+      const rig = await open([info("live")]);
+      await answerRecent(rig, [{ engine: "claude", workspace: "/Users/me/Projects/zeta", session: "s", title: "t", started: 1 }]);
+      await press(/^Folder/);
+      await press(/^Folder/);
+      expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder live");
+    });
+
     it("with no workspace known the folder chip says so and Start explains", async () => {
       const rig = await open([]);
       await answerRecent(rig, []);
