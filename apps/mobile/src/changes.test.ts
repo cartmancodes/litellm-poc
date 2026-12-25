@@ -267,6 +267,18 @@ describe("firstPrompt", () => {
     expect(firstPrompt([user(`${"c".repeat(71)} dee`)])).toBe("c".repeat(71));
   });
 
+  it("is cut at the last whole word before 72 characters, never in a word", () => {
+    // A 3-line prompt of 93 characters, as the evaluation sent it.
+    const prompt = "Fix the add function in src/math.ts so it returns the sum\nand tidy the notes in NOTES.md\nthen run the tests";
+    expect(firstPrompt([user(prompt)])).toBe("Fix the add function in src/math.ts so it returns the sum and tidy the");
+    expect(firstPrompt([user(`${"word ".repeat(14)}longword`)])).toBe("word ".repeat(14).trimEnd());
+    // A word that ends right at the limit is whole.
+    expect(firstPrompt([user(`${"d".repeat(72)} next`)])).toBe("d".repeat(72));
+    expect(firstPrompt([user(`${"e".repeat(69)} xy`)])).toBe(`${"e".repeat(69)} xy`);
+    // A first word longer than the limit is clipped: there is no word to cut at.
+    expect(firstPrompt([user(`${"f".repeat(80)} g`)])).toBe("f".repeat(72));
+  });
+
   it("is empty with no user entry, or one that is only space", () => {
     expect(firstPrompt([])).toBe("");
     expect(firstPrompt([reply("Hello"), tools(call("Bash", "ls"))])).toBe("");

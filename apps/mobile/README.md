@@ -205,14 +205,14 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   its status, `+added −removed` and a bar, and a tap opens its diff; **Checks** shows the last test
   command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again.
   - **Commit** opens a sheet with the message, prefilled with the session's first prompt as one
-    line of at most 72 characters; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
+    line of at most 72 characters, cut at the last whole word; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
     asked every time, whatever **Face ID to allow** says, and a failed or cancelled check sends
     nothing. The Mac commits everything in the workspace (`git add -A`, then `git commit`), and
     its hooks run. A toast says `Committed <hash> on <branch>`, and the list refreshes. A refusal
     (a turn running, a merge under way, nothing to commit, a hook that failed) shows the Mac's
-    words in the sheet and keeps the message. If the answer is lost, the sheet says so and the
-    list is asked for again, which shows whether it committed. **Commit** is off while the Mac
-    can't be reached or an approval waits.
+    words in the sheet and keeps the message; the words go when **Commit** goes off for another
+    reason. If the answer is lost, the sheet says so and the list is asked for again, which shows
+    whether it committed. **Commit** is off while the Mac can't be reached or an approval waits.
   - **Open PR on the desk** shows `gh pr create` to run at the Mac, and sends nothing. The phone
     can't push, open a pull request or commit only some files.
 - **Settings.** Five cards: **Machines**, **Notify me when**, **Live Activity** (only on an iPhone
