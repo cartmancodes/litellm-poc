@@ -187,29 +187,39 @@ left, so it can always be cleared.
 
 Every screen is drawn in the terminal's look: one monospace face, the TUI's colours, 1 px bordered
 cards with their titles notched into the border, and touch targets of at least 44 pt. ☰ opens the
-side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Settings.
+side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Settings; opening it
+puts the keyboard away.
+
+Every screen follows the system's text size, up to the largest accessibility size: text wraps,
+rows grow, and what sits side by side (two buttons, a key and its value) is stacked from 1.7 times
+the default size. The glyphs in fixed chrome (the key bar, the Inbox's tabs, a header's glyph
+buttons) stop growing at 1.6 times. A known limit: after the text size is changed while the app is
+open, text that was cut stays cut until the app is reopened.
 
 - **Pair.** A panel with the camera in four accent corner brackets and a bottom sheet: `PAIRED`
-  (the Macs this phone is paired with, each with **Unpair** while none of them has a working pairing on this phone) and
-  **Enter code instead**, which shows the paste and name fields. Opened from **+ Pair another
-  machine**, it reads **Pair another machine**, with Cancel. A scanned code only fills the field; you confirm the Mac it
-  names and tap **Pair**. After pairing, one offer to turn on notifications.
+  (the Macs this phone is paired with, each with **Unpair** while none of them has a working
+  pairing on this phone) and **Enter code instead**, which shows the paste and name fields. Opened
+  from **+ Pair another machine**, it reads **Pair another machine**, with Cancel. A scanned code
+  only fills the field; you confirm the Mac it names and tap **Pair**. After pairing, one offer to
+  turn on notifications.
 - **Inbox.** The live sessions in three tabs (Needs you, Running, Done). An approval is answered
   right on its card; **Allow all N once** answers the ones still open and fully shown.
 - **New session / Resume.** Tap the chips for the Mac, folder, engine and model, and mode, write
   the prompt and start; or resume a recent session. The folder chip offers the folders of the
-  Mac's sessions and recent sessions, and those in its `hub.json` `workspaces`. The model chip starts at the engine's own
-  default and goes through the models that the Mac's running sessions list for that engine; a
-  change of engine takes it back to the default. The conversation opens at once, and the first
-  prompt goes once the agent has connected (until then its Task line says `Connecting — your prompt
-  goes next`). A session that stops first, or does not connect within 60 s, gets the
-  text back in its prompt, with a note. The 60 s count only while the phone is linked to the Mac:
-  time in the background or offline is not counted, and the Mac's next list decides.
+  Mac's sessions and recent sessions, and those in its `hub.json` `workspaces`. The model chip
+  starts at the engine's own default and goes through the models that the Mac's running sessions
+  list for that engine; a change of engine takes it back to the default. The conversation opens at
+  once, and the first prompt goes once the agent has connected (until then its Task line says
+  `Connecting — your prompt goes next`). A session that stops first, or does not connect within
+  60 s, gets the text back in its prompt, with a note. The 60 s count only while the phone is
+  linked to the Mac: time in the background or offline is not counted, and the Mac's next list
+  decides.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
   with its slash menu, and a key bar for the terminal's keys. Words in the prompt that were not
   sent (a draft) are there again after you leave the conversation or close the app, and go when
   they are sent or the session ends. Drafts stay on the phone (app storage, at most 16 sessions),
-  are never logged or sent, and go with their Mac when you unpair it.
+  are never logged or sent by the app, and go with their Mac when you unpair it; on Android the
+  system's device backup, where it is on, can include the app's storage and with it the drafts.
 - **Changes.** What the session's workspace changed since the last commit, opened from **view ›**
   beside a tool entry that edited a file, or **Changes ›** in Usage or Session info. Each file shows
   its status, `+added −removed` and a bar, and a tap opens its diff; **Checks** shows the last test
