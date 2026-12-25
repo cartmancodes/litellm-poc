@@ -185,6 +185,16 @@ describe("the widget target", () => {
     }
   });
 
+  it("gives every symbol words of its own, so VoiceOver never reads the done mark as \"Selected\"", () => {
+    const symbols = [...widgetSwift.matchAll(/Image\(systemName: "[^"]+"\)((?:\s*\.[^\n]+)*)/g)];
+    expect(symbols.length).toBeGreaterThan(0);
+    for (const [symbol, modifiers = ""] of symbols) {
+      expect([symbol, /\.accessibilityLabel\(/.test(modifiers)]).toEqual([symbol, true]);
+    }
+    // The compact Island has no title beside the mark: there the mark is what says done.
+    expect(widgetSwift).toMatch(/struct CompactTrailing[\s\S]*Elapsed\(shown: shown, saysDone: true\)/);
+  });
+
   it("opens Allow as an approve link, and Deny through the intent", () => {
     expect(widgetSwift).toContain('"octet://approve/');
     expect(widgetSwift).toContain("DenyIntent(mac: state.mac, session: state.session, approval:");

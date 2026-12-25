@@ -148,6 +148,10 @@ private struct MascotImage: View {
 
 private struct Elapsed: View {
   let shown: Shown
+  /// Whether the done mark is the only thing here that says done (the compact Island, which has
+  /// no title): VoiceOver then reads it as the title, "Done". Where the title shows, the mark is
+  /// not read. Without a label VoiceOver reads the symbol as "Selected".
+  var saysDone = false
 
   var body: some View {
     if shown.look.showsTimer {
@@ -156,6 +160,8 @@ private struct Elapsed: View {
         .multilineTextAlignment(.trailing)
     } else {
       Image(systemName: "checkmark")
+        .accessibilityLabel(shown.look.title)
+        .accessibilityHidden(!saysDone)
     }
   }
 }
@@ -275,7 +281,7 @@ private struct CompactTrailing: View {
         .font(.headline)
         .foregroundStyle(.orange)
     } else {
-      Elapsed(shown: shown)
+      Elapsed(shown: shown, saysDone: true)
         .frame(maxWidth: 44)
     }
   }
