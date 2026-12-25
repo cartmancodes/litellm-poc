@@ -299,7 +299,9 @@ shows no switch for it.
   is run by both sides' tests), so the activity looks the same whoever drives it. An activity that is
   already there (the hub started it while you were away) is taken over as soon as ActivityKit hands
   its token to the app, even with every session idle: it is updated, and ended 5 minutes after they
-  went idle. When a new activity appears, the native module ends the ones it saw before it, so they
+  went idle as the app saw it. An app opened with every session idle already can't tell from the
+  Mac's list when they went idle, so it counts from its first list: the activity then ends 5
+  minutes after the app opened, not 5 minutes after the sessions went idle. When a new activity appears, the native module ends the ones it saw before it, so they
   don't stack; one it already saw, or one already over, ends nothing, so one activity always stays.
 - **While it isn't**, one Mac's hub starts, updates and ends that same activity through APNs, with
   content-free pushes (the state, the hub's own session id, its channel id, two times and a count; no
