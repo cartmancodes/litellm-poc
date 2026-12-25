@@ -454,6 +454,13 @@ export class TranscriptDraft {
   }
 }
 
+/** How many entries the transcript let go of from its start (the Mac has them): keys go up by
+ * one from 1, and only the oldest entries go. */
+export function entriesBefore(entries: readonly Entry[]): number {
+  const first = entries[0];
+  return first === undefined ? 0 : Math.max(0, Number(first.key) - 1);
+}
+
 /** The transcript after `events`, in order. */
 export function applyAll(t: Transcript, events: readonly KnownJournalEvent[]): Transcript {
   const draft = new TranscriptDraft(t);

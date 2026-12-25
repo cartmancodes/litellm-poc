@@ -404,6 +404,19 @@ describe("the Session screen", () => {
       expect(within(screen.getByTestId("this-session")).getByText("a")).toBeTruthy();
     });
 
+    it("says, at the transcript's top, how many of its oldest entries the phone let go of", async () => {
+      const rig = await launch([running("a")]);
+      await open(rig, "a");
+      const prompts = (from: number, n: number) => Array.from({ length: n }, (_, i) => ev({ type: "user", data: `prompt ${from + i}` }));
+      await feed(rig, subscribed(), ...prompts(1, 1_000));
+      expect(screen.queryByText(/earlier entr/)).toBeNull();
+      await feed(rig, ...prompts(1_001, 1));
+      expect(screen.getByText("1 earlier entry of this session is on the Mac")).toBeTruthy();
+      await feed(rig, ...prompts(1_002, 2_000));
+      const line = screen.getByText("2001 earlier entries of this session are on the Mac");
+      expect([dark.muted, light.muted]).toContain(color(line));
+    });
+
     it("says Octet's version and Mac, the mode · engine / model, and the phase · workspace", async () => {
       const rig = await launch([info("a", { phase: "idle", workspace: "/Users/me/Projects/a" })]);
       await open(rig, "a");

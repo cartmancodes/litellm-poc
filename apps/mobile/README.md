@@ -492,6 +492,8 @@ workspace. Tick each one on each phone.
   the phone is sent](../../docs/remote-control.md#what-the-phone-is-sent)). The store cleans only
   the last list of a Mac's batch, and a row the hub left a field out of keeps the approval's gist
   it had while the count says it still waits.
+- A transcript keeps its newest 1,000 entries, in at most 4 MiB; over the oldest one kept it says
+  "N earlier entries of this session are on the Mac".
 - The phone keeps the transcripts of the 4 sessions you looked at last. Opening another one
   replays it from the Mac.
 - The timed budgets are held by `npm run perf`, which runs the `*.timing.ts` files one at a time so
