@@ -37,9 +37,15 @@ function makeStyles(theme: Theme) {
     // The Mac's name gives way (to one line, then cut) before the session's name; "ago" never does.
     // Its basis is 0, so it takes only the room the two leave: with its own width as its basis it
     // shrank beside the session's name, and a long one cut "s1" to "s…". It keeps 60 pt, so a long
-    // session's name (or a large text size) still leaves the card saying which Mac it is for.
+    // session's name still leaves the card saying which Mac it is for.
     macName: { ...type.body, color: theme.muted, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 60, textAlign: "right" },
     agoFixed: { ...type.body, color: theme.muted, flexShrink: 0 },
+    // At a large text size, with several Macs, the head is two lines: the session's name has the
+    // card's width, and under it the Mac's name has all of it but how long ago (side by side, its
+    // 60 pt were one letter at the largest size).
+    headStacked: { flexDirection: "column" },
+    macLine: { flexDirection: "row", gap: spacing.sm },
+    macNameLine: { ...type.body, color: theme.muted, flexGrow: 1, flexShrink: 1, textAlign: "left" },
     amber: { ...type.body, color: theme.amber },
     accent: { ...type.body, color: theme.accent },
     muted: { ...type.body, color: theme.muted },
@@ -83,22 +89,36 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
         onPress={open}
         style={s.top}
       >
-        <View style={s.head}>
-          <Text numberOfLines={1} style={s.name}>
-            {item.name}
-          </Text>
-          {/* With several Macs, the card names its own, muted, before how long ago. */}
-          {item.macName ? (
-            <>
-              <Text numberOfLines={1} style={s.macName}>
+        {large && item.macName ? (
+          <View style={s.headStacked}>
+            <Text numberOfLines={1} style={s.name}>
+              {item.name}
+            </Text>
+            <View style={s.macLine}>
+              <Text numberOfLines={1} style={s.macNameLine}>
                 {item.macName}
               </Text>
               <Text style={s.agoFixed}>{item.ago}</Text>
-            </>
-          ) : (
-            <Text style={s.ago}>{item.ago}</Text>
-          )}
-        </View>
+            </View>
+          </View>
+        ) : (
+          <View style={s.head}>
+            <Text numberOfLines={1} style={s.name}>
+              {item.name}
+            </Text>
+            {/* With several Macs, the card names its own, muted, before how long ago. */}
+            {item.macName ? (
+              <>
+                <Text numberOfLines={1} style={s.macName}>
+                  {item.macName}
+                </Text>
+                <Text style={s.agoFixed}>{item.ago}</Text>
+              </>
+            ) : (
+              <Text style={s.ago}>{item.ago}</Text>
+            )}
+          </View>
+        )}
         {/* An approval's command shows whole (its gist is at most 200 characters): what Allow runs
             is never cut off by the edge of the screen. */}
         <Text numberOfLines={approval ? undefined : 1} style={s[item.statusTone]}>

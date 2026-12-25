@@ -22,7 +22,7 @@ import { octetStore } from "../store";
 import { hideToast } from "../toast";
 import { k } from "../testing/keys";
 import { gist, info, waiting } from "../testing/builders";
-import { disabled, flush } from "../testing/ui";
+import { LARGEST_TEXT, disabled, flush, setTextScale } from "../testing/ui";
 
 const [STUDIO, MINI] = MACS;
 const inStudio = (id: string) => keyOf(STUDIO.id, id);
@@ -111,6 +111,38 @@ describe("cards name their Mac", () => {
     await fireEvent.press(tab("Done"));
     // Only the simulator proves the layout; this pins the floor beside the 0 basis.
     expect(style(inCard(inStudio("a")).getByText("studio"))).toEqual(expect.objectContaining({ flexBasis: 0, minWidth: 60 }));
+  });
+
+  it("at a large text size: the session's name on a line of its own, its Mac's name and how long ago under it", async () => {
+    await pairedMacs(2);
+    await launchMacs("/", ROUTES, { studio: [info("a", { last_activity: 100 })], mini: [] });
+    await fireEvent.press(tab("Done"));
+    await setTextScale(LARGEST_TEXT);
+    // Side by side, a 60 pt floor was one letter of the Mac's name: "s-fo…  M…  now".
+    const session = inCard(inStudio("a")).getByText("a");
+    const mac = inCard(inStudio("a")).getByText("studio");
+    const ago = inCard(inStudio("a")).getByText(/^\d+w$/);
+    expect(style(session.parent!)).toMatchObject({ flexDirection: "column" });
+    expect(session.props.numberOfLines).toBe(1);
+    // Under it, the Mac's name has the card's width but how long ago, and is cut only past that.
+    expect(mac.parent).toBe(ago.parent);
+    expect(mac.parent).not.toBe(session.parent);
+    expect(style(mac.parent!)).toMatchObject({ flexDirection: "row" });
+    expect(mac.props.numberOfLines).toBe(1);
+    expect(style(mac)).toEqual(expect.objectContaining({ flexGrow: 1, flexShrink: 1 }));
+    expect(style(mac).minWidth).toBeUndefined();
+    expect(style(mac).flexBasis).toBeUndefined();
+    expect(style(ago).flexShrink).toBe(0);
+  });
+
+  it("at a large text size with one Mac paired, the head is as it was: the name and how long ago", async () => {
+    await pairedStorage();
+    await launch("/", ROUTES, [info("a", { last_activity: 100 })]);
+    await fireEvent.press(tab("Done"));
+    await setTextScale(LARGEST_TEXT);
+    const session = inCard(k("a")).getByText("a");
+    expect(style(session.parent!)).toMatchObject({ flexDirection: "row", justifyContent: "space-between" });
+    expect(inCard(k("a")).getByText(/^\d+w$/).parent).toBe(session.parent);
   });
 
   it("orders as one list across Macs, newest first, a tie by the Mac's name, then by key", async () => {
