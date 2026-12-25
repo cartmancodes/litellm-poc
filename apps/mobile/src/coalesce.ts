@@ -2,12 +2,18 @@
 // it takes them (the Fleet's clients have no batch window of their own, `batchMs: 0`, so a frame
 // waits for this window only), and this sits between them and the store. A batch commits at once
 // when no commit happened in the last 50 ms; otherwise it waits for the 50 ms mark, and every Mac
-// that has one waiting goes into that one commit, in the order they first arrived. No React here.
+// that has one waiting goes into that one commit, in the order they first arrived. An approval
+// being raised is someone's to answer and does not wait for the mark: it commits at once, with
+// everything waiting before it, at most once per 50 ms (a replayed journal can hold many). No
+// React here.
 import type { BatchItem } from "./client/HubClient";
 import { timeoutSchedule, type Schedule } from "./util/schedule";
 
-/** The least time between two commits. */
+/** The least time between two commits, but for one that brings an approval. */
 export const COALESCE_MS = 50;
+
+/** An approval being raised: the frame someone waits on. */
+const raises = (frame: BatchItem): boolean => frame.type === "event" && frame.event.type === "approval";
 
 /** One Mac's frames, its sessions already keyed by it. */
 export interface Batch {
@@ -70,6 +76,8 @@ export function createCoalescer(commit: (batches: Batch[]) => (string[] | null)[
   /** By feed (its sink), or by Mac for pushes that name none; in the order they first came. */
   const waiting = new Map<Sink | string, Waiting>();
   let last = -Infinity;
+  /** When an approval last cut the wait. */
+  let raised = -Infinity;
   let cancel: (() => void) | null = null;
 
   const run = () => {
@@ -99,6 +107,11 @@ export function createCoalescer(commit: (batches: Batch[]) => (string[] | null)[
       const w = waiting.get(tag);
       if (w) for (const f of frames) w.frames.push(f);
       else waiting.set(tag, { mac, frames: frames.slice(), sink });
+      if (frames.some(raises) && now() - raised >= COALESCE_MS) {
+        raised = now();
+        run();
+        return;
+      }
       if (cancel) return;
       const wait = last + COALESCE_MS - now();
       if (wait <= 0) run();

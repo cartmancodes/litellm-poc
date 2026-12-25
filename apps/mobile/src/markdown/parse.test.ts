@@ -160,3 +160,34 @@ describe("markdown_is_inert", () => {
     });
   });
 });
+
+describe("a long text's kept start", () => {
+  const { clearStarts, inline, inlineWhole, keptOf } = jest.requireActual<typeof import("./parse")>("./parse");
+  // Words, and every mark that opens or closes something, some never closed.
+  const WORDS = ["[earlier output is on the Mac]\n", "[x](y ", "[x]( ", "[x] ", "[x]", "word ", "more words ", "**bold** ", "*soft* ", "`code` ", "[a link](https://x.y/z) ", "_under_ ", "**open ", "close** ", "` ", "[ ", "] ", "( ", "\\* ", "snake_case ", "a * b ", "*", "_", "`", "\n", "  "];
+
+  it("keeps a start past a closed bracket, like the line over a reply whose start was cut", () => {
+    clearStarts();
+    let text = "[earlier output is on the Mac]\n";
+    for (let k = 0; k < 400; k++) text += `chunk ${k} streamed text `;
+    inline(text);
+    const spans = inline((text += "more "));
+    expect(spans).toEqual(inlineWhole(text));
+    expect(spans).toHaveLength(1);
+    expect(keptOf(text)).toBeGreaterThan(text.length - 2_048);
+  });
+
+  it("gives the spans of the whole text, chunk after chunk, whatever the text holds", () => {
+    let seed = 7;
+    const next = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648);
+    for (let run = 0; run < 6; run++) {
+      clearStarts();
+      let text = "";
+      for (let k = 0; k < 1_500; k++) {
+        // Mostly plain words, so that starts get kept; marks now and then.
+        text += next() % 10 < 7 ? `w${k} streamed text ` : (WORDS[next() % WORDS.length] ?? "");
+        if (k % 7 === 0) expect(inline(text)).toEqual(inlineWhole(text));
+      }
+    }
+  });
+});

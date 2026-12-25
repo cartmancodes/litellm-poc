@@ -499,20 +499,29 @@ workspace. Tick each one on each phone.
   (`useSettings`), and a write that goes through updates it (`src/persist.ts`).
 - A reply is Markdown, whether it is streaming or done. A streaming reply keeps the blocks before
   its last whole one and parses only what came since, so a chunk costs the same however long the
-  reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
+  reply is. Within a long paragraph, the spans of a start that nothing after it can change are
+  kept, and only the rest is parsed again. The newest blocks of a streaming reply are drawn in
+  pieces of 1 to 2 K characters (a paragraph or quote cut after a line break, else after a space;
+  a code block likewise), so a chunk lays out and draws its last piece, not a whole block of up
+  to 80 KB; once the reply is done each block is one text again (a code block copies whole). A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
   clears.
 - A reply draws its newest 400 blocks, under "N earlier blocks of this reply are on the Mac".
+  The phone keeps the last 64 KiB of a reply; N counts the blocks it let go of too (not those of
+  the start of one text record longer than 256 K characters, which is never scanned).
 - A tool call costs a fixed 256 bytes toward the memory limits, even when its strings are empty.
   A tools entry holds 500 calls, then "N more calls on the Mac". An end finds its call by id.
 - Each Mac's client hands its frames on as they come (`batchMs: 0`; a client alone batches every
   50 ms), and every Mac's frames go into one store commit at most every 50 ms, so a frame waits
-  for that one window only; the store applies them in one `set`, and every part a batch did
+  for that one window only; an approval being raised does not wait for it, and commits at once
+  (at most once per 50 ms). The store applies them in one `set`, and every part a batch did
   not change keeps its identity, so a screen that selects narrowly does not draw for another
   session's output.
 - Each Mac's sessions list is whole, at most 200 rows in 96 KiB, at most four a second (see [what
   the phone is sent](../../docs/remote-control.md#what-the-phone-is-sent)). The store cleans only
   the last list of a Mac's batch, and a row the hub left a field out of keeps the approval's gist
   it had while the count says it still waits.
+- A transcript keeps its newest 1,000 entries, in at most 4 MiB; over the oldest one kept it says
+  "N earlier entries of this session are on the Mac".
 - The phone keeps the transcripts of the 4 sessions you looked at last. Opening another one
   replays it from the Mac.
 - The timed budgets are held by `npm run perf`, which runs the `*.timing.ts` files one at a time so

@@ -15,7 +15,7 @@ import { FIRST_WAITING } from "../../src/firstPrompt";
 import { useFollow } from "../../src/hooks/useFollow";
 import { useGoBack } from "../../src/hooks/useGoBack";
 import { useMac } from "../../src/fleet";
-import type { Entry } from "../../src/model/transcript";
+import { entriesBefore, type Entry } from "../../src/model/transcript";
 import { useSend } from "../../src/send";
 import { engineModel, headEngine, headMode, headModel, nowLine, type SessionHead } from "../../src/conversationWords";
 import { useLastWorkspace, usePushOnce, useSessionKey, useWatchSession } from "../../src/sessionLifecycle";
@@ -62,6 +62,7 @@ export default function Session() {
   const focused = useIsFocused();
   const info = useSessionInfo(id);
   const entries = useEntries(id);
+  const earlier = entriesBefore(entries);
   const state = useSessionState(id);
   const status = useSessionStatus(id);
   // A route id that is not a key names no session on any Mac: the screen shows it gone, and has
@@ -160,8 +161,8 @@ export default function Session() {
   const model = headModel(catalog, head);
   const modes = catalog?.modes ?? null;
   const transcriptHeader = useMemo(
-    () => <TranscriptHeader pose={pose} phase={phase} mode={mode} engineModel={line} workspace={workspace ?? ""} mac={mac} size={size} />,
-    [pose, phase, mode, line, workspace, mac, size],
+    () => <TranscriptHeader pose={pose} phase={phase} mode={mode} engineModel={line} workspace={workspace ?? ""} mac={mac} size={size} earlier={earlier} />,
+    [pose, phase, mode, line, workspace, mac, size, earlier],
   );
   // Where the screen's body starts in the window: the keyboard's offset, and the prompt line's.
   const [offset, setOffset] = useState(0);
