@@ -11,6 +11,7 @@ import Session from "../../app/session/[id]";
 import { hear, launch, pairedStorage, type Rig } from "../testing/screenRig";
 import type { CatalogInfo, RecentInfo, RefusalCode } from "../protocol";
 import { FIRST_WAITING, FIRST_WAIT_MS } from "../firstPrompt";
+import { NO_MODELS } from "../recent";
 import { STARTED_TOAST } from "../start";
 import { octetStore } from "../store";
 import { hideToast, toastStore } from "../toast";
@@ -86,11 +87,11 @@ const write = async (text: string) => {
 const chip = (name: RegExp) => screen.getByRole("button", { name });
 const start = () => press("Start session");
 const typed = () => screen.queryByLabelText("Type full access to confirm");
-const FULL = /^Mode/;
+const FULL = /^Mode /;
 
 describe("New session", () => {
   describe("the screen", () => {
-    it("has Cancel, a title, Start, a field and four chips, and no drawer", async () => {
+    it("has Cancel, a title, Start, a field and five chips, and no drawer", async () => {
       await open();
       expect(screen.getByText("New session")).toBeTruthy();
       expect(button("Cancel")).toBeTruthy();
@@ -99,14 +100,15 @@ describe("New session", () => {
       expect(field().props.placeholder).toBe("What should the agent do?");
       expect(chip(/^Mac/)).toBeTruthy();
       expect(chip(/^Folder/)).toBeTruthy();
-      expect(chip(/^Engine and model/)).toBeTruthy();
-      expect(chip(/^Mode/)).toBeTruthy();
+      expect(chip(/^Engine/)).toBeTruthy();
+      expect(chip(/^Model/)).toBeTruthy();
+      expect(chip(/^Mode /)).toBeTruthy();
       expect(screen.queryByTestId("drawer")).toBeNull();
     });
 
     it("sizes every pressable to 44 pt and puts the hub's strings in Text", async () => {
       await open();
-      for (const b of [button("Cancel"), button("Start session"), chip(/^Mac/), chip(/^Folder/), chip(/^Engine and model/), chip(/^Mode/)]) {
+      for (const b of [button("Cancel"), button("Start session"), chip(/^Mac/), chip(/^Folder/), chip(/^Engine/), chip(/^Model/), chip(/^Mode /)]) {
         const s = StyleSheet.flatten(b?.props.style);
         expect(Number(s.minHeight ?? s.height)).toBeGreaterThanOrEqual(44);
       }
@@ -224,17 +226,61 @@ describe("New session", () => {
       expect(chip(/^Folder/).props.accessibilityLabel).toBe("Folder none");
     });
 
-    it("the engine chip cycles claude and codex with each engine's first model, or default", async () => {
+    it("the engine chip cycles the engines, each at its default model", async () => {
       const rig = await open();
-      expect(chip(/^Engine and model/).props.accessibilityLabel).toBe("Engine and model claude / default");
+      expect(chip(/^Engine/).props.accessibilityLabel).toBe("Engine claude");
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model default model");
       await hearCatalog(rig);
-      expect(chip(/^Engine and model/).props.accessibilityLabel).toBe("Engine and model claude / Sonnet");
-      await press(/^Engine and model/);
-      expect(chip(/^Engine and model/).props.accessibilityLabel).toBe("Engine and model codex / GPT");
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model default model"); // the engine's own default comes first
+      await press(/^Engine/);
+      expect(chip(/^Engine/).props.accessibilityLabel).toBe("Engine codex");
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model default model");
+      await write("go");
+      await start();
+      expect(starts(rig)[0]).toMatchObject({ engine: "codex" });
+      expect(starts(rig)[0]).not.toHaveProperty("model");
+      await press(/^Engine/); // locked: ignored while a start is out
+    });
+
+    it("the model chip cycles the engine's default and then the catalog's models of that engine, and Start sends it", async () => {
+      const rig = await open();
+      await hearCatalog(rig, [{ engine: "claude", selection: "default", name: "Default (recommended)", id: "claude-opus-5" }, ...MODELS]);
+      const label = () => chip(/^Model/).props.accessibilityLabel;
+      const seen = [label()];
+      for (let i = 0; i < 3; i++) {
+        await press(/^Model/);
+        seen.push(label());
+      }
+      // "default" is the engine's default again: offered once, first.
+      expect(seen).toEqual(["Model default model", "Model Sonnet", "Model Opus", "Model default model"]);
+      await press(/^Model/);
+      await press(/^Model/); // Opus
+      await write("go");
+      await start();
+      expect(starts(rig)[0]).toMatchObject({ engine: "claude", model: "opus" });
+    });
+
+    it("a change of engine takes the model back to the default", async () => {
+      const rig = await open();
+      await hearCatalog(rig);
+      await press(/^Model/); // Sonnet
+      await press(/^Engine/); // codex
+      await press(/^Engine/); // opencode …
+      while (chip(/^Engine/).props.accessibilityLabel !== "Engine claude") await press(/^Engine/);
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model default model");
+      await press(/^Engine/); // codex
+      await press(/^Model/);
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model GPT");
       await write("go");
       await start();
       expect(starts(rig)[0]).toMatchObject({ engine: "codex", model: "gpt" });
-      await press(/^Engine and model/); // locked: ignored while a start is out
+    });
+
+    it("with no models listed for the engine the model chip says so and stays on the default", async () => {
+      await open();
+      await press(/^Model/);
+      expect(chip(/^Model/).props.accessibilityLabel).toBe("Model default model");
+      expect(toastStore.getState().toast?.text).toBe(NO_MODELS);
     });
 
     it("sends no model when the catalog has none for the engine", async () => {
@@ -248,7 +294,7 @@ describe("New session", () => {
 
     it("the mode chip starts at default mode and a default Start sends no mode", async () => {
       const rig = await open();
-      expect(chip(/^Mode/).props.accessibilityLabel).toBe("Mode default mode");
+      expect(chip(/^Mode /).props.accessibilityLabel).toBe("Mode default mode");
       await write("go");
       await start();
       expect(starts(rig)[0]).not.toHaveProperty("mode");
@@ -257,15 +303,15 @@ describe("New session", () => {
 
     it("the mode chip cycles default, ask, accept-edits, auto and back, and Start sends it", async () => {
       const rig = await open();
-      const label = () => chip(/^Mode/).props.accessibilityLabel;
+      const label = () => chip(/^Mode /).props.accessibilityLabel;
       const seen = [label()];
       for (let i = 0; i < 4; i++) {
-        await press(/^Mode/);
+        await press(/^Mode /);
         seen.push(label());
       }
       expect(seen).toEqual(["Mode default mode", "Mode ask", "Mode accept-edits", "Mode auto", "Mode default mode"]);
-      await press(/^Mode/); // ask
-      await press(/^Mode/); // accept-edits
+      await press(/^Mode /); // ask
+      await press(/^Mode /); // accept-edits
       await write("go");
       await start();
       expect(starts(rig)[0]).toMatchObject({ mode: "accept-edits" });
@@ -275,8 +321,8 @@ describe("New session", () => {
     it("a tap never reaches full access, however many cycle", async () => {
       const rig = await open();
       for (let i = 0; i < 9; i++) {
-        await press(/^Mode/);
-        expect(chip(/^Mode/).props.accessibilityLabel).not.toBe("Mode full access");
+        await press(/^Mode /);
+        expect(chip(/^Mode /).props.accessibilityLabel).not.toBe("Mode full access");
       }
       await write("go");
       await start();
@@ -671,7 +717,7 @@ describe("New session", () => {
     it("a long press asks for Face ID, then the exact words, then sends with confirm", async () => {
       const rig = await open();
       await write("clean it up");
-      await press(/^Mode/); // a plain tap asks nothing
+      await press(/^Mode /); // a plain tap asks nothing
       expect(auth.authenticateAsync).not.toHaveBeenCalled();
       await arm();
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(1);
@@ -698,7 +744,7 @@ describe("New session", () => {
       const rig = await open();
       await arm();
       expect(typed()).toBeNull();
-      expect(chip(/^Mode/).props.accessibilityLabel).toBe("Mode default mode");
+      expect(chip(/^Mode /).props.accessibilityLabel).toBe("Mode default mode");
       expect(starts(rig)).toHaveLength(0);
     });
 
@@ -738,15 +784,15 @@ describe("New session", () => {
       await arm();
       await press("Cancel full access");
       expect(typed()).toBeNull();
-      expect(chip(/^Mode/).props.accessibilityLabel).toBe("Mode default mode");
-      for (const change of [/^Mode/, /^Folder/, /^Engine and model/]) {
+      expect(chip(/^Mode /).props.accessibilityLabel).toBe("Mode default mode");
+      for (const change of [/^Mode /, /^Folder/, /^Engine/, /^Model/]) {
         await arm();
         expect(typed()).toBeTruthy();
         await press(change);
         expect(typed()).toBeNull();
       }
       expect(starts(rig)).toHaveLength(0);
-      expect(auth.authenticateAsync).toHaveBeenCalledTimes(4);
+      expect(auth.authenticateAsync).toHaveBeenCalledTimes(5);
     });
 
     it("disarms when the armed workspace leaves the list: it never falls back to another one", async () => {
@@ -780,7 +826,7 @@ describe("New session", () => {
       await refuse(rig, "start", "Full access is off on this Mac", "not_allowed");
       expect(screen.getByText("Full access is off on this Mac")).toBeTruthy();
       expect(typed()).toBeNull();
-      expect(chip(/^Mode/).props.accessibilityLabel).toBe("Mode default mode");
+      expect(chip(/^Mode /).props.accessibilityLabel).toBe("Mode default mode");
       await arm();
       expect(auth.authenticateAsync).toHaveBeenCalledTimes(2);
       expect((typed() as never as { props: { value: string } }).props.value).toBe("");

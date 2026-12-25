@@ -108,3 +108,12 @@ export function mergeRecent(
   }
   return all.sort((a, b) => (b.started || 0) - (a.started || 0) || byText(a.macName, b.macName) || byText(recentKey(a), recentKey(b)));
 }
+
+/** Said when the Mac has listed no models for the engine yet. */
+export const NO_MODELS = "No models listed yet: the Mac lists them once one of its sessions is running.";
+
+/** The models a new session of `engine` may be started with, after the engine's own default
+ * (which is no model sent): `modelsFor`, less a model that is that default by name ("default"). */
+export function startModels(catalogs: readonly CatalogInfo[], engine: Engine): ModelInfo[] {
+  return modelsFor(catalogs, engine).filter((m) => m.selection !== "default");
+}

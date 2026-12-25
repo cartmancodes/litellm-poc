@@ -16,7 +16,8 @@ import { PLAIN_MODES, STARTABLE_ENGINES } from "../src/model/enums";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { isSlash, SLASH_NOTE, TOO_LONG, tooLong } from "../src/prompt";
 import type { Engine, Mode } from "../src/protocol";
-import { modelsFor } from "../src/recent";
+import { keyOfModel } from "../src/catalog";
+import { NO_MODELS, startModels } from "../src/recent";
 import { sessionName } from "../src/sessionWords";
 import { NO_WORKSPACE, useOpenStarted, useStartSession, useWorkspaceChoices, type StartBody } from "../src/start";
 import { octetStore, useCatalogs, useLinkState, useReadyMacs, useTried } from "../src/store";
@@ -73,6 +74,8 @@ export default function NewSession() {
   const { choices: workspaces, loaded: foldersLoaded } = useWorkspaceChoices(targetId);
   const [text, setText] = useState("");
   const [engine, setEngine] = useState<Engine>("claude");
+  // The model chosen for it (`keyOfModel`); null for the engine's own default.
+  const [modelKey, setModelKey] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   // The prompt to send when the session shows: what the user started with.
@@ -112,7 +115,9 @@ export default function NewSession() {
   // What will be sent: a workspace that has left the list is replaced by the first, and the
   // full-access approval goes with it (it is part of its key).
   const workspace = folder !== null && workspaces.includes(folder) ? folder : (workspaces[0] ?? null);
-  const model = modelsFor(catalogs, engine)[0] ?? null;
+  // A chosen model that has left the catalogs is the default again.
+  const models = useMemo(() => startModels(catalogs, engine), [catalogs, engine]);
+  const model = models.find((m) => keyOfModel(m) === modelKey) ?? null;
   const selection = model?.selection ?? null;
 
   const full = useFullAccessArm({
@@ -199,10 +204,22 @@ export default function NewSession() {
     const at = workspace === null ? -1 : workspaces.indexOf(workspace);
     setFolder(workspaces[(at + 1) % workspaces.length] ?? null);
   }, [workspaces, workspace, disarm, foldersLoaded]);
+  // Another engine starts at its own default model.
   const onEngine = useCallback(() => {
     disarm();
+    setModelKey(null);
     setEngine((e) => STARTABLE_ENGINES[(STARTABLE_ENGINES.indexOf(e) + 1) % STARTABLE_ENGINES.length] ?? "claude");
   }, [disarm]);
+  // The engine's default first, then the models its sessions' catalogs offer, in their order.
+  const onModel = useCallback(() => {
+    if (models.length === 0) {
+      showToast(NO_MODELS);
+      return;
+    }
+    disarm();
+    const choices = [null, ...models.map(keyOfModel)];
+    setModelKey(choices[(choices.indexOf(model === null ? null : keyOfModel(model)) + 1) % choices.length] ?? null);
+  }, [models, model, disarm]);
   const onMode = useCallback(() => {
     disarm();
     setMode((m) => MODES[(MODES.indexOf(m) + 1) % MODES.length] ?? null);
@@ -219,7 +236,6 @@ export default function NewSession() {
   // Resume takes New's place, so back from the resumed session (which takes Recent's) is the Inbox.
   const resume = useCallback(() => router.replace("/recent"), [router]);
 
-  const engineModel = `${engine} / ${model?.name ?? "default"}`;
   const reachable = hub === "ready";
   const startOff = locked;
   const hasText = text.trim() !== "";
@@ -274,12 +290,14 @@ export default function NewSession() {
         online={reachable}
         folder={workspace === null ? "" : sessionName(workspace)}
         loading={workspace === null && !foldersLoaded}
-        engineModel={engineModel}
+        engine={engine}
+        model={model?.name ?? "default model"}
         mode={armed ? "full access" : (mode ?? "default mode")}
         fullAccess={armed}
         onMac={onMac}
         onFolder={onFolder}
         onEngine={onEngine}
+        onModel={onModel}
         onMode={onMode}
         onFullAccess={onFullAccess}
       />
