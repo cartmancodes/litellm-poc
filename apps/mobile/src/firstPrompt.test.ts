@@ -118,4 +118,23 @@ describe("sendFirst", () => {
     expect(send).not.toHaveBeenCalled();
     expect(store.getState().drafts.size).toBe(0);
   });
+
+  it("its Mac unpaired while it is offline and the wait paused: the waiter stops, nothing is sent, no timer is left", async () => {
+    list(["s", { phase: "connecting" }]);
+    const send = jest.fn(() => Promise.resolve());
+    const outcome = sendFirst(store, k("s"), "go", send);
+    jest.advanceTimersByTime(FIRST_WAIT_MS / 2);
+    store.getState().setHub(M, "offline");
+    expect(jest.getTimerCount()).toBe(0); // paused
+    store.getState().reset(M);
+    await expect(outcome).resolves.toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+    store.getState().setHub(M, "ready");
+    list(["s", { phase: "idle" }]);
+    jest.advanceTimersByTime(10 * FIRST_WAIT_MS);
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().firsts.size).toBe(0);
+    expect(store.getState().drafts.size).toBe(0);
+  });
 });

@@ -466,7 +466,7 @@ describe("the Inbox", () => {
     });
   });
 
-  describe("a card that arrives or leaves", () => {
+  describe("a card that arrives on top", () => {
     // FlashList 2 keeps the first visible row in place by default (`maintainVisibleContentPosition`):
     // a card that came on top was scrolled above the list's top edge, out of sight, while the tab
     // and Allow all counted it; one that left kept its gap. jest's FlashList lays nothing out, so

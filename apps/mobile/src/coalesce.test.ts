@@ -193,6 +193,29 @@ describe("the coalescer", () => {
     expect(clock.pending).toBe(0);
   });
 
+  it("commits the first of two approvals 5 ms apart at once and the second at the 50 ms mark, both, in order", () => {
+    const clock = new FakeClock();
+    const t0 = clock.now();
+    const commits: { at: number; seqs: number[] }[] = [];
+    const c = createCoalescer(
+      (list) => {
+        commits.push({ at: clock.now() - t0, seqs: list.flatMap((b) => b.frames).map((f) => (f as { seq: number }).seq) });
+        return list.map(() => []);
+      },
+      { now: clock.now, schedule: clock.schedule },
+    );
+    c.push("m1", [approval("m1/a", 1, 7)]);
+    clock.advance(5);
+    c.push("m1", [approval("m1/a", 2, 8)]);
+    expect(commits).toEqual([{ at: 0, seqs: [1] }]);
+    clock.advance(45);
+    expect(commits).toEqual([
+      { at: 0, seqs: [1] },
+      { at: 50, seqs: [2] },
+    ]);
+    expect(clock.pending).toBe(0);
+  });
+
   it("an approval behind a 100-a-second stream commits at once, with what waited before it; the records still commit once per 50 ms", () => {
     const clock = new FakeClock();
     const t0 = clock.now();
