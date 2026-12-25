@@ -1,5 +1,5 @@
 import { octetStore } from "../store";
-import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, streamBlocks } from "./blocks";
+import { MAX_BLOCKS, PARSE_CACHE_BYTES, cachedBytes, clearParsed, doneBlocks, streamBlocks, wholeBlocks } from "./blocks";
 import { parse } from "./parse";
 import { utf8Length } from "../util/utf8";
 
@@ -193,5 +193,19 @@ describe("a finished reply's blocks", () => {
     // Unpairing (or pairing with another Mac) resets the app's store, which forgets the cache.
     octetStore.getState().reset();
     expect(cachedBytes()).toBe(0);
+  });
+});
+
+describe("the blocks a cut-off start holds whole", () => {
+  it.each([
+    ["", 0],
+    ["one\n\ntwo\n\n", 2], // cut at a block's start
+    ["one\n\ntw", 1], // cut through "two"
+    ["one\n\ntwo\n", 1], // the next line may go on with "two"
+    ["# Title\n\n- a\n- b\n\n", 2],
+    ["one\n\n```\ncode\n\nmore", 1], // a fence still open goes on past the cut
+    ["```\ncode\n```\n\n", 1],
+  ])("%j holds %i", (text, n) => {
+    expect(wholeBlocks(text)).toBe(n);
   });
 });

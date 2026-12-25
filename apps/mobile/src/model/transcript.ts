@@ -1,6 +1,7 @@
 // The transcript, built the way the TUI builds it (crates/octet-tui/src/app.rs: `App::event`,
 // `tool`, `add`, `trim`, `calls_over`). Plain TypeScript, pure, with structural sharing: an
 // event yields a new `Transcript` whose unchanged entries are the very same objects.
+import { wholeBlocks } from "../markdown/blocks";
 import type { HookData, KnownJournalEvent, ToolData, ToolPhase } from "../protocol";
 import { utf8Length } from "../util/utf8";
 import { EARLIER, EARLIER_BYTES, TEXT, clip, fit, sanitize, tailStart, type Clipped, type Esc } from "./text";
@@ -11,7 +12,8 @@ export { EARLIER };
 
 export type Entry =
   | { kind: "user"; key: string; text: string }
-  | { kind: "reply"; key: string; text: string; done: boolean }
+  /** `cut`: blocks of the reply's start the phone let go of (the Mac has them), none when absent. */
+  | { kind: "reply"; key: string; text: string; done: boolean; cut?: number }
   /** `more`: calls past `MAX_CALLS` this entry does not hold; only the Mac has them. */
   | { kind: "tools"; key: string; calls: ToolCall[]; over: boolean; more?: number }
   | { kind: "note" | "error"; key: string; text: string };
@@ -84,6 +86,9 @@ const NAME_BYTES = 256;
 const TARGET_BYTES = 4 * 1024;
 /** A text record is cut to its last 4 × `BLOCK_BYTES` characters before it is scanned. */
 const NOTE_BYTES = 8 * 1024;
+
+/** A reply's text without the line that says its start was dropped. */
+const bodyOf = (text: string): string => (text.startsWith(EARLIER) ? text.slice(EARLIER.length) : text);
 
 const callBytes = (c: ToolCall): number => CALL_BYTES + utf8Length(c.name) + utf8Length(c.target) + utf8Length(c.detail);
 
@@ -291,34 +296,40 @@ export class TranscriptDraft {
     let addBytes = utf8Length(body);
     const reply = this.openReply();
     if (cut || addBytes > BLOCK_BYTES) {
-      // The chunk alone outgrows a reply: its end is the reply's end.
+      // The chunk alone outgrows a reply: its end is the reply's end. The reply so far and the
+      // chunk's start go, and their blocks are counted (not the start of a record too long to
+      // scan, which is never looked at).
       const tail = tailStart(add, BLOCK_BYTES);
+      const gone = (reply ? bodyOf(reply.text) : "") + add.slice(0, tail.start);
       add = EARLIER + add.slice(tail.start);
       addBytes = EARLIER_BYTES + tail.bytes;
-      this.replace(reply, add, addBytes, this.tail);
+      this.replace(reply, add, addBytes, this.tail, (reply?.cut ?? 0) + wholeBlocks(gone));
       return;
     }
     if (reply) this.replace(reply, reply.text + add, this.tail + addBytes, this.tail);
     else this.replace(null, add, addBytes, 0);
   }
 
-  /** Makes `text` (of `size` bytes) the open reply's, or a new reply's; `old` is what it held. */
-  private replace(reply: (Entry & { kind: "reply" }) | null, text: string, size: number, old: number): void {
+  /** Makes `text` (of `size` bytes) the open reply's, or a new reply's; `old` is what it held,
+   * and `cut` the blocks of its start that went. */
+  private replace(reply: (Entry & { kind: "reply" }) | null, text: string, size: number, old: number, cut = reply?.cut ?? 0): void {
     if (reply === null) {
-      this.push({ kind: "reply", key: this.key(), text, done: false }, size);
+      this.push(cut > 0 ? { kind: "reply", key: this.key(), text, done: false, cut } : { kind: "reply", key: this.key(), text, done: false }, size);
       return;
     }
     let next = text;
     let nextSize = size;
+    let nextCut = cut;
     if (nextSize > BLOCK_BYTES + BLOCK_SLACK) {
-      // Dropped in steps, since each drop makes the reply draw again from its start.
-      const had = next.startsWith(EARLIER);
-      const body = had ? next.slice(EARLIER.length) : next;
+      // Dropped in steps, since each drop makes the reply draw again from its start. The blocks
+      // that went whole are counted; one cut through is counted when the rest of it goes.
+      const body = bodyOf(next);
       const tail = tailStart(body, BLOCK_BYTES);
+      nextCut += wholeBlocks(body.slice(0, tail.start));
       next = EARLIER + body.slice(tail.start);
       nextSize = EARLIER_BYTES + tail.bytes;
     }
-    this.own()[this.entries.length - 1] = { ...reply, text: next };
+    this.own()[this.entries.length - 1] = nextCut > 0 ? { ...reply, text: next, cut: nextCut } : { ...reply, text: next };
     this.bytes += nextSize - old;
     this.tail = nextSize;
     this.trim();

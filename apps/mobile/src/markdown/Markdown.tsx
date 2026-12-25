@@ -109,25 +109,29 @@ const Blocks = memo(function Blocks({ blocks, first, s }: { blocks: Block[]; fir
 
 /**
  * A reply, drawn as the Markdown subset: its newest `MAX_BLOCKS` blocks, under a line saying how
- * many earlier ones are on the Mac. A finished reply is parsed once per text; one `streaming` parses only
+ * many earlier ones are on the Mac (those not drawn, and the `cut` ones the phone no longer has). A finished reply is parsed once per text; one `streaming` parses only
  * what came since its last whole block, so a chunk costs the same however long the reply is.
  */
 export const Markdown = memo(function Markdown({
   text,
   streaming = false,
   size = DEFAULT_SETTINGS.textSize,
+  cut = 0,
 }: {
   text: string;
   streaming?: boolean;
   /** The transcript's text size. */
   size?: TextSize;
+  /** Blocks before `text` that the phone let go of: counted with the ones not drawn. */
+  cut?: number;
 }) {
   const theme = useTheme();
   const s = stylesFor(theme, size);
   const shown = useMemo(() => (streaming ? streamBlocks(text) : doneBlocks(text)), [text, streaming]);
+  const earlier = shown.more + cut;
   return (
     <View style={s.root}>
-      {shown.more > 0 ? <Text style={s.rest}>{earlierBlocks(shown.more)}</Text> : null}
+      {earlier > 0 ? <Text style={s.rest}>{earlierBlocks(earlier)}</Text> : null}
       {/* The start's part is the same array while the start does not move, and the one a stream
           hands to its finished reply: it does not draw again. The second is empty for a reply
           that never streamed, and an empty list draws nothing. */}

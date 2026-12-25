@@ -146,6 +146,13 @@ function cutAt(text: string, from: number): number {
   }
 }
 
+/** How many blocks of `text` end before its end: those of a reply's start that is cut off at
+ * `text`'s end, the last one not counted when what follows goes on with it. */
+export function wholeBlocks(text: string): number {
+  const blocks = parse(text).length;
+  return blocks > 0 && cutAt(text, 0) < text.length ? blocks - 1 : blocks;
+}
+
 /** A streaming reply's blocks. A chunk parses only the text since the reply's last whole block,
  * so it costs the same however long the reply has grown. */
 export function streamBlocks(text: string): Shown {

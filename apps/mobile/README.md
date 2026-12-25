@@ -478,6 +478,8 @@ workspace. Tick each one on each phone.
   reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
   clears.
 - A reply draws its newest 400 blocks, under "N earlier blocks of this reply are on the Mac".
+  The phone keeps the last 64 KiB of a reply; N counts the blocks it let go of too (not those of
+  the start of one text record longer than 256 K characters, which is never scanned).
 - A tool call costs a fixed 256 bytes toward the memory limits, even when its strings are empty.
   A tools entry holds 500 calls, then "N more calls on the Mac". An end finds its call by id.
 - Each Mac's client hands its frames on as they come (`batchMs: 0`; a client alone batches every
