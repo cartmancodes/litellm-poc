@@ -128,7 +128,7 @@ describe("New session", () => {
       expect(look(field())).toMatchObject({ flex: 1, minHeight: expect.any(Number) });
       await setTextScale(LARGEST_TEXT);
       // The title first, whole width; Cancel and Start under it, wrapping if they must.
-      expect(look(header())).toMatchObject({ flexWrap: "wrap" });
+      expect(look(header())).toMatchObject({ flexWrap: "wrap", alignContent: "center" });
       expect(look(screen.getByText("New session"))).toMatchObject({ width: "100%", textAlign: "center" });
       const order = (header() as { children: { props: { accessibilityLabel?: string; children?: unknown } }[] }).children.map(
         (c) => c.props.accessibilityLabel ?? c.props.children,

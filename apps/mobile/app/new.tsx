@@ -331,7 +331,7 @@ function makeStyles(top: number, bottom: number) {
       paddingHorizontal: spacing.md,
     },
     side: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
-    wrap: { flexWrap: "wrap" },
+    wrap: { flexWrap: "wrap", alignContent: "center" },
     title: { fontWeight: "700" },
     titleAlone: { width: "100%", textAlign: "center" },
     // Under the header: the field fills what the chips and Resume leave; once a large text size

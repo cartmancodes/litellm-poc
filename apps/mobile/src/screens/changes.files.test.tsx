@@ -89,7 +89,7 @@ describe("the files", () => {
     const rig = await open();
     await answer(rig, [file("src/app.ts", 3, 1)]);
     const app = within(row("src/app.ts"));
-    expect(look(row("src/app.ts"))).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
+    expect(look(row("src/app.ts"))).toMatchObject({ flexDirection: "row", flexWrap: "wrap", alignContent: "center" });
     // The status letter is at least its 9 pt, as wide as a larger letter needs.
     expect(look(app.getByText("M"))).toMatchObject({ minWidth: 9 });
     expect(look(app.getByText("M")).width).toBeUndefined();

@@ -16,6 +16,7 @@ function makeStyles(theme: Theme) {
       marginHorizontal: layout.side,
       flexDirection: "row",
       flexWrap: "wrap",
+      alignContent: "center",
       alignItems: "center",
       columnGap: spacing.md,
       rowGap: spacing.xs,

@@ -88,7 +88,7 @@ describe("at a large text size", () => {
   it("lets an action row grow with its words, its command going under its name when both do not fit", async () => {
     await open();
     const row = button("Export journal /export")!;
-    expect(look(row)).toMatchObject({ minHeight: 52, flexWrap: "wrap" });
+    expect(look(row)).toMatchObject({ minHeight: 52, flexWrap: "wrap", alignContent: "center" });
     expect(look(row).height).toBeUndefined();
     expect(look(button("Changes")!).height).toBeUndefined();
   });

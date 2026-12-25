@@ -6,7 +6,7 @@ import { radius, spacing } from "../../theme";
 
 export const styles = StyleSheet.create({
   // A row of the card; at a large text size what is on its right wraps under it.
-  row: { minHeight: 44, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
+  row: { minHeight: 44, flexDirection: "row", flexWrap: "wrap", alignContent: "center", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   rule: { borderTopWidth: 1 },
   right: { textAlign: "right" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingVertical: spacing.sm },

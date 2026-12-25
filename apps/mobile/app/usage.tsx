@@ -66,6 +66,7 @@ function makeStyles(theme: Theme) {
       minHeight: 52,
       flexDirection: "row",
       flexWrap: "wrap",
+      alignContent: "center",
       alignItems: "center",
       justifyContent: "space-between",
       columnGap: spacing.md,

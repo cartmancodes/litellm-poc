@@ -235,6 +235,7 @@ describe("the slash menu at a large text size", () => {
     expect(look(model).height).toBeUndefined();
     expect(look(model).minHeight).toBe(44);
     expect(look(model).flexWrap).toBe("wrap");
+    expect(look(model).alignContent).toBe("center");
     const desc = within(model).getByText("Switch model");
     expect(desc.props.numberOfLines).toBeUndefined();
     expect(look(desc).flexBasis).toBe("100%");

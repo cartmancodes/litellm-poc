@@ -58,7 +58,7 @@ function makeSheet(theme: Theme) {
     content: { padding: PAD },
     row: { minHeight: ROW, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
     // At a large text size what a command does (and its value) goes on a line of its own.
-    wrap: { flexWrap: "wrap", paddingVertical: spacing.xs },
+    wrap: { flexWrap: "wrap", alignContent: "center", paddingVertical: spacing.xs },
     own: { flexBasis: "100%" },
     top: { backgroundColor: theme.selected },
     mark: { ...type.body, width: 20, color: theme.accent },
