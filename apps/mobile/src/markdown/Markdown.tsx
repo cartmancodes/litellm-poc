@@ -43,7 +43,8 @@ type Styles = ReturnType<typeof makeStyles>;
 const stylesFor = sizedStyles(makeStyles);
 
 /** What a reply says, at its top, in place of the earlier blocks it does not draw. */
-export const earlierBlocks = (n: number): string => `${n} earlier blocks of this reply are on the Mac`;
+export const earlierBlocks = (n: number): string =>
+  n === 1 ? "1 earlier block of this reply is on the Mac" : `${n} earlier blocks of this reply are on the Mac`;
 
 /** The spans of a block as nested <Text>; a link's URL follows its text, muted. */
 function spans(list: readonly Span[], s: Styles): ReactNode[] {

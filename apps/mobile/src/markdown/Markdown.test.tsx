@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 
 import { dark, light } from "../theme";
 import { clearParsed } from "./blocks";
-import { Markdown } from "./Markdown";
+import { earlierBlocks, Markdown } from "./Markdown";
 import * as parser from "./parse";
 
 type Node = { props: Record<string, unknown>; parent: Node | null };
@@ -80,6 +80,15 @@ describe("markdown_is_inert (drawn)", () => {
     }
     await render(<Markdown text="short" />);
     expect(screen.queryByText(/earlier blocks/)).toBeNull();
+  });
+
+  it("says one earlier block in the singular", async () => {
+    expect(earlierBlocks(1)).toBe("1 earlier block of this reply is on the Mac");
+    expect(earlierBlocks(2)).toBe("2 earlier blocks of this reply are on the Mac");
+    const text = Array.from({ length: 401 }, (_, i) => `para ${i}`).join("\n\n");
+    await render(<Markdown text={text} />);
+    expect(screen.getByText("1 earlier block of this reply is on the Mac")).toBeTruthy();
+    expect(screen.queryByText("para 0")).toBeNull();
   });
 
   it("draws a reply still streaming as Markdown too", async () => {
