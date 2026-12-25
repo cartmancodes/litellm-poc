@@ -39,8 +39,10 @@ const saved = async (): Promise<string> => (await AsyncStorage.getItem(DRAFTS_KE
 /** The app is closed and opened again: the screens go, and so does everything held in memory. */
 async function relaunch(list = [info("a", { phase: "idle" })]): Promise<Rig> {
   await act(async () => screen.unmount());
-  forgetDrafts();
+  // The store emptied first: a reset is an unpairing to the drafts, and one before they are read
+  // keeps the read from bringing them back. A new launch has a new store, and nothing unpaired.
   octetStore.getState().reset();
+  forgetDrafts();
   const again = await launch(list);
   await open(again, "a");
   await feed(again, subscribed(), stateFrame({ phase: "idle" }));
