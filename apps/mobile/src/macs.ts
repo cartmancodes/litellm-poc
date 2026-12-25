@@ -157,5 +157,14 @@ export function machineWords(state: HubState, tried: boolean): "online" | "offli
   return macStatus(state, tried) ?? "online";
 }
 
+/** A letter of a right-to-left script: Hebrew, Arabic, Syriac, Thaana, N'Ko and the rest up to
+ * U+08FF, their presentation forms, and those past the first plane. */
+const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]|[\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
+/** A Mac's name for a line that starts with its ● or ○: a name in a right-to-left script is set
+ * apart (Unicode's first-strong isolate), so the line's direction is not taken from it and the dot
+ * stays before the name. Any other name is left as it is. */
+export const isolateName = (name: string): string => (RTL_LETTER.test(name) ? `\u2068${name}\u2069` : name);
+
 /** The Inbox's header line with several Macs: "2 Macs · 1 online". */
 export const fleetLine = (paired: number, online: number): string => `${paired} Macs · ${online} online`;

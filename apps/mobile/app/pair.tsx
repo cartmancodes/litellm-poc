@@ -9,6 +9,7 @@ import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { NotificationsStep } from "../src/components/NotificationsStep";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { useFleet, useFleetStatus, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/fleet";
+import { isolateName } from "../src/macs";
 import { usePairing } from "../src/pairing";
 import { useLinkState } from "../src/store";
 import { radius, spacing, type, useTheme } from "../src/theme";
@@ -228,7 +229,7 @@ const PairedRow = memo(function PairedRow({ mac, fleet, unpairable }: PairedRowP
   return (
     <View style={[styles.mac, styles.macRow]}>
       <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>
-        {`${online ? "●" : "○"} ${mac.macName}`}
+        {`${online ? "●" : "○"} ${isolateName(mac.macName)}`}
       </Text>
       {unpairable ? <Button label="Unpair" accessibilityLabel={`Unpair ${mac.macName}`} onPress={unpair} /> : null}
     </View>

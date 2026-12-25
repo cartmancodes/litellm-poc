@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { closeDrawer, useDrawerOpen } from "../drawer";
 import { tickAgo, useAgoClock } from "../agoClock";
 import { useMacNames } from "../fleet";
+import { isolateName } from "../macs";
 import { drawerList, drawerSub, type DrawerItem } from "../inbox";
 import { isSessionPath, openSession } from "../navigation";
 import { useLinkState, useSessions } from "../store";
@@ -214,7 +215,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
       several ? null : (
         <Text style={s.group}>
           <Text style={online ? r.accent : r.muted}>{online ? "●" : "○"}</Text>
-          {` ${mac} · ${online ? "online" : "offline"}`}
+          {` ${isolateName(mac)} · ${online ? "online" : "offline"}`}
         </Text>
       ),
     [s, r, online, mac, several],

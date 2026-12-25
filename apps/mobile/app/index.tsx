@@ -13,7 +13,7 @@ import type { HubState } from "../src/client/HubClient";
 import { openDrawer, useDrawerOpen } from "../src/drawer";
 import { useFleetRefresh, useMacNames, useMacs } from "../src/fleet";
 import { inboxOf, type InboxItem } from "../src/inbox";
-import { fleetLine } from "../src/macs";
+import { fleetLine, isolateName } from "../src/macs";
 import { Mascot } from "../src/mascot/Mascot";
 import { openSession } from "../src/navigation";
 import { useSend } from "../src/send";
@@ -164,7 +164,7 @@ export default function Inbox() {
           <Text style={[type.body, styles.bold, { color: theme.fg }]}>Inbox</Text>
           <Text style={[type.label, { color: theme.muted }]}>
             <Text style={{ color: reachable ? theme.accent : theme.muted }}>●</Text>
-            {several ? ` ${fleetLine(names.size, online)}` : ` ${mac} · ${reachable ? "online" : "offline"}`}
+            {several ? ` ${fleetLine(names.size, online)}` : ` ${isolateName(mac)} · ${reachable ? "online" : "offline"}`}
           </Text>
         </View>
         <Button label="+" accessibilityLabel="New session" variant="bare" onPress={openNew} />

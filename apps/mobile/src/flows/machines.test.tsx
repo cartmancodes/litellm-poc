@@ -13,6 +13,7 @@ import Settings from "../../app/settings";
 import Usage from "../../app/usage";
 import { channelOf } from "../testing/fakes";
 import { tokenKeyOf } from "../fleet";
+import { openDrawer } from "../drawer";
 import { keyOf } from "../macs";
 import { loadSettings } from "../persist";
 import { MACS, hearOn, launchMacs, mount, pairedMacs, socketTo, type Rig } from "../testing/screenRig";
@@ -80,6 +81,19 @@ describe("Settings › Machines", () => {
     expect(screen.queryByLabelText("New name for mini")).toBeNull();
     expect(rig.hub.snapshot().macs.map((m) => m.macName)).toEqual(["studio", "Mac mini"]);
     expect((await loadSettings()).pairings.map((p) => p.macName)).toEqual(["studio", "Mac mini"]);
+  });
+
+  it("draws a right-to-left name set apart, with its ● before it, in Settings and the drawer", async () => {
+    await pairedMacs(2);
+    await openSettings(await launchMacs("/", ROUTES, { studio: [], mini: [] }));
+    await fireEvent.press(row(MINI.id).getByRole("button", { name: "Rename mini" }));
+    await fireEvent.changeText(screen.getByLabelText("New name for mini"), "ماك المكتب");
+    await fireEvent.press(row(MINI.id).getByRole("button", { name: "Save the name" }));
+    await flush();
+    // First-strong isolates: the line's direction is not taken from the name.
+    expect(row(MINI.id).getByText("● \u2068ماك المكتب\u2069")).toBeTruthy();
+    await act(async () => openDrawer());
+    expect(screen.getAllByText("● \u2068ماك المكتب\u2069").map((node) => node.props.testID)).toContain(`drawer-mac-${MINI.id}`);
   });
 
   it("an empty name can't be saved, and Cancel keeps the name", async () => {

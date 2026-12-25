@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text } from "react-native";
 
 import { useMac } from "../fleet";
 import { drawerRowLabel, type DrawerRow } from "../inbox";
-import { macStatus } from "../macs";
+import { isolateName, macStatus } from "../macs";
 import { useLinkState, useTried } from "../store";
 import { radius, spacing, themed, type, type Theme } from "../theme";
 
@@ -112,7 +112,7 @@ export const MacHeader = memo(function MacHeader({ mac }: { mac: string }) {
   return (
     <Text testID={`drawer-mac-${mac}`} accessibilityRole="header" style={s.macHead}>
       <Text style={online ? s.accent : s.muted}>{online ? "●" : "○"}</Text>
-      {word === null ? ` ${info.macName}` : ` ${info.macName} · ${word}`}
+      {word === null ? ` ${isolateName(info.macName)}` : ` ${isolateName(info.macName)} · ${word}`}
     </Text>
   );
 });
