@@ -18,7 +18,7 @@ import { Mascot } from "../src/mascot/Mascot";
 import { openSession } from "../src/navigation";
 import { useSend } from "../src/send";
 import { octetStore, useConnecting, useListed, useReadyMacs, useSessions } from "../src/store";
-import { layout, spacing, type, useTheme } from "../src/theme";
+import { CHROME_SCALE, layout, spacing, type, useTheme } from "../src/theme";
 import { BAR_GAP, BAR_HEIGHT, Button, Segmented } from "../src/ui";
 
 /** The mascot is drawn at one whole multiple of its 59-unit width. */
@@ -159,7 +159,7 @@ export default function Inbox() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Button label="☰" accessibilityLabel="Menu" variant="bare" onPress={openMenu} />
+        <Button label="☰" accessibilityLabel="Menu" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={openMenu} />
         <View style={styles.title}>
           <Text style={[type.body, styles.bold, { color: theme.fg }]}>Inbox</Text>
           <Text style={[type.label, { color: theme.muted }]}>
@@ -167,7 +167,7 @@ export default function Inbox() {
             {several ? ` ${fleetLine(names.size, online)}` : ` ${isolateName(mac)} · ${reachable ? "online" : "offline"}`}
           </Text>
         </View>
-        <Button label="+" accessibilityLabel="New session" variant="bare" onPress={openNew} />
+        <Button label="+" accessibilityLabel="New session" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={openNew} />
       </View>
       <DevBuildBanner inset />
       <HubBanner state={bannerState} announce={focused} several={several} notices />

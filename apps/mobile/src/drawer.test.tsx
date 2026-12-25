@@ -12,7 +12,7 @@ import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
 import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
 import { TOKEN_KEY } from "./fleet";
-import { dark, light } from "./theme";
+import { CHROME_SCALE, dark, light } from "./theme";
 import { k, sessionPath } from "./testing/keys";
 import { gist, info, waiting } from "./testing/builders";
 
@@ -267,6 +267,17 @@ describe("the drawer", () => {
       expect(inDrawer().getByText("2 need you · 1 running")).toBeTruthy();
       const inbox = inDrawer().getByRole("button", { name: /^Inbox/ });
       expect(within(inbox).getByText("2")).toBeTruthy();
+    });
+
+    it("keeps + inside its 44 pt circle at a large text size, and grows the badge to its count", async () => {
+      await open([waiting("a", gist(1))]);
+      await openFromMenu();
+      const plus = inDrawer().getByRole("button", { name: "New session" });
+      expect(within(plus).getByText("+").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+      const badge = style(inDrawer().getByTestId("drawer-badge"));
+      expect(badge.height).toBeUndefined();
+      expect(badge.minHeight).toBe(24);
+      expect(within(inDrawer().getByTestId("drawer-badge")).getByText("1").props.maxFontSizeMultiplier).toBeUndefined();
     });
 
     it("says just how many run, and shows no badge, when nothing needs you", async () => {

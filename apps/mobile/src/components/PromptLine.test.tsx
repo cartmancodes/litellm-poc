@@ -14,7 +14,7 @@ import { octetStore } from "../store";
 import { applyM, k } from "../testing/keys";
 import { dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
-import { disabled, flush } from "../testing/ui";
+import { LARGEST_TEXT, disabled, flush, setTextScale } from "../testing/ui";
 import { JUST_APPEARED, PROMPT_LINES, PROMPT_MAX_HEIGHT, PROMPT_PAD } from "./PromptLine";
 import { APPROVAL_DEMO, PLACEHOLDER, isSlash } from "../prompt";
 
@@ -681,5 +681,14 @@ describe("the prompt line", () => {
       expect(input().props.value).toBe("");
       expect(octetStore.getState().drafts.get("other")).toBe("not mine");
     });
+  });
+
+  it("still grows to 4 lines of the larger text at a large text size", async () => {
+    await render(controls(rig().send));
+    await setTextScale(LARGEST_TEXT);
+    const style = StyleSheet.flatten(input().props.style) as { maxHeight?: number; lineHeight?: number; minHeight?: number };
+    const line = (style.lineHeight ?? 0) * LARGEST_TEXT;
+    expect(style.maxHeight).toBeCloseTo(PROMPT_LINES * line + 2 * PROMPT_PAD);
+    expect(style.minHeight).toBeCloseTo(line + 2 * PROMPT_PAD);
   });
 });

@@ -568,3 +568,14 @@ describe("full access from the menu", () => {
     });
   });
 });
+
+describe("the model and mode menu at a large text size", () => {
+  it("wraps a model's name rather than cutting it", async () => {
+    await hear(CATALOG);
+    await render(header(rig()));
+    await openMenu();
+    const menu = within(screen.getByTestId("menu-panel"));
+    for (const name of ["Opus", "GPT", "Haiku"]) expect(menu.getByText(name).props.numberOfLines).toBeUndefined();
+  });
+});
+

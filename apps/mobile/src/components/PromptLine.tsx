@@ -6,7 +6,7 @@ import { lightTap } from "../haptics";
 import type { CommandName, Engine, Mode, Phase } from "../protocol";
 import { shortId } from "../conversationWords";
 import { octetStore, useDraft } from "../store";
-import { dim, radius, spacing, themed, type, useTheme, type Theme } from "../theme";
+import { dim, radius, spacing, themed, type, useFontScale, useTheme, type Theme } from "../theme";
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "../deskCommand";
 import { draftOf, keepDraft, subscribeDrafts } from "../drafts";
@@ -26,6 +26,12 @@ export const PROMPT_LINES = 4;
 /** The field's room above and below its text: one line of it is 44 pt tall. */
 export const PROMPT_PAD = 12;
 export const PROMPT_MAX_HEIGHT = PROMPT_LINES * type.body.lineHeight + 2 * PROMPT_PAD;
+/** The field's least and most height at a text size (`useFontScale`), so a larger size still
+ * shows one whole line, and grows to 4, before it scrolls. */
+const fieldHeights = (scale: number) => ({
+  minHeight: scale * type.body.lineHeight + 2 * PROMPT_PAD,
+  maxHeight: scale * PROMPT_LINES * type.body.lineHeight + 2 * PROMPT_PAD,
+});
 
 /** The hub's `command` name of each slash row that runs a desk handler (/new, which asks first,
  * goes through `startFresh`). */
@@ -62,8 +68,6 @@ function makeSheet(theme: Theme) {
       ...type.body,
       flex: 1,
       minWidth: 0,
-      minHeight: type.body.lineHeight + 2 * PROMPT_PAD,
-      maxHeight: PROMPT_MAX_HEIGHT,
       paddingTop: PROMPT_PAD,
       paddingBottom: PROMPT_PAD,
       textAlignVertical: "top",
@@ -129,6 +133,8 @@ export const PromptLine = memo(function PromptLine({
 }: PromptLineProps) {
   const theme = useTheme();
   const s = useStyles();
+  const scale = useFontScale();
+  const inputStyle = useMemo(() => [s.input, fieldHeights(scale)], [s.input, scale]);
   const field = useRef<TextInput>(null);
   // What the field held when this session's conversation was last open, or before the app closed.
   const [text, setText] = useState(() => draftOf(session));
@@ -402,7 +408,7 @@ export const PromptLine = memo(function PromptLine({
           scrollEnabled
           submitBehavior="submit"
           returnKeyType="send"
-          style={s.input}
+          style={inputStyle}
         />
       </View>
       {asking ? <FreshConfirm offline={offline} onStart={startFresh} onCancel={cancelFresh} /> : null}

@@ -12,7 +12,7 @@ import { dark, light } from "../theme";
 import { usePermission } from "../permission";
 import { PermissionCard, SHORTENED } from "./PermissionCard";
 import { approval, rig } from "../testing/controlsRig";
-import { disabled, flush } from "../testing/ui";
+import { LARGEST_TEXT, disabled, flush, setTextScale } from "../testing/ui";
 
 interface CardProps {
   approvals: PendingApproval[];
@@ -675,3 +675,37 @@ describe("what Allow runs is never out of sight", () => {
     expect(screen.getByText("kill 1 22")).toBeTruthy();
   });
 });
+
+describe("the Permission card at a large text size", () => {
+  const look = (node: { props: { style?: unknown } }) =>
+    StyleSheet.flatten(node.props.style as never) as { [k: string]: unknown };
+
+  it("keeps its notch over its border, out of the rows, and its labels and buttons whole", async () => {
+    const a = approval(7, { action: "Bash", command: "cargo fmt", files: ["a.rs"], cwd: "/w", scope: "this command once" });
+    await render(<Card approvals={[a]} send={rig().send} />);
+    await setTextScale(LARGEST_TEXT);
+    const notch = screen.getByText("Permission required #7");
+    // In the flow, over the card's top border, not lying on what the card holds.
+    expect(look(notch).position).toBeUndefined();
+    const half = (20 / 2) * LARGEST_TEXT;
+    expect(look(notch).marginTop).toBeCloseTo(1 - half);
+    expect(look(screen.getByTestId("permission-card")).paddingTop).toBeCloseTo(half + 6);
+    // A label is never narrower than its word: a row puts its value under it when both do not fit.
+    const label = look(within(screen.getByTestId("permission-REASON")).getByText("REASON"));
+    expect(label.width).toBeUndefined();
+    expect(label.minWidth).toBe(64);
+    expect(look(screen.getByTestId("permission-REASON")).flexWrap).toBe("wrap");
+    // Allow and Deny are stacked, each at least 44 pt and grown to its label.
+    expect(look(allow()).height).toBeUndefined();
+    expect(look(allow()).minHeight).toBe(44);
+    expect(look(allow().parent!).flexDirection).toBe("column");
+  });
+
+  it("looks as it did at the default size", async () => {
+    await render(<Card approvals={[approval(7)]} send={rig().send} />);
+    expect(look(screen.getByText("Permission required #7")).marginTop).toBe(1 - 10);
+    expect(look(screen.getByTestId("permission-card")).paddingTop).toBe(16);
+    expect(look(allow().parent!).flexDirection).toBe("row");
+  });
+});
+

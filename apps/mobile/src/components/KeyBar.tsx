@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { dim, spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, dim, spacing, themed, type, type Theme } from "../theme";
 
 type Tone = "accent" | "fg" | "muted";
 type Width = "one" | "wide" | "wider";
@@ -70,7 +70,10 @@ const Key = memo(function Key({ glyph, label, width, tone, disabled, busy = fals
       onPress={onPress}
       style={boxes[look]}
     >
-      <Text style={s[tone]}>{glyph}</Text>
+      {/* A key is 44 pt whatever the text size, so its glyph is capped to stay inside it. */}
+      <Text maxFontSizeMultiplier={CHROME_SCALE} style={s[tone]}>
+        {glyph}
+      </Text>
     </Pressable>
   );
 });

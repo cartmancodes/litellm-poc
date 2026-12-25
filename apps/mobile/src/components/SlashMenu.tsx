@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
-import { dim, radius, spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, dim, radius, spacing, themed, type, type Theme } from "../theme";
 
 /** A command the phone runs itself, from the prompt line. */
 export interface SlashCommand {
@@ -37,24 +37,33 @@ export function slashMatches(text: string): readonly SlashCommand[] {
   return [found[exact] as SlashCommand, ...found.filter((_, i) => i !== exact)];
 }
 
+/** A row's least height, and the menu's most: its six rows at the default text size. A larger size
+ * grows each row to its words, and the menu scrolls past this. */
+const ROW = 44;
+const PAD = 6;
+const MENU_MAX = SLASH_COMMANDS.length * ROW + 2 * PAD + 2;
+
 function makeSheet(theme: Theme) {
   return StyleSheet.create({
     menu: {
+      flexGrow: 0,
+      maxHeight: MENU_MAX,
       marginHorizontal: 14,
       marginBottom: spacing.sm,
-      padding: 6,
       backgroundColor: theme.panel,
       borderColor: theme.edge,
       borderWidth: 1,
       borderRadius: radius.card,
     },
-    row: { height: 44, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
+    content: { padding: PAD },
+    // The command and what it does side by side, what it does under it once both no longer fit.
+    row: { minHeight: ROW, flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
     top: { backgroundColor: theme.selected },
     mark: { ...type.body, width: 20, color: theme.accent },
-    cmd: { ...type.body, width: 92, color: theme.fg },
-    cmdTop: { ...type.body, width: 92, color: theme.accent },
-    desc: { ...type.body, flex: 1, color: theme.fg },
-    descTop: { ...type.body, flex: 1, color: theme.accent },
+    cmd: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.fg },
+    cmdTop: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.accent },
+    desc: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 120, color: theme.fg },
+    descTop: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 120, color: theme.accent },
     value: { ...type.body, color: theme.muted, flexShrink: 1 },
     off: { opacity: dim.off },
   });
@@ -92,11 +101,18 @@ export const SlashMenu = memo(function SlashMenu({ matches, values, disabled, on
   const s = useStyles();
   if (matches.length === 0) return null;
   return (
-    <View testID="slash-menu" style={s.menu}>
+    // A row answers its first tap with the keyboard up.
+    <ScrollView
+      testID="slash-menu"
+      style={s.menu}
+      contentContainerStyle={s.content}
+      keyboardShouldPersistTaps="handled"
+      alwaysBounceVertical={false}
+    >
       {matches.map((c, i) => (
         <SlashRow key={c.cmd} command={c} top={i === 0} value={values[c.cmd] ?? ""} disabled={disabled} s={s} onRun={onRun} />
       ))}
-    </View>
+    </ScrollView>
   );
 });
 
@@ -121,11 +137,12 @@ const SlashRow = memo(function SlashRow({ command, top, value, disabled, s, onRu
       onPress={run}
       style={rowStyle(s, top, disabled)}
     >
-      <Text style={s.mark}>{top ? "▸" : " "}</Text>
-      <Text style={top ? s.cmdTop : s.cmd}>{command.cmd}</Text>
-      <Text numberOfLines={1} style={top ? s.descTop : s.desc}>
-        {command.desc}
+      {/* A marker in a 20 pt column: capped to stay in it. */}
+      <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.mark}>
+        {top ? "▸" : " "}
       </Text>
+      <Text style={top ? s.cmdTop : s.cmd}>{command.cmd}</Text>
+      <Text style={top ? s.descTop : s.desc}>{command.desc}</Text>
       {value !== "" ? (
         <Text numberOfLines={1} style={s.value}>
           {value}

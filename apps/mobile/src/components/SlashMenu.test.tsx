@@ -7,7 +7,7 @@ import { StyleSheet } from "react-native";
 import { onMenuRequest } from "../convoMenu";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
-import { dark, light } from "../theme";
+import { CHROME_SCALE, dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
 import { SLASH_COMMANDS, slashMatches } from "./SlashMenu";
@@ -219,3 +219,25 @@ describe("the slash menu", () => {
     expect(input().props.value).toBe("/mode");
   });
 });
+
+describe("the slash menu at a large text size", () => {
+  const look = (node: { props: { style?: unknown } }) =>
+    StyleSheet.flatten(node.props.style as never) as { [k: string]: unknown };
+
+  it("grows a row to its words and wraps it, never cutting what a command does, and scrolls past six rows' height", async () => {
+    await render(controls(rig().send));
+    await fireEvent.changeText(input(), "/");
+    const model = row("/model");
+    expect(look(model).height).toBeUndefined();
+    expect(look(model).minHeight).toBe(44);
+    expect(look(model).flexWrap).toBe("wrap");
+    const desc = within(model).getByText("Switch model");
+    expect(desc.props.numberOfLines).toBeUndefined();
+    expect(look(within(model).getByText("/model")).width).toBeUndefined();
+    expect(within(model).getByText("▸").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+    const menu = screen.getByTestId("slash-menu");
+    expect(menu.props.keyboardShouldPersistTaps).toBe("handled");
+    expect(look(menu).maxHeight).toBe(6 * 44 + 2 * 6 + 2);
+  });
+});
+
