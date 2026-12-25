@@ -376,7 +376,14 @@ describe("offline", () => {
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(row("src/app.ts"));
     await flush();
-    expect(list().props.refreshControl).toBeUndefined();
+    // The pull stays, and does nothing: taking it away remounts the list's rows on iOS (the scroll
+    // view's children change), and FlashList's scroll anchor then drew them a million points down,
+    // after every trip to the background. The simulator shows the rows; jest pins that it stays.
+    expect(list().props.refreshControl).toBeDefined();
+    const asked = rig.sockets.all.flatMap((socket) => requests(socket, "changes")).length;
+    await pull();
+    expect(rig.sockets.all.flatMap((socket) => requests(socket, "changes"))).toHaveLength(asked);
+    expect(list().props.refreshControl.props.refreshing).toBe(false);
     // The listing on the old link is gone with it: back, the screen asks again before any diff.
     await act(async () => {
       rig.clock.advance(60_000);

@@ -292,6 +292,18 @@ describe("the drawer", () => {
       expect([dark.muted, light.muted]).toContain(style(word("old", "3h")).color);
     });
 
+    it("never moves its list to keep a row in place: a session that comes on top is drawn at the top", async () => {
+      // FlashList 2's default kept the first visible row in place, so a row that came above it was
+      // scrolled out over the list's top edge (the Mac's header with it). The simulator shows the
+      // rows; jest can pin that the native list is never asked to keep one in place.
+      const rig = await open([info("a")]);
+      await openFromMenu();
+      await hear(rig, [waiting("b", gist(1), { last_activity: 30 }), info("a")]);
+      const lists = drawer().queryAll((node) => node.type === "RCTScrollView");
+      expect(lists).toHaveLength(1);
+      expect(lists[0]?.props.maintainVisibleContentPosition).toBeUndefined();
+    });
+
     it("draws a session's name as text and presses as a 44 pt button", async () => {
       await open([info("<b>x")]);
       await openFromMenu();

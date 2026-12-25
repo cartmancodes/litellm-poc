@@ -458,6 +458,22 @@ describe("the Inbox", () => {
     });
   });
 
+  describe("a card that arrives or leaves", () => {
+    // FlashList 2 keeps the first visible row in place by default (`maintainVisibleContentPosition`):
+    // a card that came on top was scrolled above the list's top edge, out of sight, while the tab
+    // and Allow all counted it; one that left kept its gap. jest's FlashList lays nothing out, so
+    // what it can pin is that the native list is never asked to keep a row in place; the trial app
+    // on the simulator shows the cards themselves.
+    const scroll = () => screen.getByTestId("inbox-list");
+
+    it("never moves the list to keep a card in place: a new card on top is drawn at the top", async () => {
+      const rig = await launch("/", ROUTES, [waiting("a", gist(1), { last_activity: 20 })]);
+      await hear(rig, [waiting("b", gist(2), { last_activity: 30 }), waiting("a", gist(1), { last_activity: 20 })]);
+      expect(tab("Needs you 2")).toBeTruthy();
+      expect(scroll().props.maintainVisibleContentPosition).toBeUndefined();
+    });
+  });
+
   describe("pull to refresh", () => {
     const list = () => screen.getByTestId("inbox-list");
 

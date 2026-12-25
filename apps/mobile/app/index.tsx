@@ -33,6 +33,11 @@ const EMPTY: Record<Tab, { pose: "success" | "sleeping"; text: string; offline: 
 };
 
 const keyOf = (item: InboxItem): string => item.id;
+/** FlashList 2 keeps the first visible row in place by default, as a chat wants: a card that came on
+ * top was scrolled above the list's top edge, out of sight while the tab and Allow all counted it,
+ * and one that left kept its gap. The Inbox is drawn from its top, so every card it counts is in
+ * the list. */
+const FROM_THE_TOP = { disabled: true } as const;
 
 /** Whether `id` is still `session`'s front approval, as the store has it this instant. */
 const isFront = (session: string, id: number): boolean =>
@@ -180,6 +185,7 @@ export default function Inbox() {
         refreshing={refreshing}
         onRefresh={refresh}
         contentContainerStyle={styles.list}
+        maintainVisibleContentPosition={FROM_THE_TOP}
       />
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, BAR_GAP) }]}>
         {all.failure ? <Text style={[type.body, { color: theme.amber }]}>{all.failure}</Text> : null}
