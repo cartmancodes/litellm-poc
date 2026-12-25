@@ -42,14 +42,20 @@ export function slashMatches(text: string): readonly SlashCommand[] {
 const ROW = 44;
 const PAD = 6;
 const MENU_MAX = SLASH_COMMANDS.length * ROW + 2 * PAD + 2;
+/** Under the menu, over the prompt line's notes: it never gives way with the menu. */
+const MENU_GAP = spacing.sm;
+/** The least the open menu takes on a short screen: its gap and its border. */
+export const MENU_LEAST = MENU_GAP + 2;
 
 function makeSheet(theme: Theme) {
   return StyleSheet.create({
     menu: {
       flexGrow: 0,
+      // On a short screen it takes what the field and the key bar leave, and scrolls.
+      flexShrink: 1,
       maxHeight: MENU_MAX,
       marginHorizontal: 14,
-      marginBottom: spacing.sm,
+      marginBottom: MENU_GAP,
       backgroundColor: theme.panel,
       borderColor: theme.edge,
       borderWidth: 1,

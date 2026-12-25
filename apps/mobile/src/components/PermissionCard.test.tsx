@@ -707,12 +707,20 @@ describe("the Permission card at a large text size", () => {
     await render(<Card approvals={[approval(7)]} send={rig().send} />);
     const scroll = screen.getByTestId("permission-scroll");
     // As tall as it is while there is room; less, and scrolled, when there is not.
-    expect(look(scroll)).toMatchObject({ flexGrow: 0, flexShrink: 1 });
+    expect(look(scroll).flexGrow).toBe(0);
     expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
     // The notch's rise is inside what scrolls, so it is never clipped: half its line at the default size.
     expect((StyleSheet.flatten(scroll.props.contentContainerStyle) as { paddingTop?: number }).paddingTop).toBe(10);
     expect(within(scroll).getByText("Permission required #7")).toBeTruthy();
     expect(within(scroll).getByRole("button", { name: "Deny" })).toBeTruthy();
+  });
+
+  it("gives way on a short screen, but never below the notch's line and a little of the next", async () => {
+    await render(<Card approvals={[approval(7)]} send={rig().send} />);
+    await setTextScale(LARGEST_TEXT);
+    const scroll = look(screen.getByTestId("permission-scroll"));
+    expect(scroll.flexShrink).toBe(1);
+    expect(scroll.minHeight as number).toBeCloseTo(1.4 * 20 * LARGEST_TEXT);
   });
 
   it("looks as it did at the default size", async () => {

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View, type NativeSyntheticEvent, type TextInputKeyPressEventData } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type NativeSyntheticEvent, type TextInputKeyPressEventData } from "react-native";
 
 import { requestMenu } from "../convoMenu";
 import { lightTap } from "../haptics";
@@ -10,14 +10,14 @@ import { dim, radius, spacing, themed, type, useFontScale, useTheme, type Theme 
 import { CommandSheet, FreshConfirm } from "./CommandSheet";
 import { useDeskCommand } from "../deskCommand";
 import { draftOf, keepDraft, subscribeDrafts } from "../drafts";
-import { KeyBar } from "./KeyBar";
+import { KeyBar, useKeyboardUp } from "./KeyBar";
 import type { Permission } from "../permission";
 import { SLASH_NOTE, TOO_LONG, isSlash, placeholderFor, sendLabelOf, tooLong } from "../prompt";
 import { useDenyThenPrompt, useModeCycle, useRecall, useReplyFocus } from "../promptLine";
 import { useAction, type Action } from "../hooks/useAction";
 import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
-import { SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
+import { MENU_LEAST, SlashMenu, slashMatches, type SlashCommand } from "./SlashMenu";
 
 /** Said beside the prompt for a return in the 400 ms after an approval came: nothing was sent. */
 export const JUST_APPEARED = "Wait a moment — the approval just appeared";
@@ -25,6 +25,8 @@ export const JUST_APPEARED = "Wait a moment — the approval just appeared";
 export const PROMPT_LINES = 4;
 /** The field's room above and below its text: one line of it is 44 pt tall. */
 export const PROMPT_PAD = 12;
+/** Under the line, over the key bar. */
+const LINE_GAP = spacing.sm;
 export const PROMPT_MAX_HEIGHT = PROMPT_LINES * type.body.lineHeight + 2 * PROMPT_PAD;
 /** The field's least and most height at a text size (`useFontScale`), so a larger size still
  * shows one whole line, and grows to 4, before it scrolls. */
@@ -50,12 +52,13 @@ function makeSheet(theme: Theme) {
     retry: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.sm },
     retryText: { ...type.body, color: theme.accent },
     off: { opacity: dim.off },
+    root: { flexShrink: 1 },
     line: {
       flexDirection: "row",
-      alignItems: "flex-start",
+      alignItems: "stretch",
       gap: spacing.sm,
       marginHorizontal: 14,
-      marginBottom: spacing.sm,
+      marginBottom: LINE_GAP,
       minHeight: 44,
       paddingHorizontal: 10,
       borderWidth: 1,
@@ -105,6 +108,9 @@ interface PromptLineProps {
   /** Told when a sheet this line opened (a command's text, the /new ask) goes up and down: an
    * approval under it must not be answered meanwhile. Must be stable. */
   onCovered?: (covered: boolean) => void;
+  /** Told the least height the prompt line can give way to on a short screen: its notes, the field's
+   * one line and the key bar (the slash menu and the rest of the field scroll). Must be stable. */
+  onFloor?: (height: number) => void;
 }
 
 /**
@@ -130,11 +136,26 @@ export const PromptLine = memo(function PromptLine({
   question = false,
   bottom,
   onCovered,
+  onFloor,
 }: PromptLineProps) {
   const theme = useTheme();
   const s = useStyles();
   const scale = useFontScale();
   const inputStyle = useMemo(() => [s.input, fieldHeights(scale)], [s.input, scale]);
+  // With the keyboard up the line gives way on a short screen, down to the field's one line (and its
+  // border): the field is stretched to it, and scrolls. With it down the line stays whole, and the
+  // Permission card above gives way instead.
+  const keyboard = useKeyboardUp();
+  const fieldFloor = fieldHeights(scale).minHeight + 2;
+  const lineFloor = useMemo(() => ({ minHeight: fieldFloor, flexShrink: keyboard ? 1 : 0 }), [fieldFloor, keyboard]);
+  const [lineHeight, setLineHeight] = useState(0);
+  const onLineLayout = useCallback((e: LayoutChangeEvent) => setLineHeight(e.nativeEvent.layout.height), []);
+  // What never gives way, measured: the notes and the key bar (neither depends on the room left).
+  const [notesHeight, setNotesHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState(0);
+  const onNotesLayout = useCallback((e: LayoutChangeEvent) => setNotesHeight(e.nativeEvent.layout.height), []);
+  const onBarLayout = useCallback((e: LayoutChangeEvent) => setBarHeight(e.nativeEvent.layout.height), []);
+
   const field = useRef<TextInput>(null);
   // What the field held when this session's conversation was last open, or before the app closed.
   const [text, setText] = useState(() => draftOf(session));
@@ -359,40 +380,46 @@ export const PromptLine = memo(function PromptLine({
   const allow = useCallback(() => void allowFront(), [allowFront]);
   const deny = useCallback(() => void denyFront(), [denyFront]);
 
+  const floor =
+    (matches.length > 0 ? MENU_LEAST : 0) + notesHeight + (keyboard ? fieldFloor : Math.max(lineHeight, fieldFloor)) + LINE_GAP + barHeight;
+  useEffect(() => onFloor?.(floor), [floor, onFloor]);
+
   const values = useMemo(() => ({ "/model": model ?? "", "/mode": currentMode, "/session": shortId(session) }), [model, currentMode, session]);
   const failed = prompt.failed ?? control.failed ?? desk.failed;
   const looks = s.looks;
   return (
-    <View>
+    <View testID="prompt-line" style={s.root}>
       <SlashMenu matches={matches} values={values} disabled={slashOff} onRun={runSlash} />
-      {deskNote || failed || tooEarly ? (
-        <View style={s.notes}>
-          {deskNote ? <Text style={s.note}>{SLASH_NOTE}</Text> : null}
-          {tooEarly ? (
-            <Text accessibilityLiveRegion="polite" style={s.note}>
-              {JUST_APPEARED}
-            </Text>
-          ) : null}
-          {failed ? (
-            <View style={s.failure} accessibilityLiveRegion="polite">
-              <Text style={s.failureText}>{failed.text}</Text>
-              {prompt.failed?.retry ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Try again"
-                  accessibilityState={{ disabled: retryOff }}
-                  disabled={retryOff}
-                  onPress={retry}
-                  style={[s.retry, retryOff && s.off]}
-                >
-                  <Text style={s.retryText}>Try again</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-      <View style={front || running ? looks.waiting : looks.ready}>
+      <View testID="prompt-notes" onLayout={onNotesLayout}>
+        {deskNote || failed || tooEarly ? (
+          <View style={s.notes}>
+            {deskNote ? <Text style={s.note}>{SLASH_NOTE}</Text> : null}
+            {tooEarly ? (
+              <Text accessibilityLiveRegion="polite" style={s.note}>
+                {JUST_APPEARED}
+              </Text>
+            ) : null}
+            {failed ? (
+              <View style={s.failure} accessibilityLiveRegion="polite">
+                <Text style={s.failureText}>{failed.text}</Text>
+                {prompt.failed?.retry ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Try again"
+                    accessibilityState={{ disabled: retryOff }}
+                    disabled={retryOff}
+                    onPress={retry}
+                    style={[s.retry, retryOff && s.off]}
+                  >
+                    <Text style={s.retryText}>Try again</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+      <View style={[front || running ? looks.waiting : looks.ready, lineFloor]} onLayout={onLineLayout}>
         <Text style={s.caret}>&gt;</Text>
         <TextInput
           ref={field}
@@ -413,30 +440,33 @@ export const PromptLine = memo(function PromptLine({
       </View>
       {asking ? <FreshConfirm offline={offline} onStart={startFresh} onCancel={cancelFresh} /> : null}
       {desk.sheet ? <CommandSheet title={desk.sheet.title} text={desk.sheet.text} onClose={closeSheet} /> : null}
-      <KeyBar
-        approval={front !== null}
-        offline={offline}
-        running={running}
-        canCancel={running && !busy}
-        canMode={canCycle}
-        canUp={canUp}
-        canSlash={canSlash}
-        canSend={canSend}
-        sendLabel={sendLabelOf({ command: target?.cmd ?? null, steers, running })}
-        canAnswer={canAnswer}
-        cancelBusy={control.busy && controlKind === "cancel"}
-        modeBusy={control.busy && controlKind === "mode"}
-        sendBusy={prompt.busy || denying}
-        answerBusy={answering}
-        bottom={bottom}
-        onCancel={cancel}
-        onMode={cycleKey}
-        onUp={up}
-        onSlash={slash}
-        onSend={submit}
-        onAllow={allow}
-        onDeny={deny}
-      />
+      <View testID="key-bar-slot" onLayout={onBarLayout}>
+        <KeyBar
+          approval={front !== null}
+          offline={offline}
+          running={running}
+          canCancel={running && !busy}
+          canMode={canCycle}
+          canUp={canUp}
+          canSlash={canSlash}
+          canSend={canSend}
+          sendLabel={sendLabelOf({ command: target?.cmd ?? null, steers, running })}
+          canAnswer={canAnswer}
+          cancelBusy={control.busy && controlKind === "cancel"}
+          modeBusy={control.busy && controlKind === "mode"}
+          sendBusy={prompt.busy || denying}
+          answerBusy={answering}
+          bottom={bottom}
+          keyboard={keyboard}
+          onCancel={cancel}
+          onMode={cycleKey}
+          onUp={up}
+          onSlash={slash}
+          onSend={submit}
+          onAllow={allow}
+          onDeny={deny}
+        />
+      </View>
     </View>
   );
 });

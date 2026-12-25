@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { StyleSheet, TextInput } from "react-native";
+import { Keyboard, StyleSheet, TextInput } from "react-native";
 
 import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
@@ -692,3 +692,59 @@ describe("the prompt line", () => {
     expect(style.minHeight).toBeCloseTo(line + 2 * PROMPT_PAD);
   });
 });
+
+describe("the controls on a short screen (the largest text size, the keyboard up)", () => {
+  const look = (node: { props: { style?: unknown } }) =>
+    StyleSheet.flatten(node.props.style as never) as { [k: string]: unknown };
+
+  it("give way from the slash menu and the field, never from the key bar", async () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    await render(controls(rig().send));
+    await setTextScale(LARGEST_TEXT);
+    await fireEvent.changeText(input(), "/");
+    // The prompt area, and the prompt line inside it, may be shorter than what they hold...
+    const area = screen.getByTestId("prompt-area");
+    expect(look(area).flexShrink).toBe(1);
+    const root = screen.getByTestId("prompt-line");
+    expect(look(root).flexShrink).toBe(1);
+    // ...and what gives is the menu (it scrolls) and the field (to its one line; it scrolls too).
+    expect(look(screen.getByTestId("slash-menu")).flexShrink).toBe(1);
+    const line = input().parent!;
+    expect(look(line)).toMatchObject({ flexShrink: 1, alignItems: "stretch" });
+    const field = look(input());
+    expect(look(line).minHeight).toBeCloseTo((field.minHeight as number) + 2);
+    // The key bar keeps its height.
+    expect(look(screen.getByTestId("key-bar")).flexShrink ?? 0).toBe(0);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("keep the field whole with the keyboard down: the card above gives way instead", async () => {
+    await render(controls(rig().send));
+    await setTextScale(LARGEST_TEXT);
+    const line = look(input().parent!);
+    expect(line.flexShrink).toBe(0);
+    const layout = (height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } });
+    await fireEvent(screen.getByTestId("prompt-notes"), "layout", layout(0));
+    await fireEvent(input().parent!, "layout", layout(240));
+    await fireEvent(screen.getByTestId("key-bar-slot"), "layout", layout(87));
+    // The floor is the line as tall as it is.
+    expect(look(screen.getByTestId("prompt-area")).minHeight).toBe(240 + 8 + 87);
+  });
+
+  it("never let the prompt area give way past its notes, the field's one line and the key bar", async () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    await render(controls(rig().send));
+    await setTextScale(LARGEST_TEXT);
+    const layout = (height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } });
+    await fireEvent(screen.getByTestId("prompt-notes"), "layout", layout(30));
+    await fireEvent(screen.getByTestId("key-bar-slot"), "layout", layout(61));
+    const field = look(input());
+    // Notes, the line's floor (the field's one line and its border), the line's margin, the key bar.
+    expect(look(screen.getByTestId("prompt-area")).minHeight as number).toBeCloseTo(30 + (field.minHeight as number) + 2 + 8 + 61);
+    // With the slash menu up, its gap under it and its border never give way either.
+    await fireEvent.changeText(input(), "/");
+    expect(look(screen.getByTestId("prompt-area")).minHeight as number).toBeCloseTo(30 + (field.minHeight as number) + 2 + 8 + 61 + 8 + 2);
+  });
+});
+

@@ -102,6 +102,8 @@ export interface KeyBarProps {
   answerBusy: boolean;
   /** The safe area under the bar (the home indicator): padded only while the keyboard is down. */
   bottom: number;
+  /** Whether the keyboard is up (`useKeyboardUp`, which the prompt line reads too). */
+  keyboard: boolean;
   /** Each must be stable. */
   onCancel: () => void;
   onMode: () => void;
@@ -116,7 +118,7 @@ export interface KeyBarProps {
 const GAP = spacing.sm;
 
 /** Whether the keyboard is up. iOS says so before it moves, Android after. */
-function useKeyboardUp(): boolean {
+export function useKeyboardUp(): boolean {
   // A keyboard already up when the bar mounts (the field kept focus) counts from the start.
   const [up, setUp] = useState(() => Keyboard.isVisible());
   useEffect(() => {
@@ -141,7 +143,7 @@ export const KeyBar = memo(function KeyBar(p: KeyBarProps) {
   const s = useStyles();
   const off = p.offline;
   // The keyboard covers the home indicator: its room is needed only while the keyboard is down.
-  const keyboard = useKeyboardUp();
+  const keyboard = p.keyboard;
   const pad = { paddingBottom: keyboard ? GAP : Math.max(p.bottom, GAP) };
   if (p.approval) {
     const answerOff = off || !p.canAnswer;

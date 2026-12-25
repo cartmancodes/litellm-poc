@@ -17,13 +17,21 @@ const BORDER = 1;
 /** Between the notch's last line and what the card holds. */
 const NOTCH_GAP = 6;
 
+/** The least the card shows on a short screen, in lines of its text: the notch's line and a little
+ * of the next, so it reads as a card that scrolls (what the iPhone 17 leaves at the largest size with
+ * the keyboard up and the slash menu open). */
+const FLOOR_LINES = 1.4;
+
 /** A command longer than this many lines says how many it has. */
 const COUNT_PAST = 3;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    // As tall as the card while there is room; when the screen runs short (a large text size) it
-    // takes what is left and scrolls, so it never lies over the prompt line under it.
+    // As tall as the card while there is room; when the screen runs short (a large text size, the
+    // keyboard up) it gives way and scrolls, so it never lies over the prompt line under it, but
+    // never below FLOOR_LINES (set where it is drawn): the card is never gone while y can allow.
+    // The prompt area under it gives way too, down to its own floor; a weight above 1 here was tried
+    // and on the device grew the column past the screen instead.
     scroll: { flexGrow: 0, flexShrink: 1, marginTop: spacing.sm + 2 - type.body.lineHeight / 2, marginHorizontal: 14, marginBottom: spacing.sm },
     card: {
       paddingHorizontal: spacing.md,
@@ -111,7 +119,8 @@ function Card({ approval, more, answer }: CardProps) {
   const toggle = useCallback(() => setFull((open) => !open), []);
 
   // Half the notch's line, as the system's text size scales it.
-  const half = (type.body.lineHeight / 2) * useFontScale();
+  const scale = useFontScale();
+  const half = (type.body.lineHeight / 2) * scale;
   const large = useLargeText();
   const { summary, detail } = approval;
   const files = summary.files.slice(0, FILES_SHOWN);
@@ -122,7 +131,7 @@ function Card({ approval, more, answer }: CardProps) {
     <ScrollView
       testID="permission-scroll"
       accessibilityLiveRegion="polite"
-      style={s.scroll}
+      style={[s.scroll, { minHeight: FLOOR_LINES * type.body.lineHeight * scale }]}
       contentContainerStyle={{ paddingTop: half }}
       keyboardShouldPersistTaps="handled"
       alwaysBounceVertical={false}
