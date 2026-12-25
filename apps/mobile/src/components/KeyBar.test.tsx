@@ -8,7 +8,7 @@ import { Keyboard, StyleSheet } from "react-native";
 import { Refusal } from "../client/HubClient";
 import { saveSettings } from "../persist";
 import { octetStore } from "../store";
-import { dark, light } from "../theme";
+import { CHROME_SCALE, dark, light } from "../theme";
 import { approval, controls, input, key, rig } from "../testing/controlsRig";
 import { disabled, flush } from "../testing/ui";
 
@@ -437,5 +437,12 @@ describe("the key bar", () => {
       await fireEvent.changeText(input(), "go");
       expect([dark.accent, light.accent]).toContain(color(SEND, "⏎"));
     });
+  });
+
+  it("keeps every key's glyph inside its 44 pt key at a large text size: the glyphs are capped", async () => {
+    const view = await render(controls(rig().send));
+    for (const glyph of ["esc", "⇧tab", "↑", "/", "⏎"]) expect(screen.getByText(glyph).props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+    await view.rerender(controls(rig().send, { approvals: [approval(1)] }));
+    for (const glyph of ["y", "n"]) expect(screen.getByText(glyph).props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
   });
 });

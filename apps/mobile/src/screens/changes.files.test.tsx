@@ -85,6 +85,18 @@ describe("the files", () => {
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
   });
 
+  it("wraps a row at a large text size: its lines and bar go under the name, never squeeze it to a sliver", async () => {
+    const rig = await open();
+    await answer(rig, [file("src/app.ts", 3, 1)]);
+    const app = within(row("src/app.ts"));
+    expect(look(row("src/app.ts"))).toMatchObject({ flexDirection: "row", flexWrap: "wrap", alignContent: "center" });
+    // The status letter is at least its 9 pt, as wide as a larger letter needs.
+    expect(look(app.getByText("M"))).toMatchObject({ minWidth: 9 });
+    expect(look(app.getByText("M")).width).toBeUndefined();
+    // The name and directory take the room the rest leave, and never less than 160 pt (so a name at a large text size wraps by words, not letters).
+    expect(look(app.getByText("app.ts").parent as never)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
+  });
+
   it("counts the files the Mac did not list", async () => {
     const rig = await open();
     await answer(rig, FILES, { more: 3 });

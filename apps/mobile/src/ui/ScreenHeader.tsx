@@ -1,13 +1,13 @@
 import { memo, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, spacing, themed, type, type Theme } from "../theme";
 import { Button } from "./Button";
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    // A screen with one behind it: a bar of its own height.
-    back: { height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
+    // A screen with one behind it: a bar of its own height, which a larger text size grows.
+    back: { minHeight: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
     // A screen of the drawer: as tall as its buttons, with room under.
     menu: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.sm, paddingBottom: spacing.md },
     title: { flex: 1, alignItems: "center" },
@@ -37,9 +37,9 @@ export const ScreenHeader = memo(function ScreenHeader({ title, sub, left, onLef
   return (
     <View style={left === "back" ? s.back : s.menu}>
       {left === "back" ? (
-        <Button label="‹" accessibilityLabel="Back" variant="bare" onPress={onLeft} />
+        <Button label="‹" accessibilityLabel="Back" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={onLeft} />
       ) : (
-        <Button label="☰" accessibilityLabel="Menu" variant="bare" onPress={onLeft} />
+        <Button label="☰" accessibilityLabel="Menu" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={onLeft} />
       )}
       <View style={s.title}>
         <Text accessibilityRole="header" style={s.heading}>

@@ -1,16 +1,17 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Animated, BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { closeDrawer, useDrawerOpen } from "../drawer";
 import { tickAgo, useAgoClock } from "../agoClock";
 import { useMacNames } from "../fleet";
+import { isolateName } from "../macs";
 import { drawerList, drawerSub, type DrawerItem } from "../inbox";
 import { isSessionPath, openSession } from "../navigation";
 import { useLinkState, useSessions } from "../store";
-import { dark, scrim, spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, dark, scrim, spacing, themed, type, type Theme } from "../theme";
 import { MacHeader, MacRow, NOT_SELECTED, SELECTED, SessionRow, rowStyle, useRowStyles } from "./DrawerRows";
 
 /** The drawer's width, and how long it takes to open or close. */
@@ -47,7 +48,7 @@ function makeSheet(theme: Theme) {
     sub: { ...type.label, color: theme.muted },
     plus: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.edge, borderRadius: 22 },
     plusText: { fontSize: 20, lineHeight: 24, fontFamily: type.body.fontFamily, color: theme.fg },
-    badge: { minWidth: 24, height: 24, paddingHorizontal: 6, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: theme.amber },
+    badge: { minWidth: 24, minHeight: 24, paddingHorizontal: 6, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: theme.amber },
     badgeText: { ...type.label, color: INK, fontWeight: "700" },
     group: { ...type.label, color: theme.muted, paddingHorizontal: 20, paddingBottom: 4 },
     list: { flex: 1, minHeight: 0 },
@@ -123,6 +124,12 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
     });
     return () => slide.stop();
   }, [open, reduce, progress, onGone]);
+
+  // Opening puts the keyboard away (a Conversation's prompt line may have it up): the keyboard
+  // would cover the drawer's last rows, Settings among them.
+  useEffect(() => {
+    if (open) Keyboard.dismiss();
+  }, [open]);
 
   // Android back closes it before it goes anywhere else.
   useEffect(() => {
@@ -214,7 +221,7 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
       several ? null : (
         <Text style={s.group}>
           <Text style={online ? r.accent : r.muted}>{online ? "●" : "○"}</Text>
-          {` ${mac} · ${online ? "online" : "offline"}`}
+          {` ${isolateName(mac)} · ${online ? "online" : "offline"}`}
         </Text>
       ),
     [s, r, online, mac, several],
@@ -234,7 +241,10 @@ function DrawerPanel(p: { open: boolean; reduce: boolean; onGone: () => void }) 
             <Text style={s.sub}>{drawerSub(list.needs, list.running)}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="New session" onPress={goNew} style={s.plus}>
-            <Text style={s.plusText}>+</Text>
+            {/* A glyph in a 44 pt circle: capped to stay in it. */}
+            <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.plusText}>
+              +
+            </Text>
           </Pressable>
         </View>
         <Pressable

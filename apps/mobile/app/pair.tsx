@@ -9,9 +9,10 @@ import { DevBuildBanner } from "../src/components/DevBuildBanner";
 import { NotificationsStep } from "../src/components/NotificationsStep";
 import { useGoBack } from "../src/hooks/useGoBack";
 import { useFleet, useFleetStatus, useMacs, useNotice, useOffer, type MacInfo, type Fleet } from "../src/fleet";
+import { isolateName } from "../src/macs";
 import { usePairing } from "../src/pairing";
 import { useLinkState } from "../src/store";
-import { radius, spacing, type, useTheme } from "../src/theme";
+import { radius, spacing, type, useLargeText, useTheme } from "../src/theme";
 import { Button } from "../src/ui";
 import { confirmUnpair } from "../src/unpair";
 
@@ -33,6 +34,7 @@ const CORNER_LINE = 3;
  * is still saved (its key could not be read) is listed with Unpair, so the phone can be cleared. */
 export default function Pair() {
   const theme = useTheme();
+  const large = useLargeText();
   const insets = useSafeAreaInsets();
   const fleet = useFleet();
   const notice = useNotice();
@@ -86,8 +88,8 @@ export default function Pair() {
       >
         <DevBuildBanner inset />
         {adding ? (
-          <View style={styles.addHeader}>
-            <Text accessibilityRole="header" style={[type.body, styles.bold, styles.grow, { color: theme.fg }]}>
+          <View style={large ? [styles.addHeader, styles.stacked] : styles.addHeader}>
+            <Text accessibilityRole="header" style={[type.body, styles.bold, !large && styles.grow, { color: theme.fg }]}>
               Pair another machine
             </Text>
             <Button label="Cancel" accessibilityLabel="Cancel adding a Mac" variant="link" onPress={onBack} />
@@ -101,7 +103,7 @@ export default function Pair() {
         <Text style={[type.label, styles.hint, { color: theme.muted }]}>On your Mac, run octet pair in a terminal.</Text>
 
         <View style={styles.scan}>
-          <View testID="scan-frame" style={styles.frame}>
+          <View testID="scan-frame" style={cameraOff && large ? [styles.frame, styles.wide] : styles.frame}>
             {cameraOn && (
               <CameraView
                 style={StyleSheet.absoluteFill}
@@ -228,7 +230,7 @@ const PairedRow = memo(function PairedRow({ mac, fleet, unpairable }: PairedRowP
   return (
     <View style={[styles.mac, styles.macRow]}>
       <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>
-        {`${online ? "●" : "○"} ${mac.macName}`}
+        {`${online ? "●" : "○"} ${isolateName(mac.macName)}`}
       </Text>
       {unpairable ? <Button label="Unpair" accessibilityLabel={`Unpair ${mac.macName}`} onPress={unpair} /> : null}
     </View>
@@ -242,9 +244,14 @@ const styles = StyleSheet.create({
   bold: { fontWeight: "700" },
   addHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.sm },
   grow: { flex: 1 },
+  // At a large text size the heading takes the width, Cancel under it.
+  stacked: { flexDirection: "column", alignItems: "flex-start" },
   scan: { flex: 1, minHeight: FRAME + 2 * spacing.xl, alignItems: "center", justifyContent: "center" },
-  frame: { width: FRAME, height: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  off: { textAlign: "center", paddingHorizontal: spacing.xl },
+  // At least square; with the camera off, a large text size grows it to hold its words.
+  frame: { width: FRAME, minHeight: FRAME, borderRadius: radius.card, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  // With the camera off at a large text size: as wide as the page, so its words wrap whole.
+  wide: { width: "auto", alignSelf: "stretch", marginHorizontal: spacing.xl },
+  off: { textAlign: "center", paddingHorizontal: spacing.xl, paddingVertical: CORNER },
   corner: { position: "absolute", width: CORNER, height: CORNER },
   tl: { left: 0, top: 0, borderLeftWidth: CORNER_LINE, borderTopWidth: CORNER_LINE, borderTopLeftRadius: radius.card },
   tr: { right: 0, top: 0, borderRightWidth: CORNER_LINE, borderTopWidth: CORNER_LINE, borderTopRightRadius: radius.card },

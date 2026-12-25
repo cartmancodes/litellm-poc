@@ -32,7 +32,7 @@ import { useSend } from "../src/send";
 import { useLastWorkspace, useSessionKey, useWatchSession } from "../src/sessionLifecycle";
 import { sessionName } from "../src/sessionWords";
 import { entriesNow, octetStore, useApprovals, useEntries, useLinkState } from "../src/store";
-import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
+import { dim, layout, radius, spacing, themed, type, useLargeText, type Theme } from "../src/theme";
 import { showToast } from "../src/toast";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
 import { useInboxWhenUnpaired } from "../src/unpair";
@@ -55,6 +55,9 @@ function makeStyles(theme: Theme) {
     footer: { gap: spacing.xl, paddingHorizontal: layout.side, paddingTop: spacing.lg },
     more: { ...type.label, color: theme.muted },
     actions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    // At a large text size the two no longer fit side by side: one over the other, full width.
+    stacked: { flexDirection: "column" },
+    whole: { flex: 0 },
     action: {
       minHeight: 52,
       minWidth: 44,
@@ -65,9 +68,11 @@ function makeStyles(theme: Theme) {
       borderWidth: 1,
     },
     commit: { flex: 1, borderColor: theme.edge },
-    commitLabel: { ...type.body, color: theme.fg },
+    // A label wraps, centred, past the button's width (the button grows): what a tap does is
+    // never cut short, at any text size.
+    commitLabel: { ...type.body, textAlign: "center", color: theme.fg },
     pr: { flex: 1.5, borderColor: theme.accent, backgroundColor: theme.accent },
-    prLabel: { ...type.body, fontWeight: "700", color: theme.bg },
+    prLabel: { ...type.body, fontWeight: "700", textAlign: "center", color: theme.bg },
     actionOff: { opacity: dim.off },
   });
 }
@@ -194,6 +199,7 @@ export default function Changes() {
   );
 
   const s = useStyles();
+  const large = useLargeText();
 
   const branch = listing.frame ? branchLines(listing.frame, files.length + more) : null;
   const scope = useMemo(() => (listing.frame ? commitScope(files, more) : null), [listing.frame, files, more]);
@@ -252,21 +258,21 @@ export default function Changes() {
           onRefresh={pull}
           contentContainerStyle={s.list}
         />
-        <View testID="changes-actions" style={[s.actions, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
+        <View testID="changes-actions" style={[s.actions, large && s.stacked, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Commit"
             accessibilityState={{ disabled: commitOff }}
             disabled={commitOff}
             onPress={openCommit}
-            style={[s.action, s.commit, commitOff && s.actionOff]}
+            style={[s.action, s.commit, large && s.whole, commitOff && s.actionOff]}
           >
-            <Text numberOfLines={1} style={s.commitLabel}>
+            <Text style={s.commitLabel}>
               Commit
             </Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open PR on the desk" onPress={openPr} style={[s.action, s.pr]}>
-            <Text numberOfLines={1} style={s.prLabel}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open PR on the desk" onPress={openPr} style={[s.action, s.pr, large && s.whole]}>
+            <Text style={s.prLabel}>
               Open PR on the desk
             </Text>
           </Pressable>

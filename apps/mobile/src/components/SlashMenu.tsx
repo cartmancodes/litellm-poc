@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
-import { dim, radius, spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, dim, radius, spacing, themed, type, useLargeText, type Theme } from "../theme";
 
 /** A command the phone runs itself, from the prompt line. */
 export interface SlashCommand {
@@ -37,22 +37,39 @@ export function slashMatches(text: string): readonly SlashCommand[] {
   return [found[exact] as SlashCommand, ...found.filter((_, i) => i !== exact)];
 }
 
+/** A row's least height, and the menu's most: its six rows at the default text size. A larger size
+ * grows each row to its words, and the menu scrolls past this. */
+const ROW = 44;
+const PAD = 6;
+const MENU_MAX = SLASH_COMMANDS.length * ROW + 2 * PAD + 2;
+/** Under the menu, over the prompt line's notes: it never gives way with the menu. */
+const MENU_GAP = spacing.sm;
+/** The least the open menu takes on a short screen: its gap and its border. */
+export const MENU_LEAST = MENU_GAP + 2;
+
 function makeSheet(theme: Theme) {
   return StyleSheet.create({
     menu: {
+      flexGrow: 0,
+      // On a short screen it takes what the field and the key bar leave, and scrolls.
+      flexShrink: 1,
+      maxHeight: MENU_MAX,
       marginHorizontal: 14,
-      marginBottom: spacing.sm,
-      padding: 6,
+      marginBottom: MENU_GAP,
       backgroundColor: theme.panel,
       borderColor: theme.edge,
       borderWidth: 1,
       borderRadius: radius.card,
     },
-    row: { height: 44, minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
+    content: { padding: PAD },
+    row: { minHeight: ROW, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: 8 },
+    // At a large text size what a command does (and its value) goes on a line of its own.
+    wrap: { flexWrap: "wrap", alignContent: "center", paddingVertical: spacing.xs },
+    own: { flexBasis: "100%" },
     top: { backgroundColor: theme.selected },
     mark: { ...type.body, width: 20, color: theme.accent },
-    cmd: { ...type.body, width: 92, color: theme.fg },
-    cmdTop: { ...type.body, width: 92, color: theme.accent },
+    cmd: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.fg },
+    cmdTop: { ...type.body, minWidth: 92, flexShrink: 0, color: theme.accent },
     desc: { ...type.body, flex: 1, color: theme.fg },
     descTop: { ...type.body, flex: 1, color: theme.accent },
     value: { ...type.body, color: theme.muted, flexShrink: 1 },
@@ -67,14 +84,24 @@ const rowLooks = (s: Sheet) => ({
   plain: [s.row],
   topOff: [s.row, s.top, s.off],
   plainOff: [s.row, s.off],
+  topLarge: [s.row, s.wrap, s.top],
+  plainLarge: [s.row, s.wrap],
+  topOffLarge: [s.row, s.wrap, s.top, s.off],
+  plainOffLarge: [s.row, s.wrap, s.off],
+  desc: [s.desc],
+  descTop: [s.descTop],
+  descLarge: [s.desc, s.own],
+  descTopLarge: [s.descTop, s.own],
+  value: [s.value],
+  valueLarge: [s.value, s.own],
 });
 const useStyles = themed((theme) => {
   const s = makeSheet(theme);
   return { ...s, looks: rowLooks(s) };
 });
 type Styles = ReturnType<typeof useStyles>;
-const rowStyle = (s: Styles, top: boolean, off: boolean) =>
-  off ? (top ? s.looks.topOff : s.looks.plainOff) : top ? s.looks.top : s.looks.plain;
+const rowStyle = (s: Styles, top: boolean, off: boolean, large: boolean) =>
+  s.looks[`${top ? "top" : "plain"}${off ? "Off" : ""}${large ? "Large" : ""}` as const];
 
 interface SlashMenuProps {
   /** `slashMatches` of the prompt's text; the first is marked ▸. */
@@ -90,13 +117,21 @@ interface SlashMenuProps {
 /** Over the prompt line while its text is a `/` word: ▸ /cmd, what it does, its current value. */
 export const SlashMenu = memo(function SlashMenu({ matches, values, disabled, onRun }: SlashMenuProps) {
   const s = useStyles();
+  const large = useLargeText();
   if (matches.length === 0) return null;
   return (
-    <View testID="slash-menu" style={s.menu}>
+    // A row answers its first tap with the keyboard up.
+    <ScrollView
+      testID="slash-menu"
+      style={s.menu}
+      contentContainerStyle={s.content}
+      keyboardShouldPersistTaps="handled"
+      alwaysBounceVertical={false}
+    >
       {matches.map((c, i) => (
-        <SlashRow key={c.cmd} command={c} top={i === 0} value={values[c.cmd] ?? ""} disabled={disabled} s={s} onRun={onRun} />
+        <SlashRow key={c.cmd} command={c} top={i === 0} value={values[c.cmd] ?? ""} disabled={disabled} large={large} s={s} onRun={onRun} />
       ))}
-    </View>
+    </ScrollView>
   );
 });
 
@@ -105,11 +140,13 @@ interface RowProps {
   top: boolean;
   value: string;
   disabled: boolean;
+  /** The system's text size is a large one (`useLargeText`). */
+  large: boolean;
   s: Styles;
   onRun: (cmd: SlashCommand["cmd"]) => void;
 }
 
-const SlashRow = memo(function SlashRow({ command, top, value, disabled, s, onRun }: RowProps) {
+const SlashRow = memo(function SlashRow({ command, top, value, disabled, large, s, onRun }: RowProps) {
   const run = useCallback(() => onRun(command.cmd), [onRun, command.cmd]);
   const label = value === "" ? `${command.cmd}, ${command.desc}` : `${command.cmd}, ${command.desc}, ${value}`;
   return (
@@ -119,15 +156,16 @@ const SlashRow = memo(function SlashRow({ command, top, value, disabled, s, onRu
       accessibilityState={{ disabled, selected: top }}
       disabled={disabled}
       onPress={run}
-      style={rowStyle(s, top, disabled)}
+      style={rowStyle(s, top, disabled, large)}
     >
-      <Text style={s.mark}>{top ? "▸" : " "}</Text>
-      <Text style={top ? s.cmdTop : s.cmd}>{command.cmd}</Text>
-      <Text numberOfLines={1} style={top ? s.descTop : s.desc}>
-        {command.desc}
+      {/* A marker in a 20 pt column: capped to stay in it. */}
+      <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.mark}>
+        {top ? "▸" : " "}
       </Text>
+      <Text style={top ? s.cmdTop : s.cmd}>{command.cmd}</Text>
+      <Text style={s.looks[`${top ? "descTop" : "desc"}${large ? "Large" : ""}` as const]}>{command.desc}</Text>
       {value !== "" ? (
-        <Text numberOfLines={1} style={s.value}>
+        <Text numberOfLines={1} style={large ? s.looks.valueLarge : s.looks.value}>
           {value}
         </Text>
       ) : null}

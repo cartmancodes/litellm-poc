@@ -5,7 +5,7 @@ import { Text, TextInput, View } from "react-native";
 import { useAlive } from "../../hooks/useAlive";
 import { useOneAtATime } from "../../hooks/useSingleFlight";
 import { useFleet, type MacInfo } from "../../fleet";
-import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, machineWords } from "../../macs";
+import { MAC_NAME_CHARS, MAX_MACS, cleanMacName, isolateName, machineWords } from "../../macs";
 import { NOT_SAVED } from "../../persist";
 import { useLinkState, useTried } from "../../store";
 import { type, useTheme } from "../../theme";
@@ -108,7 +108,7 @@ const MachineRow = memo(function MachineRow({ mac, first, onRename, onUnpair }: 
       <View style={styles.row}>
         <Text numberOfLines={1} style={[type.body, styles.grow, { color: online ? theme.fg : theme.muted }]}>
           <Text style={{ color: online ? theme.accent : theme.muted }}>{online ? "●" : "○"}</Text>
-          {` ${mac.macName}`}
+          {` ${isolateName(mac.macName)}`}
         </Text>
         <Text style={[type.body, { color: theme.muted }]}>{machineWords(hub, tried)}</Text>
       </View>

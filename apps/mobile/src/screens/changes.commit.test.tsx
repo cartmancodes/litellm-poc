@@ -22,7 +22,7 @@ import { stubSend } from "../testing/fakes";
 import { applyM, k } from "../testing/keys";
 import { info, journal } from "../testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
 import { MONO, dark, light, type Theme } from "../theme";
 import { hideToast, toastStore } from "../toast";
 
@@ -40,7 +40,7 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 const tones = (role: keyof Theme) => [dark[role], light[role]];
-type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number };
+type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number; textAlign?: unknown; height?: number; flexDirection?: unknown; flex?: number };
 const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
 
 const file = (path: string, add = 3, del = 1, status: FileChange["status"] = "M"): FileChange => ({ path, add, del, binary: false, status });
@@ -128,6 +128,32 @@ describe("the action bar", () => {
       expect(look(button).minHeight).toBeGreaterThanOrEqual(44);
       expect(look(button).minWidth).toBeGreaterThanOrEqual(44);
     }
+  });
+
+  it("never cuts a label short: past the button's width it wraps, centred, and the button grows", async () => {
+    const rig = await open();
+    await answer(rig);
+    for (const [button, words] of [
+      [commitButton(), "Commit"],
+      [prButton(), "Open PR on the desk"],
+    ] as const) {
+      const label = within(button).getByText(words);
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(look(label).textAlign).toBe("center");
+      expect(look(button).height).toBeUndefined();
+    }
+  });
+});
+
+describe("the action bar at a large text size", () => {
+  it("stacks Commit over Open PR on the desk, each the bar's width; side by side at the default size", async () => {
+    const rig = await open();
+    await answer(rig);
+    const bar = screen.getByTestId("changes-actions");
+    expect(look(bar).flexDirection).toBe("row");
+    await setTextScale(LARGEST_TEXT);
+    expect(look(screen.getByTestId("changes-actions")).flexDirection).toBe("column");
+    for (const button of [commitButton(), prButton()]) expect(look(button).flex ?? 0).toBe(0);
   });
 });
 

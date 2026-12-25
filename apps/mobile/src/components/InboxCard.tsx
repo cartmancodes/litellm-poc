@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useApprovalAnswer, type AnswerLedger } from "../approvals";
 import { cardLabel, sameItem, type InboxItem } from "../inbox";
 import { Button } from "../ui";
-import { radius, spacing, themed, type, type Theme } from "../theme";
+import { radius, spacing, themed, type, useLargeText, type Theme } from "../theme";
 import type { Send } from "../send";
 
 interface InboxCardProps {
@@ -35,8 +35,9 @@ function makeStyles(theme: Theme) {
     name: { ...type.body, color: theme.fg, fontWeight: "700", flexShrink: 1 },
     ago: { ...type.body, color: theme.muted },
     // The Mac's name gives way (to one line, then cut) before the session's name; "ago" never does.
-    side: { flexDirection: "row", gap: spacing.sm, flexShrink: 1, minWidth: 0 },
-    macName: { ...type.body, color: theme.muted, flexShrink: 1 },
+    // Its basis is 0, so it takes only the room the two leave: with its own width as its basis it
+    // shrank beside the session's name, and a long one cut "s1" to "s…".
+    macName: { ...type.body, color: theme.muted, flexBasis: 0, flexGrow: 1, flexShrink: 1, textAlign: "right" },
     agoFixed: { ...type.body, color: theme.muted, flexShrink: 0 },
     amber: { ...type.body, color: theme.amber },
     accent: { ...type.body, color: theme.accent },
@@ -44,6 +45,9 @@ function makeStyles(theme: Theme) {
     file: { ...type.body, color: theme.fg, paddingLeft: spacing.md },
     buttons: { flexDirection: "row", gap: spacing.sm },
     button: { flex: 1 },
+    // At a large text size the buttons are stacked, each as wide as the card.
+    stacked: { flexDirection: "column" },
+    whole: { flex: 0 },
   });
 }
 const useStyles = themed(makeStyles);
@@ -66,6 +70,8 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
   const allow = useCallback(() => void allowNow(), [allowNow]);
   const deny = useCallback(() => void denyNow(), [denyNow]);
   const waiting = item.statusTone === "amber";
+  const large = useLargeText();
+  const button = large ? s.whole : s.button;
   return (
     <View testID={`inbox-card-${id}`} style={[s.card, waiting ? s.approval : s.plain, offline ? s.grey : null]}>
       <Pressable
@@ -82,12 +88,12 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
           </Text>
           {/* With several Macs, the card names its own, muted, before how long ago. */}
           {item.macName ? (
-            <View style={s.side}>
+            <>
               <Text numberOfLines={1} style={s.macName}>
                 {item.macName}
               </Text>
               <Text style={s.agoFixed}>{item.ago}</Text>
-            </View>
+            </>
           ) : (
             <Text style={s.ago}>{item.ago}</Text>
           )}
@@ -110,11 +116,11 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
         ) : null}
       </Pressable>
       {approval ? (
-        <View style={s.buttons}>
+        <View style={large ? [s.buttons, s.stacked] : s.buttons}>
           {/* A shortened request is not all on the card: it is reviewed in the session, never
               allowed from here. One Review is enough; Deny still answers a command. */}
           {item.shortened ? (
-            <Button label="Review" accessibilityLabel={`Review ${item.name}`} disabled={offline} onPress={open} style={s.button} />
+            <Button label="Review" accessibilityLabel={`Review ${item.name}`} disabled={offline} onPress={open} style={button} />
           ) : (
             <Button
               label="Allow once"
@@ -123,12 +129,12 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
               disabled={!answer.canAnswer}
               busy={answer.busy}
               onPress={allow}
-              style={s.button}
+              style={button}
             />
           )}
           {item.editApproval ? (
             item.shortened ? null : (
-              <Button label="Review" accessibilityLabel={`Review ${item.name}`} disabled={offline} onPress={open} style={s.button} />
+              <Button label="Review" accessibilityLabel={`Review ${item.name}`} disabled={offline} onPress={open} style={button} />
             )
           ) : (
             <Button
@@ -137,7 +143,7 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
               disabled={!answer.canAnswer}
               busy={answer.busy}
               onPress={deny}
-              style={s.button}
+              style={button}
             />
           )}
         </View>

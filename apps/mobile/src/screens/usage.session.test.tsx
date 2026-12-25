@@ -14,7 +14,7 @@ import { octetStore } from "../store";
 import { applyM, k } from "../testing/keys";
 import { info } from "../testing/builders";
 import { ack as replyAck, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
 import { hideToast, toastStore } from "../toast";
 
 const SESSION = "a1b2c3d4";
@@ -70,6 +70,38 @@ async function refuse(rig: Rig, reason: string, code: RefusalCode = "turn_open")
 /** The words a node draws, nested text included. */
 const textOf = (node: unknown): string =>
   typeof node === "string" ? node : ((node as { children?: unknown[] }).children ?? []).map(textOf).join("");
+
+describe("at a large text size", () => {
+  const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+
+  it("puts a value under its key once the two no longer fit side by side; at the default size they do", async () => {
+    await open();
+    const key = within(screen.getByTestId("this-session")).getByText("WORKSPACE");
+    // At least the 96 pt column, and as wide as the key needs: never "WOR / KSP / ACE".
+    expect(look(key)).toMatchObject({ minWidth: 96, flexShrink: 0 });
+    expect(look(key).width).toBeUndefined();
+    const value = within(screen.getByTestId("this-session")).getByText("/Users/me/Projects/octet");
+    expect(look(value)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
+    expect(look(key.parent as never)).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
+  });
+
+  it("lets an action row grow with its words, its command going under its name when both do not fit", async () => {
+    await open();
+    const row = button("Export journal /export")!;
+    expect(look(row)).toMatchObject({ minHeight: 52, flexWrap: "wrap", alignContent: "center" });
+    expect(look(row).height).toBeUndefined();
+    expect(look(button("Changes")!).height).toBeUndefined();
+  });
+
+  it("scrolls Export journal and Fresh context with the page at a large text size, and keeps them under it at the default", async () => {
+    await open();
+    const inScroll = () => within(screen.getByTestId("usage-scroll")).queryByRole("button", { name: "Export journal /export" });
+    expect(inScroll()).toBeNull();
+    await setTextScale(LARGEST_TEXT);
+    expect(inScroll()).toBeTruthy();
+    expect(within(screen.getByTestId("usage-scroll")).queryByRole("button", { name: "Fresh context /new" })).toBeTruthy();
+  });
+});
 
 describe("the header", () => {
   it("is ‹, Usage, and the session's name and short id under it", async () => {

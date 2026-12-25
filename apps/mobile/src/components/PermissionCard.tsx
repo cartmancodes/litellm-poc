@@ -5,23 +5,35 @@ import type { ApprovalAnswer } from "../approvals";
 import { foldCommand } from "../model/command";
 import type { PendingApproval } from "../model/session";
 import type { Permission } from "../permission";
-import { dim, radius, spacing, themed, type, type Theme } from "../theme";
+import { dim, radius, spacing, themed, type, useFontScale, useLargeText, type Theme } from "../theme";
 
 export { ARM_MS, NO_FACE_ID } from "../approvals";
 /** Files listed before "+N more". */
 export const FILES_SHOWN = 5;
 /** Said when the command or the request is not whole on the phone: Allow runs the Mac's. */
 export const SHORTENED = "Shortened — the full command is on the Mac. Check the desk before allowing.";
+/** The card's border. The notch's middle sits on its inside edge. */
+const BORDER = 1;
+/** Between the notch's last line and what the card holds. */
+const NOTCH_GAP = 6;
+
+/** The least the card shows on a short screen, in lines of its text: the notch's line and a little
+ * of the next, so it reads as a card that scrolls (what the iPhone 17 leaves at the largest size with
+ * the keyboard up and the slash menu open). */
+const FLOOR_LINES = 1.4;
+
 /** A command longer than this many lines says how many it has. */
 const COUNT_PAST = 3;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
+    // As tall as the card while there is room; when the screen runs short (a large text size, the
+    // keyboard up) it gives way and scrolls, so it never lies over the prompt line under it, but
+    // never below FLOOR_LINES (set where it is drawn): the card is never gone while y can allow.
+    // The prompt area under it gives way too, down to its own floor; a weight above 1 here was tried
+    // and on the device grew the column past the screen instead.
+    scroll: { flexGrow: 0, flexShrink: 1, marginTop: spacing.sm + 2 - type.body.lineHeight / 2, marginHorizontal: 14, marginBottom: spacing.sm },
     card: {
-      marginTop: spacing.sm + 2,
-      marginHorizontal: 14,
-      marginBottom: spacing.sm,
-      paddingTop: spacing.lg,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.md,
       gap: 10,
@@ -30,13 +42,24 @@ function makeStyles(theme: Theme) {
       borderWidth: 1,
       borderRadius: radius.card,
     },
-    notch: { ...type.body, position: "absolute", left: 10, top: -10, paddingHorizontal: 4, backgroundColor: theme.bg, color: theme.amber },
+    // Over the border (drawn after it), 10 pt in from the card's padding edge.
+    notch: {
+      ...type.body,
+      zIndex: 1,
+      alignSelf: "flex-start",
+      marginLeft: BORDER + 10,
+      marginRight: spacing.md,
+      paddingHorizontal: 4,
+      backgroundColor: theme.bg,
+      color: theme.amber,
+    },
     bold: { fontWeight: "700" },
     body: { maxHeight: 220 },
     rows: { gap: 2 },
-    row: { flexDirection: "row" },
-    label: { ...type.body, width: 64, flexShrink: 0, color: theme.muted },
-    value: { flex: 1, gap: 2 },
+    // A label and its value side by side, the value under its label once both no longer fit.
+    row: { flexDirection: "row", flexWrap: "wrap" },
+    label: { ...type.body, minWidth: 64, flexShrink: 0, paddingRight: spacing.sm, color: theme.muted },
+    value: { flexBasis: 0, flexGrow: 1, minWidth: 160, gap: 2 },
     text: { ...type.body, color: theme.fg },
     muted: { ...type.body, color: theme.muted },
     shortened: { ...type.label, color: theme.amber, fontWeight: "600" },
@@ -45,16 +68,18 @@ function makeStyles(theme: Theme) {
     status: { ...type.label, color: theme.muted },
     error: { ...type.label, color: theme.amber },
     buttons: { flexDirection: "row", gap: 6 },
+    stacked: { flexDirection: "column" },
     button: {
       flex: 1,
-      height: 44,
       minHeight: 44,
+      paddingVertical: spacing.xs,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: radius.card,
       borderColor: theme.edge,
       borderWidth: 1,
     },
+    whole: { flex: 0 },
     allow: { borderColor: theme.accent, backgroundColor: theme.selected },
     off: { opacity: dim.off },
     allowLabel: { ...type.body, color: theme.accent },
@@ -93,81 +118,97 @@ function Card({ approval, more, answer }: CardProps) {
   const deny = useCallback(() => void denyNow(), [denyNow]);
   const toggle = useCallback(() => setFull((open) => !open), []);
 
+  // Half the notch's line, as the system's text size scales it.
+  const scale = useFontScale();
+  const half = (type.body.lineHeight / 2) * scale;
+  const large = useLargeText();
   const { summary, detail } = approval;
   const files = summary.files.slice(0, FILES_SHOWN);
   const rest = summary.files.length - files.length;
   const command = summary.command ? foldCommand(summary.command) : null;
   return (
-    <View testID="permission-card" style={s.card} accessibilityLiveRegion="polite">
-      <Text style={s.notch}>
+    // The notch's line rises half over the card, into the room above it, inside what scrolls.
+    <ScrollView
+      testID="permission-scroll"
+      accessibilityLiveRegion="polite"
+      style={[s.scroll, { minHeight: FLOOR_LINES * type.body.lineHeight * scale }]}
+      contentContainerStyle={{ paddingTop: half }}
+      keyboardShouldPersistTaps="handled"
+      alwaysBounceVertical={false}
+    >
+      {/* Its last line's middle on the card's border, at any text size: a long one wraps upward. */}
+      <Text style={[s.notch, { marginTop: BORDER - half, marginBottom: -BORDER - half }]}>
         <Text style={s.bold}>Permission required</Text>
         {` #${approval.id}`}
       </Text>
-      {approval.cut ? <Text style={s.shortened}>{SHORTENED}</Text> : null}
-      {/* Out of the scrolled body: however far a long command scrolls, its size stays in sight. */}
-      {command && command.lines > COUNT_PAST ? <Text style={s.muted}>{`${command.lines} lines`}</Text> : null}
-      <ScrollView testID="permission-body" style={s.body} contentContainerStyle={s.rows}>
-        <Row label="TOOL" s={s}>
-          <Text style={s.text}>{summary.action}</Text>
-        </Row>
-        {command ? (
-          <Row label="CMD" s={s}>
-            <Text style={s.text}>{command.text}</Text>
+      <View testID="permission-card" style={[s.card, { paddingTop: half + NOTCH_GAP }]}>
+        {approval.cut ? <Text style={s.shortened}>{SHORTENED}</Text> : null}
+        {/* Out of the scrolled body: however far a long command scrolls, its size stays in sight. */}
+        {command && command.lines > COUNT_PAST ? <Text style={s.muted}>{`${command.lines} lines`}</Text> : null}
+        {/* Inside the card's own scroll: Android scrolls it only when it asks to. */}
+        <ScrollView testID="permission-body" style={s.body} contentContainerStyle={s.rows} nestedScrollEnabled>
+          <Row label="TOOL" s={s}>
+            <Text style={s.text}>{summary.action}</Text>
           </Row>
-        ) : null}
-        {files.length > 0 ? (
-          <Row label="FILE" s={s}>
-            {files.map((file, i) => (
-              <Text key={`${i}:${file}`} style={s.text}>
-                {file}
-              </Text>
-            ))}
-            {rest > 0 ? <Text style={s.muted}>{`+${rest} more`}</Text> : null}
+          {command ? (
+            <Row label="CMD" s={s}>
+              <Text style={s.text}>{command.text}</Text>
+            </Row>
+          ) : null}
+          {files.length > 0 ? (
+            <Row label="FILE" s={s}>
+              {files.map((file, i) => (
+                <Text key={`${i}:${file}`} style={s.text}>
+                  {file}
+                </Text>
+              ))}
+              {rest > 0 ? <Text style={s.muted}>{`+${rest} more`}</Text> : null}
+            </Row>
+          ) : null}
+          <Row label="REASON" s={s}>
+            <Text style={s.text}>{summary.scope}</Text>
+            {summary.cwd ? <Text style={s.muted}>{`in ${summary.cwd}`}</Text> : null}
           </Row>
+          {full ? <Text style={s.muted}>{detail}</Text> : null}
+        </ScrollView>
+        {detail !== "" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={full ? "Hide full request" : "Show full request"}
+            accessibilityState={{ expanded: full }}
+            onPress={toggle}
+            style={s.toggle}
+          >
+            <Text style={s.toggleText}>{full ? "Hide full request" : "Show full request"}</Text>
+          </Pressable>
         ) : null}
-        <Row label="REASON" s={s}>
-          <Text style={s.text}>{summary.scope}</Text>
-          {summary.cwd ? <Text style={s.muted}>{`in ${summary.cwd}`}</Text> : null}
-        </Row>
-        {full ? <Text style={s.muted}>{detail}</Text> : null}
-      </ScrollView>
-      {detail !== "" ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={full ? "Hide full request" : "Show full request"}
-          accessibilityState={{ expanded: full }}
-          onPress={toggle}
-          style={s.toggle}
-        >
-          <Text style={s.toggleText}>{full ? "Hide full request" : "Show full request"}</Text>
-        </Pressable>
-      ) : null}
-      {more > 0 ? <Text style={s.status}>{`${more} more waiting`}</Text> : null}
-      {answer.sending ? <Text style={s.status}>Sending…</Text> : null}
-      {answer.failure ? <Text style={s.error}>{answer.failure}</Text> : null}
-      <View style={s.buttons}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Allow"
-          accessibilityState={{ disabled: !canAnswer, busy }}
-          disabled={!canAnswer}
-          onPress={allow}
-          style={[s.button, s.allow, !canAnswer && s.off]}
-        >
-          <Text style={s.allowLabel}>Allow</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Deny"
-          accessibilityState={{ disabled: !canAnswer, busy }}
-          disabled={!canAnswer}
-          onPress={deny}
-          style={[s.button, !canAnswer && s.off]}
-        >
-          <Text style={s.denyLabel}>Deny</Text>
-        </Pressable>
+        {more > 0 ? <Text style={s.status}>{`${more} more waiting`}</Text> : null}
+        {answer.sending ? <Text style={s.status}>Sending…</Text> : null}
+        {answer.failure ? <Text style={s.error}>{answer.failure}</Text> : null}
+        <View style={large ? [s.buttons, s.stacked] : s.buttons}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Allow"
+            accessibilityState={{ disabled: !canAnswer, busy }}
+            disabled={!canAnswer}
+            onPress={allow}
+            style={[s.button, s.allow, large && s.whole, !canAnswer && s.off]}
+          >
+            <Text style={s.allowLabel}>Allow</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Deny"
+            accessibilityState={{ disabled: !canAnswer, busy }}
+            disabled={!canAnswer}
+            onPress={deny}
+            style={[s.button, large && s.whole, !canAnswer && s.off]}
+          >
+            <Text style={s.denyLabel}>Deny</Text>
+          </Pressable>
+        </View>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 

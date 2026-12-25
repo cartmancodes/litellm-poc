@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, StyleSheet, Text } from "react-native";
 
 import Session from "../app/session/[id]";
 import { DRAWER_MS, DRAWER_WIDTH } from "./components/Drawer";
@@ -12,7 +12,7 @@ import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
 import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
 import { TOKEN_KEY } from "./fleet";
-import { dark, light } from "./theme";
+import { CHROME_SCALE, dark, light } from "./theme";
 import { k, sessionPath } from "./testing/keys";
 import { gist, info, waiting } from "./testing/builders";
 
@@ -166,6 +166,16 @@ describe("the drawer", () => {
       expect(isOpen()).toBe(false);
     });
 
+    it("puts the keyboard away as it opens, so the keyboard covers none of its rows", async () => {
+      await open([info("a")]);
+      const dismiss = jest.spyOn(Keyboard, "dismiss");
+      await openFromStore();
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      await act(async () => closeDrawer());
+      await wait(DRAWER_MS + 20);
+      expect(dismiss).toHaveBeenCalledTimes(1);
+    });
+
     it("is 304 pt wide over a scrim of 0.6 opacity", async () => {
       await open([info("a")]);
       await openFromMenu();
@@ -257,6 +267,17 @@ describe("the drawer", () => {
       expect(inDrawer().getByText("2 need you · 1 running")).toBeTruthy();
       const inbox = inDrawer().getByRole("button", { name: /^Inbox/ });
       expect(within(inbox).getByText("2")).toBeTruthy();
+    });
+
+    it("keeps + inside its 44 pt circle at a large text size, and grows the badge to its count", async () => {
+      await open([waiting("a", gist(1))]);
+      await openFromMenu();
+      const plus = inDrawer().getByRole("button", { name: "New session" });
+      expect(within(plus).getByText("+").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+      const badge = style(inDrawer().getByTestId("drawer-badge"));
+      expect(badge.height).toBeUndefined();
+      expect(badge.minHeight).toBe(24);
+      expect(within(inDrawer().getByTestId("drawer-badge")).getByText("1").props.maxFontSizeMultiplier).toBeUndefined();
     });
 
     it("says just how many run, and shows no badge, when nothing needs you", async () => {

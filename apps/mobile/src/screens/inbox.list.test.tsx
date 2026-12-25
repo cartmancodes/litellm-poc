@@ -13,6 +13,7 @@ import { M, k } from "../testing/keys";
 import { hear, launch, pairedStorage } from "../testing/screenRig";
 import { gist, info, waiting } from "../testing/builders";
 import { disabled, flush } from "../testing/ui";
+import { CHROME_SCALE } from "../theme";
 import { hideToast } from "../toast";
 import { auth, ROUTES, card, inCard, answers, answered, style, tab, deferAuth } from "../testing/inboxRig";
 
@@ -54,6 +55,13 @@ describe("the Inbox", () => {
       }
       await fireEvent.press(plus);
       expect(view.getPathname()).toBe("/new");
+    });
+
+    it("caps the ☰ and + glyphs, so a large text size keeps them inside their 44 pt buttons", async () => {
+      await launch("/", ROUTES, [info("a")]);
+      for (const glyph of ["☰", "+"]) expect(screen.getByText(glyph).props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+      // The title is content: never capped.
+      expect(screen.getByText("Inbox").props.maxFontSizeMultiplier).toBeUndefined();
     });
 
     it("the menu opens the drawer, and Settings stays in reach there", async () => {

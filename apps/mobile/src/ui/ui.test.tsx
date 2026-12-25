@@ -2,8 +2,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import { AccessibilityInfo, Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { dark, light, radius, scrim, type } from "../theme";
+import { CHROME_SCALE, dark, light, radius, scrim, type } from "../theme";
+import { LARGEST_TEXT, setTextScale } from "../testing/ui";
 import { hideToast, showToast, TOAST_MS, toastStore } from "../toast";
+import { CommandSheet } from "../components/CommandSheet";
+import { approval, controls, rig } from "../testing/controlsRig";
 import { Button, Card, Chip, Label, ScreenHeader, Segmented, Sheet, StatusLine, Strip, ToastHost as BareToastHost } from "./index";
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
@@ -43,12 +46,33 @@ describe("Card", () => {
     expect(radius.card).toBe(12);
     expect([dark.edge, light.edge]).toContain(card.borderColor);
     const title = style(screen.getByText("Permission required"));
-    // On the border: lifted half a line over the card's top edge, over the card's own background,
-    // so the border looks cut where the title sits.
-    expect(title.position).toBe("absolute");
-    expect(Number(title.top)).toBeLessThan(0);
+    // On the border: half a line over the card's top edge and half a line into it, over the
+    // card's own background and drawn over its border, so the border looks cut where the title sits.
+    // Its middle on the border's inside edge, one point under the card's top.
+    expect(title).toMatchObject({ marginTop: -7, marginBottom: -9, zIndex: 1 });
+    expect(title.position).toBeUndefined();
+    expect(card.paddingTop).toBe(16);
     expect(title.backgroundColor).toBe(card.backgroundColor);
     expect(screen.getByText("inside")).toBeTruthy();
+  });
+
+  it("lets its title wrap, and notches it by half its line at any text size", async () => {
+    await setTextScale(LARGEST_TEXT);
+    await render(
+      <Card title="Notify me when" testID="card">
+        <Text>inside</Text>
+      </Card>,
+    );
+    const title = screen.getByText("Notify me when");
+    // Never cut: at the largest size "Notify me when" is wider than the card.
+    expect(title.props.numberOfLines).toBeUndefined();
+    const half = (type.label.lineHeight / 2) * LARGEST_TEXT;
+    expect(style(title)).toMatchObject({ marginTop: 1 - half, marginBottom: -1 - half });
+    // The content starts as far under the title's last line as it does at the default size.
+    expect(style(screen.getByTestId("card")).paddingTop).toBeCloseTo(half + 8, 5);
+    // What the title rises over the card past its default 8 pt is room the card takes above it, so
+    // the title never reaches what is over the card.
+    expect(style(title.parent as never).paddingTop).toBeCloseTo(half - 8, 5);
   });
 
   it("has no notch without a title", async () => {
@@ -102,6 +126,27 @@ describe("Segmented", () => {
   });
 });
 
+describe("Segmented at a large text size", () => {
+  it("lets a label take two lines, and caps how far the system's text size scales it: the tabs cannot grow wider", async () => {
+    await render(
+      <Segmented
+        options={[
+          { key: "a", label: "Needs you" },
+          { key: "b", label: "accept-edits" },
+        ]}
+        value="a"
+        onChange={jest.fn()}
+      />,
+    );
+    for (const words of ["Needs you", "accept-edits"]) {
+      const label = screen.getByText(words);
+      expect(label.props.numberOfLines).toBe(2);
+      expect(label.props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+      expect(style(label).textAlign).toBe("center");
+    }
+  });
+});
+
 describe("Button", () => {
   it("has a hit area of at least 44 × 44 and a role and a label", async () => {
     const press = jest.fn();
@@ -132,6 +177,21 @@ describe("Button", () => {
     await render(<Button label="Enter code instead" variant="link" onPress={jest.fn()} />);
     expect(style(screen.getByRole("button", { name: "Enter code instead" })).borderColor).toBe("transparent");
     expect([dark.accent, light.accent]).toContain(style(screen.getByText("Enter code instead")).color);
+  });
+});
+
+describe("a Button's label", () => {
+  it("wraps, centred, past the button's width: what a tap does is never cut short", async () => {
+    await render(<Button label="Enter code instead" onPress={jest.fn()} />);
+    const label = screen.getByText("Enter code instead");
+    expect(label.props.numberOfLines).toBeUndefined();
+    expect(style(label).textAlign).toBe("center");
+    expect(label.props.maxFontSizeMultiplier).toBeUndefined();
+  });
+
+  it("caps a glyph's scale when asked: a header's ☰ stays inside its 44 pt", async () => {
+    await render(<Button label="☰" accessibilityLabel="Menu" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={jest.fn()} />);
+    expect(screen.getByText("☰").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
   });
 });
 
@@ -266,7 +326,11 @@ describe("ScreenHeader", () => {
     expect(back).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     const bar = style(screen.getByRole("header", { name: "Changes" }).parent?.parent as never);
-    expect(bar).toMatchObject({ height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 });
+    // At least 48: the title and its line grow it with the system's text size.
+    expect(bar).toMatchObject({ minHeight: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 });
+    expect(bar.height).toBeUndefined();
+    // The ‹ is chrome: its scale is capped, so it stays inside its 44 pt.
+    expect(screen.getByText("‹").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
   });
 
   it("on a screen of the drawer: Menu, and no line under the title when it has none", async () => {
@@ -276,6 +340,7 @@ describe("ScreenHeader", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Menu" }));
     expect(menu).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("☰").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
     const bar = style(screen.getByRole("header", { name: "Settings" }).parent?.parent as never);
     expect(bar).toMatchObject({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingBottom: 12 });
     expect(bar.height).toBeUndefined();
@@ -296,6 +361,15 @@ describe("Chip", () => {
     expect(screen.getByText("●")).toBeTruthy();
     await fireEvent.press(chip);
     expect(press).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a Chip at a large text size", () => {
+  it("never cuts its label: the chip shrinks to the row and the label wraps", async () => {
+    await render(<Chip label="Shubhojeets-Mac-mini" dot="●" onPress={jest.fn()} />);
+    expect(screen.getByText("Shubhojeets-Mac-mini").props.numberOfLines).toBeUndefined();
+    expect(style(screen.getByText("Shubhojeets-Mac-mini")).flexShrink).toBe(1);
+    expect(style(screen.getByRole("button", { name: "Shubhojeets-Mac-mini" })).flexShrink).toBe(1);
   });
 });
 
@@ -465,7 +539,21 @@ describe("Sheet", () => {
     expect(scrim).toEqual({ backgroundColor: dark.bg, opacity: 0.5 });
     const body = style(screen.getByTestId("s-body"));
     expect([dark.panel, light.panel]).toContain(body.backgroundColor);
-    expect(body).toMatchObject({ borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: 20, gap: 12 });
+    expect(body).toMatchObject({ borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: 20 });
+  });
+
+  it("scrolls what it holds once that is taller than the screen allows, and a tap in it reaches a button with the keyboard up", async () => {
+    await render(
+      <Sheet testID="s" bodyTestID="s-body" onClose={jest.fn()}>
+        <Text>hi</Text>
+        <Text>there</Text>
+      </Sheet>,
+    );
+    expect(style(screen.getByTestId("s-body")).maxHeight).toBe("90%");
+    const scroll = screen.getByTestId("s-scroll");
+    expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
+    expect(style({ props: { style: scroll.props.contentContainerStyle } }).gap).toBe(12);
+    expect(within(scroll).getByText("there")).toBeTruthy();
   });
 
   // Only iOS lifts a sheet: on Android it has no keyboard behaviour (src/ui/Sheet.tsx).
@@ -483,5 +571,19 @@ describe("Sheet", () => {
       </Sheet>,
     );
     expect(style(screen.getByTestId("t-body").parent as never)).not.toHaveProperty("paddingBottom");
+  });
+});
+
+// Android scrolls a ScrollView inside another only when the inner one asks to (iOS ignores it). This
+// project runs on Android too; the scrolling itself is not run on a device here.
+describe("a scroll inside another scroll", () => {
+  it("the Permission card's body scrolls inside the card's own scroll", async () => {
+    await render(controls(rig().send, { approvals: [approval(7, { command: "npm test" })] }));
+    expect(within(screen.getByTestId("permission-scroll")).getByTestId("permission-body").props.nestedScrollEnabled).toBe(true);
+  });
+
+  it("a command's text scrolls inside its sheet's own scroll", async () => {
+    await render(<CommandSheet title="Session" text="Session s1" onClose={jest.fn()} />);
+    expect(within(screen.getByTestId("command-sheet-scroll")).getByTestId("command-sheet-text").props.nestedScrollEnabled).toBe(true);
   });
 });

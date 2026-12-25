@@ -1,4 +1,4 @@
-import { Platform, useColorScheme } from "react-native";
+import { Platform, useColorScheme, useWindowDimensions } from "react-native";
 
 /** The colour roles, named after the terminal UI's (crates/octet-tui/src/view.rs). */
 export interface Theme {
@@ -82,6 +82,23 @@ export const type = {
   display: { fontSize: 28, lineHeight: 34, fontWeight: "700" },
   mono: { fontSize: 13, lineHeight: 18, fontFamily: MONO },
 } as const;
+
+/** The most the system's text size may scale a piece of chrome that cannot grow: the key bar, the
+ * Inbox's tabs and a menu's segments, a header's glyph buttons (☰ ‹ + Aa ⋯) and the drawer's + and
+ * badge. Past it their text would be cut or drawn over its neighbours. Words the user reads
+ * (messages, names, commands, a button that says what it does) are never capped. */
+export const CHROME_SCALE = 1.6;
+
+/** From this text size on (iOS's accessibility sizes start at 1.786 times the default), what sits
+ * side by side in a row (two buttons, a key and its value) is stacked: it no longer fits across. */
+export const LARGE_TEXT = 1.7;
+
+/** The system's text size, as a scale of the default (1); a screen drawn with it draws again when
+ * it changes. */
+export const useFontScale = (): number => useWindowDimensions().fontScale;
+
+/** Whether the system's text size is one of the large ones (`LARGE_TEXT` and up). */
+export const useLargeText = (): boolean => useWindowDimensions().fontScale >= LARGE_TEXT;
 
 /** The theme for the system's colour scheme (dark when it is unset). */
 export function useTheme(): Theme {

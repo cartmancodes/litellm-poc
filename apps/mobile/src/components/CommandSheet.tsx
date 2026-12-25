@@ -41,7 +41,8 @@ export const CommandSheet = memo(function CommandSheet({ title, text, onClose }:
         </Text>
         <Button label="Close" onPress={onClose} />
       </View>
-      <ScrollView style={s.body}>
+      {/* Inside the sheet's own scroll: Android scrolls it only when it asks to. */}
+      <ScrollView testID="command-sheet-text" style={s.body} nestedScrollEnabled>
         <Text selectable style={s.text}>
           {text}
         </Text>

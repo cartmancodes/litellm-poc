@@ -92,6 +92,19 @@ describe("cards name their Mac", () => {
     expect(style(ago).flexShrink).toBe(0);
   });
 
+  it("a long Mac name takes only the room the session's name and the age leave, so the session's name stays whole", async () => {
+    await pairedMacs(2);
+    await launchMacs("/", ROUTES, { studio: [info("a", { last_activity: 100 })], mini: [] });
+    await fireEvent.press(tab("Done"));
+    // Flex basis 0: the Mac's name asks for no room of its own, so the row never shrinks the
+    // session's name for it (with a basis of its width, a 40-character name cut "s1" to "s…").
+    const mac = style(inCard(inStudio("a")).getByText("studio"));
+    expect(mac).toEqual(expect.objectContaining({ flexBasis: 0, flexGrow: 1, flexShrink: 1, textAlign: "right" }));
+    const session = style(inCard(inStudio("a")).getByText("a"));
+    expect(session.flexGrow ?? 0).toBe(0);
+    expect(session.flexBasis).toBeUndefined();
+  });
+
   it("orders as one list across Macs, newest first, a tie by the Mac's name, then by key", async () => {
     await pairedMacs(2);
     await launchMacs("/", ROUTES, {
