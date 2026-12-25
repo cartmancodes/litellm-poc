@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Switch, Text, View } from "react-native";
+import { Platform, Switch, Text, View } from "react-native";
 
 import { light, type, useTheme } from "../../theme";
 import { styles } from "./styles";
@@ -17,9 +17,8 @@ interface SwitchRowProps {
 }
 
 /** One row of switches: the label on the left, the switch on the right. A disabled switch says so to
- * a screen reader (iOS's switch keeps its own `enabled` out of the accessibility tree), and in light
- * mode its dimmed off track is drawn in the muted ink, which the system's dimming leaves visible on
- * the card, where the edge colour all but vanished. */
+ * a screen reader, and in light mode its dimmed off track is drawn in the muted ink, which the
+ * system's dimming leaves visible on the card, where the edge colour all but vanished. */
 export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, value, disabled = false, first = true, onValueChange }: SwitchRowProps) {
   const theme = useTheme();
   return (
@@ -28,7 +27,7 @@ export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, va
         <Text style={[type.body, { color: disabled ? theme.muted : theme.fg }]}>{label}</Text>
       </View>
       <Switch
-        accessibilityRole="switch"
+        accessibilityRole={SWITCH_ROLE}
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ disabled, checked: value }}
         value={value}
@@ -42,3 +41,7 @@ export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, va
 });
 
 const HIT = { top: 8, bottom: 8, left: 8, right: 8 } as const;
+/** On iOS, `none`: given a role, React Native sets the native switch's accessibility traits from it,
+ * over the switch's own, which then never said "dimmed" (VoiceOver read a disabled switch as one it
+ * could flip). With none the switch's own traits stand: "switch button", its value, and "dimmed". */
+const SWITCH_ROLE = Platform.OS === "ios" ? "none" : "switch";

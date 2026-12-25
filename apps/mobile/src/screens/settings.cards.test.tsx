@@ -39,16 +39,19 @@ jest.mock("../diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const notifications = Notifications as jest.Mocked<typeof Notifications>;
 
-// `npm test` runs this file as iOS and as Android. React Native Testing Library 14 finds a switch by
-// role only as iOS draws it (`RCTSwitch`); Android's (`AndroidSwitch`) it finds by its label, and it
-// holds its state in `on` and `enabled` where iOS's holds `value` and `disabled`. A switch is found
-// and read through these three; `fireEvent(…, "valueChange", …)` flips either.
+// `npm test` runs this file as iOS and as Android. A switch is found by its label on both: iOS's
+// (`RCTSwitch`) carries the role `none`, so that React Native sets no accessibility traits over the
+// native switch's own (which say "switch", and "dimmed" when it is disabled); Android's
+// (`AndroidSwitch`) carries the role `switch`. Android's holds its state in `on` and `enabled` where
+// iOS's holds `value` and `disabled`. A switch is found and read through these three;
+// `fireEvent(…, "valueChange", …)` flips either.
 type Host = ReturnType<typeof screen.getByLabelText>;
-/** The switch named `name`: by role on iOS; on Android by its label, and it must have the role. */
+/** The role each platform's switch carries. */
+const SWITCH_ROLE = Platform.OS === "ios" ? "none" : "switch";
+/** The switch named `name`: by its label, and it must carry its platform's role. */
 const switchNamed = (name: string): Host => {
-  if (Platform.OS === "ios") return screen.getByRole("switch", { name });
   const found = screen.getByLabelText(name);
-  if (found.props.accessibilityRole !== "switch") throw new Error(`"${name}" is not a switch`);
+  if (found.props.accessibilityRole !== SWITCH_ROLE) throw new Error(`"${name}" is not a switch: its role is ${String(found.props.accessibilityRole)}`);
   return found;
 };
 /** Whether a switch is on. */
@@ -170,7 +173,9 @@ describe("Settings", () => {
     await open();
     for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
       expect(isDisabled(switchNamed(name))).toBe(true);
-      // VoiceOver reads the state, not the native switch's own `enabled`.
+      // A role of its own made React Native set the iOS switch's traits, which then never said
+      // "dimmed"; with `none` the native switch's own traits stand.
+      expect(switchNamed(name).props.accessibilityRole).toBe(SWITCH_ROLE);
       expect(switchNamed(name).props.accessibilityState).toEqual(expect.objectContaining({ disabled: true, checked: false }));
     }
     expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ disabled: false, checked: true }));
@@ -592,8 +597,7 @@ describe("Settings", () => {
 });
 
 describe("Settings › Live Activity", () => {
-  const island = () =>
-    Platform.OS === "ios" ? screen.queryByRole("switch", { name: "Live Activity" }) : screen.queryByLabelText("Live Activity");
+  const island = () => screen.queryByLabelText("Live Activity");
 
   async function openWith(api?: FakeLive) {
     const rig = await launch("/", { settings: Settings }, [info("live")], api ? { live: api } : {});
@@ -645,7 +649,7 @@ describe("Settings › Live Activity", () => {
     expect(socket.commandsOf("register_activity")).toEqual([expect.objectContaining({ start_token: "ab12" })]);
     await act(async () => socket.receive({ type: "ack", req: socket.commandsOf("register_activity")[0]?.req, message: "Activity registered" }));
 
-    await fireEvent(screen.getByRole("switch", { name: "Live Activity" }), "valueChange", false);
+    await fireEvent(switchNamed("Live Activity"), "valueChange", false);
     await flush();
     expect(island()?.props.value).toBe(false);
     expect((await loadSettings()).liveActivity).toBe(false);
@@ -653,7 +657,7 @@ describe("Settings › Live Activity", () => {
     expect(api.of("setEntries").at(-1)?.arg).toEqual({});
     expect(socket.commandsOf("clear_activity")).toHaveLength(1);
 
-    await fireEvent(screen.getByRole("switch", { name: "Live Activity" }), "valueChange", true);
+    await fireEvent(switchNamed("Live Activity"), "valueChange", true);
     await flush();
     expect(island()?.props.value).toBe(true);
     expect((await loadSettings()).liveActivity).toBe(true);
