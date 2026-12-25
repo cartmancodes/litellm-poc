@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { SessionState } from "../model/session";
 import { goalTurns, queueWords, queuedCount } from "../conversationWords";
-import { spacing, themed, type, type Theme } from "../theme";
+import { spacing, themed, type, useLargeText, type Theme } from "../theme";
 
 interface TaskStripProps {
   /** The terminal UI's state: goal, NOW and queue. */
@@ -43,7 +43,10 @@ const EXPANDED = { expanded: true } as const;
 const COLLAPSED = { expanded: false } as const;
 
 /** The terminal UI's Task card: the goal and its turns, what is happening now, and the queue.
- * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text. */
+ * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text.
+ * At a large text size NOW is not cut to fit the default's lines: folded it takes up to 8 (a
+ * running command's NOW can be 8,000 characters, and the folded strip sits over every
+ * session), unfolded all it needs. Folded, a screen reader hears NOW as the button's value. */
 export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal, open, onOpen }: TaskStripProps) {
   const s = useStyles();
   const toggle = useCallback(() => onOpen(!open), [onOpen, open]);
@@ -51,12 +54,14 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
   const goal = state?.goal ?? null;
   const count = queuedCount(queue.count);
   const label = ["Task", open ? "hide details" : "show details", count].filter((x) => x !== "").join(", ");
+  const large = useLargeText();
   return (
     <View testID="task-strip" style={s.strip}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={open ? EXPANDED : COLLAPSED}
+        accessibilityValue={open ? undefined : { text: now }}
         onPress={toggle}
         style={s.toggle}
       >
@@ -64,7 +69,7 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
         {open ? (
           <Text style={[s.count, styles.end]}>{count}</Text>
         ) : (
-          <Text numberOfLines={1} style={s.summary}>
+          <Text numberOfLines={large ? 8 : 1} style={s.summary}>
             {count === "" ? now : `${now} · ${count}`}
           </Text>
         )}
@@ -87,7 +92,7 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
             <Text style={s.muted}>No goal</Text>
           )}
           <Text style={s.section}>NOW</Text>
-          <Text numberOfLines={2} style={s.mono}>
+          <Text numberOfLines={large ? undefined : 2} style={s.mono}>
             {now}
           </Text>
           <Text style={s.section}>QUEUED</Text>
