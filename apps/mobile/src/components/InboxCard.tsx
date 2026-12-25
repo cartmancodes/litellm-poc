@@ -35,8 +35,9 @@ function makeStyles(theme: Theme) {
     name: { ...type.body, color: theme.fg, fontWeight: "700", flexShrink: 1 },
     ago: { ...type.body, color: theme.muted },
     // The Mac's name gives way (to one line, then cut) before the session's name; "ago" never does.
-    side: { flexDirection: "row", gap: spacing.sm, flexShrink: 1, minWidth: 0 },
-    macName: { ...type.body, color: theme.muted, flexShrink: 1 },
+    // Its basis is 0, so it takes only the room the two leave: with its own width as its basis it
+    // shrank beside the session's name, and a long one cut "s1" to "s…".
+    macName: { ...type.body, color: theme.muted, flexBasis: 0, flexGrow: 1, flexShrink: 1, textAlign: "right" },
     agoFixed: { ...type.body, color: theme.muted, flexShrink: 0 },
     amber: { ...type.body, color: theme.amber },
     accent: { ...type.body, color: theme.accent },
@@ -82,12 +83,12 @@ export const InboxCard = memo(function InboxCard({ item, offline, covered, send,
           </Text>
           {/* With several Macs, the card names its own, muted, before how long ago. */}
           {item.macName ? (
-            <View style={s.side}>
+            <>
               <Text numberOfLines={1} style={s.macName}>
                 {item.macName}
               </Text>
               <Text style={s.agoFixed}>{item.ago}</Text>
-            </View>
+            </>
           ) : (
             <Text style={s.ago}>{item.ago}</Text>
           )}
