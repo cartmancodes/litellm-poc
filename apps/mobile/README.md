@@ -231,8 +231,9 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   **Encryption speed**: **Measure** times this phone's encryption, in every build, and shows the
   mean handshake time and the rate. The footer names the app version.
 - **Toasts.** One line at the top of a screen, under its header (over the drawer too). When an
-  approval newly arrives for a session other than the one you are in (and you are not on the
-  Inbox), `<name> needs approval` appears with **View**, which opens it.
+  approval newly arrives for a session other than the one you are in (its Conversation, Changes
+  or Usage), and you are not on the Inbox, `<name> needs approval` appears with **View**, which
+  opens it.
 
 ## Notifications
 
