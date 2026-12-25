@@ -7,6 +7,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
+import * as ReactNative from "react-native";
 import { Alert, AppState, Platform, type AlertButton } from "react-native";
 
 import Settings from "../../app/settings";
@@ -18,6 +19,7 @@ import { launch, pairedStorage } from "../testing/screenRig";
 import { M } from "../testing/keys";
 import { info } from "../testing/builders";
 import { flush } from "../testing/ui";
+import { light } from "../theme";
 
 let mockConfig: { version?: string; extra?: { eas?: { projectId?: string } } } | null = { version: "4.5.6" };
 jest.mock("expo-constants", () => ({
@@ -162,6 +164,29 @@ describe("Settings", () => {
     }
     expect(screen.queryByText("Coming with the next hub update")).toBeNull();
     expect(switchNamed("A turn finishes").props.accessibilityHint).toBeUndefined();
+  });
+
+  it("says a Notify switch is off-limits to a screen reader while the build has no EAS project id", async () => {
+    await open();
+    for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
+      expect(isDisabled(switchNamed(name))).toBe(true);
+      // VoiceOver reads the state, not the native switch's own `enabled`.
+      expect(switchNamed(name).props.accessibilityState).toEqual(expect.objectContaining({ disabled: true, checked: false }));
+    }
+    expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ disabled: false, checked: true }));
+  });
+
+  it("draws a dimmed switch's off track in the muted ink in light mode, so it shows on the card", async () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("light");
+    await open();
+    /** The off track: iOS's `tintColor`, Android's `trackColorForFalse`. */
+    const offTrack = (name: string): unknown => {
+      const props = switchNamed(name).props as { tintColor?: unknown; trackColorForFalse?: unknown };
+      return props.tintColor ?? props.trackColorForFalse;
+    };
+    expect(offTrack("A turn finishes")).toBe(light.muted);
+    // An enabled switch keeps the edge colour.
+    expect(offTrack(UNLOCK_CARD.title)).toBe(light.edge);
   });
 
   it("shows each switch from the saved kinds, and all off while notifications are off", async () => {

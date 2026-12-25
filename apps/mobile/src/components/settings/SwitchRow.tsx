@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Switch, Text, View } from "react-native";
 
-import { type, useTheme } from "../../theme";
+import { light, type, useTheme } from "../../theme";
 import { styles } from "./styles";
 
 interface SwitchRowProps {
@@ -16,7 +16,10 @@ interface SwitchRowProps {
   onValueChange?: (on: boolean) => void;
 }
 
-/** One row of switches: the label on the left, the switch on the right. */
+/** One row of switches: the label on the left, the switch on the right. A disabled switch says so to
+ * a screen reader (iOS's switch keeps its own `enabled` out of the accessibility tree), and in light
+ * mode its dimmed off track is drawn in the muted ink, which the system's dimming leaves visible on
+ * the card, where the edge colour all but vanished. */
 export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, value, disabled = false, first = true, onValueChange }: SwitchRowProps) {
   const theme = useTheme();
   return (
@@ -27,11 +30,12 @@ export const SwitchRow = memo(function SwitchRow({ label, accessibilityLabel, va
       <Switch
         accessibilityRole="switch"
         accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ disabled, checked: value }}
         value={value}
         disabled={disabled}
         onValueChange={onValueChange}
         hitSlop={HIT}
-        trackColor={{ false: theme.edge, true: theme.accent }}
+        trackColor={{ false: disabled && theme === light ? theme.muted : theme.edge, true: theme.accent }}
       />
     </View>
   );
