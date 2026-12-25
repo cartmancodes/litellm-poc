@@ -22,7 +22,8 @@ interface ChipProps {
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 }
 
-/** A rounded choice that cycles its value on a tap: at least 44 pt high. */
+/** A rounded choice that cycles its value on a tap: at least 44 pt high. A label too long for the
+ * row wraps (the chip shrinks to the row), never cut. */
 export const Chip = memo(function Chip({
   label,
   dot,
@@ -48,7 +49,7 @@ export const Chip = memo(function Chip({
       style={[styles.chip, { borderColor: theme.edge }]}
     >
       {dot ? <Text style={[type.body, { color: dotColor ?? theme.muted }]}>{dot}</Text> : null}
-      <Text numberOfLines={1} style={[type.body, { color: color ?? theme.fg }]}>
+      <Text style={[type.body, styles.label, { color: color ?? theme.fg }]}>
         {label}
       </Text>
     </Pressable>
@@ -65,5 +66,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderRadius: 22,
+    flexShrink: 1,
   },
+  label: { flexShrink: 1 },
 });

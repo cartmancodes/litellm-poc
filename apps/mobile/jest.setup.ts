@@ -93,6 +93,10 @@ const animatedHelper = jest.requireActual<{ default: { shouldUseNativeDriver: ()
 animatedHelper.shouldUseNativeDriver = () => false;
 
 beforeEach(() => {
+  // Every test starts at the default text size: React Native's mock reports twice it.
+  const { Dimensions } = jest.requireActual<typeof import("react-native")>("react-native");
+  const { window, screen } = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+  Dimensions.set({ window: { ...window, fontScale: 1 }, screen: { ...screen, fontScale: 1 } });
   // The settings are held in memory once read: each test starts with none held, whatever the last
   // one left. (A test that writes the settings key itself, after the app has read, calls this too.)
   jest.requireActual<typeof import("./src/persist")>("./src/persist").forgetSettings();

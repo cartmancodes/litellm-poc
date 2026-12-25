@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { layout, radius, scrim, spacing, themed, type Theme } from "../theme";
 
@@ -16,15 +16,19 @@ function makeStyles(theme: Theme) {
       paddingHorizontal: layout.side,
       paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
-      gap: spacing.md,
+      // Never taller than most of the screen: past that, what it holds scrolls.
+      maxHeight: "90%",
     },
+    scroll: { flexGrow: 0, flexShrink: 1 },
+    content: { gap: spacing.md },
   });
 }
 const useStyles = themed(makeStyles);
 const KEYBOARD = Platform.OS === "ios" ? "padding" : undefined;
 
 interface SheetProps {
-  /** The Modal's test id; the scrim's press target is `${testID}-scrim`. */
+  /** The Modal's test id; the scrim's press target is `${testID}-scrim`, what it holds scrolls in
+   * `${testID}-scroll`. */
   testID: string;
   /** The body's test id. */
   bodyTestID: string;
@@ -36,7 +40,9 @@ interface SheetProps {
 }
 
 /** A bottom sheet: a sliding Modal over a scrim, with a panel at the bottom for `children`. The
- * panel is modal to a screen reader, whose escape gesture closes it. */
+ * panel is modal to a screen reader, whose escape gesture closes it. What it holds scrolls once it
+ * is taller than the panel may be (a large text size), and a tap reaches a button in it with the
+ * keyboard up. */
 export const Sheet = memo(function Sheet({ testID, bodyTestID, onClose, keyboard = false, children }: SheetProps) {
   const s = useStyles();
   const inner = (
@@ -44,7 +50,15 @@ export const Sheet = memo(function Sheet({ testID, bodyTestID, onClose, keyboard
       <View style={s.scrim} />
       <Pressable testID={`${testID}-scrim`} accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       <View testID={bodyTestID} accessibilityViewIsModal onAccessibilityEscape={onClose} style={s.sheet}>
-        {children}
+        <ScrollView
+          testID={`${testID}-scroll`}
+          style={s.scroll}
+          contentContainerStyle={s.content}
+          keyboardShouldPersistTaps="handled"
+          alwaysBounceVertical={false}
+        >
+          {children}
+        </ScrollView>
       </View>
     </>
   );
