@@ -187,32 +187,55 @@ left, so it can always be cleared.
 
 Every screen is drawn in the terminal's look: one monospace face, the TUI's colours, 1 px bordered
 cards with their titles notched into the border, and touch targets of at least 44 pt. ☰ opens the
-side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Settings.
+side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Settings; opening it
+puts the keyboard away.
+
+Every screen follows the system's text size, up to the largest accessibility size: text wraps,
+rows grow, and what sits side by side (two buttons, a key and its value) is stacked from 1.7 times
+the default size. The glyphs in fixed chrome (the key bar, the Inbox's tabs, a header's glyph
+buttons) stop growing at 1.6 times. The Conversation's Task strip stays one line while folded, at
+every size, so the prompt line and the key bar keep their room; a tap on it unfolds it to show what
+is happening now whole. A known limit: after the text size is changed while the app is open, text
+that was cut stays cut until the app is reopened.
 
 - **Pair.** A panel with the camera in four accent corner brackets and a bottom sheet: `PAIRED`
-  (the Macs this phone is paired with, each with **Unpair** while none of them has a working pairing on this phone) and
-  **Enter code instead**, which shows the paste and name fields. Opened from **+ Pair another
-  machine**, it reads **Pair another machine**, with Cancel. A scanned code only fills the field; you confirm the Mac it
-  names and tap **Pair**. After pairing, one offer to turn on notifications.
+  (the Macs this phone is paired with, each with **Unpair** while none of them has a working
+  pairing on this phone) and **Enter code instead**, which shows the paste and name fields. Opened
+  from **+ Pair another machine**, it reads **Pair another machine**, with Cancel. A scanned code
+  only fills the field; you confirm the Mac it names and tap **Pair**. After pairing, one offer to
+  turn on notifications.
 - **Inbox.** The live sessions in three tabs (Needs you, Running, Done). An approval is answered
   right on its card; **Allow all N once** answers the ones still open and fully shown.
 - **New session / Resume.** Tap the chips for the Mac, folder, engine and model, and mode, write
-  the prompt and start; or resume a recent session.
+  the prompt and start; or resume a recent session. The folder chip offers the folders of the
+  Mac's sessions and recent sessions, and those in its `hub.json` `workspaces`. The model chip
+  starts at the engine's own default and goes through the models that the Mac's running sessions
+  list for that engine; a change of engine takes it back to the default. The conversation opens at
+  once, and the first prompt goes once the agent has connected (until then its Task line says
+  `Connecting — your prompt goes next`). A session that stops first, or does not connect within
+  60 s, gets the text back in its prompt, with a note. The 60 s count only while the phone is
+  linked to the Mac: time in the background or offline is not counted, and the Mac's next list
+  decides.
 - **Conversation.** The transcript, the model and mode menu, the permission card, the prompt line
-  with its slash menu, and a key bar for the terminal's keys.
+  with its slash menu, and a key bar for the terminal's keys. Words in the prompt that were not
+  sent (a draft) are there again after you leave the conversation or close the app, and go when
+  they are sent or the session ends. Drafts stay on the phone (app storage, at most 16 sessions),
+  are never logged or sent by the app, and go with their Mac when you unpair it; on Android the
+  system's device backup, where it is on, can include the app's storage and with it the drafts.
 - **Changes.** What the session's workspace changed since the last commit, opened from **view ›**
   beside a tool entry that edited a file, or **Changes ›** in Usage or Session info. Each file shows
   its status, `+added −removed` and a bar, and a tap opens its diff; **Checks** shows the last test
-  command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again.
+  command with ✓ or ✗, and **Branch** the branch and how far ahead it is. Pull down to ask again
+  (while the Mac can't be reached, a pull does nothing).
   - **Commit** opens a sheet with the message, prefilled with the session's first prompt as one
-    line of at most 72 characters; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
+    line of at most 72 characters, cut at the last whole word; edit it (up to 2,000 characters) and tap **Commit**. Face ID is
     asked every time, whatever **Face ID to allow** says, and a failed or cancelled check sends
     nothing. The Mac commits everything in the workspace (`git add -A`, then `git commit`), and
     its hooks run. A toast says `Committed <hash> on <branch>`, and the list refreshes. A refusal
     (a turn running, a merge under way, nothing to commit, a hook that failed) shows the Mac's
-    words in the sheet and keeps the message. If the answer is lost, the sheet says so and the
-    list is asked for again, which shows whether it committed. **Commit** is off while the Mac
-    can't be reached or an approval waits.
+    words in the sheet and keeps the message; the words go when **Commit** goes off for another
+    reason. If the answer is lost, the sheet says so and the list is asked for again, which shows
+    whether it committed. **Commit** is off while the Mac can't be reached or an approval waits.
   - **Open PR on the desk** shows `gh pr create` to run at the Mac, and sends nothing. The phone
     can't push, open a pull request or commit only some files.
 - **Settings.** Five cards: **Machines**, **Notify me when**, **Live Activity** (only on an iPhone
@@ -231,8 +254,12 @@ side drawer (or swipe in from the left edge) on the Inbox, a Conversation and Se
   **Encryption speed**: **Measure** times this phone's encryption, in every build, and shows the
   mean handshake time and the rate. The footer names the app version.
 - **Toasts.** One line at the top of a screen, under its header (over the drawer too). When an
-  approval newly arrives for a session other than the one you are in (and you are not on the
-  Inbox), `<name> needs approval` appears with **View**, which opens it.
+  approval newly arrives for a session other than the one you are in (its Conversation, Changes
+  or Usage), and you are not on the Inbox, `<name> needs approval` appears with **View**, which
+  opens it.
+- **Links.** A pairing link (`octet://pair/…`) opens Pair with the link filled in; the Live
+  Activity's links are under [Live Activity](#live-activity-dynamic-island). Any other `octet://` link the app has
+  no screen for opens the Inbox, or Pair on a phone with no Mac.
 
 ## Notifications
 
@@ -295,7 +322,9 @@ shows no switch for it.
   is run by both sides' tests), so the activity looks the same whoever drives it. An activity that is
   already there (the hub started it while you were away) is taken over as soon as ActivityKit hands
   its token to the app, even with every session idle: it is updated, and ended 5 minutes after they
-  went idle. When a new activity appears, the native module ends the ones it saw before it, so they
+  went idle as the app saw it. An app opened with every session idle already can't tell from the
+  Mac's list when they went idle, so it counts from its first list: the activity then ends 5
+  minutes after the app opened, not 5 minutes after the sessions went idle. When a new activity appears, the native module ends the ones it saw before it, so they
   don't stack; one it already saw, or one already over, ends nothing, so one activity always stays.
 - **While it isn't**, one Mac's hub starts, updates and ends that same activity through APNs, with
   content-free pushes (the state, the hub's own session id, its channel id, two times and a count; no
@@ -468,6 +497,13 @@ workspace. Tick each one on each phone.
   recycled rows are like for like), `maintainVisibleContentPosition={{ startRenderingFromBottom:
   true }}` (it opens at the end and keeps its place when rows change), and `scrollEventThrottle`
   32 for the follow-the-output logic.
+- The Inbox and the drawer turn off FlashList 2's default of keeping the first visible row in place
+  (`maintainVisibleContentPosition={{ disabled: true }}`): they are drawn from their top, so a card
+  that arrives is never scrolled out of sight above the list, and one that leaves leaves no gap.
+- A list's pull to refresh is never taken away while it is shown: on iOS that changes the scroll
+  view's children, which remounts the rows, and FlashList's scroll anchor then draws them about a
+  million points down. Changes keeps its pull while the Mac can't be reached, and the pull does
+  nothing then.
 - Rows (`TranscriptRow`, `InboxCard`, the drawer's rows, `RecentRow`) are `React.memo` with stable
   callbacks and no inline object or function props. An Inbox card draws again only when what it
   shows changed (`sameItem`).
@@ -475,20 +511,29 @@ workspace. Tick each one on each phone.
   (`useSettings`), and a write that goes through updates it (`src/persist.ts`).
 - A reply is Markdown, whether it is streaming or done. A streaming reply keeps the blocks before
   its last whole one and parses only what came since, so a chunk costs the same however long the
-  reply is. A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
+  reply is. Within a long paragraph, the spans of a start that nothing after it can change are
+  kept, and only the rest is parsed again. The newest blocks of a streaming reply are drawn in
+  pieces of 1 to 2 K characters (a paragraph or quote cut after a line break, else after a space;
+  a code block likewise), so a chunk lays out and draws its last piece, not a whole block of up
+  to 80 KB; once the reply is done each block is one text again (a code block copies whole). A finished reply is parsed once per text, in a cache of at most 2 MB that unpairing
   clears.
 - A reply draws its newest 400 blocks, under "N earlier blocks of this reply are on the Mac".
+  The phone keeps the last 64 KiB of a reply; N counts the blocks it let go of too (not those of
+  the start of one text record longer than 256 K characters, which is never scanned).
 - A tool call costs a fixed 256 bytes toward the memory limits, even when its strings are empty.
   A tools entry holds 500 calls, then "N more calls on the Mac". An end finds its call by id.
 - Each Mac's client hands its frames on as they come (`batchMs: 0`; a client alone batches every
   50 ms), and every Mac's frames go into one store commit at most every 50 ms, so a frame waits
-  for that one window only; the store applies them in one `set`, and every part a batch did
+  for that one window only; an approval being raised does not wait for it, and commits at once
+  (at most once per 50 ms). The store applies them in one `set`, and every part a batch did
   not change keeps its identity, so a screen that selects narrowly does not draw for another
   session's output.
 - Each Mac's sessions list is whole, at most 200 rows in 96 KiB, at most four a second (see [what
   the phone is sent](../../docs/remote-control.md#what-the-phone-is-sent)). The store cleans only
   the last list of a Mac's batch, and a row the hub left a field out of keeps the approval's gist
   it had while the count says it still waits.
+- A transcript keeps its newest 1,000 entries, in at most 4 MiB; over the oldest one kept it says
+  "N earlier entries of this session are on the Mac".
 - The phone keeps the transcripts of the 4 sessions you looked at last. Opening another one
   replays it from the Mac.
 - The timed budgets are held by `npm run perf`, which runs the `*.timing.ts` files one at a time so
@@ -554,7 +599,10 @@ be installed, the workspace must be one the hub allows (a folder from your recen
 Inbox to refresh it; after a Start the app says "NAME hasn't appeared yet. Check tmux on the Mac." when the session is late.
 
 **Pairing says the link is invalid, expired or already used.** A link works once and lasts 10
-minutes. Run `octet pair` again for a new one. If the app says `Pairing was refused on the Mac`, the
+minutes. Run `octet pair` again for a new one. A Mac with no phone paired leaves the relay when its
+link runs out, so there an aged link says `This link has expired, or your Mac is offline`: the
+relay finds no Mac on the link's channel, which is also what a Mac that is asleep or off gives,
+and the phone can't tell the two apart. If the app says `Pairing was refused on the Mac`, the
 owner answered no, or two minutes passed with no answer.
 
 **The Mac asks to pair but the phone shows no code.** Answer no at the Mac and run `octet pair`

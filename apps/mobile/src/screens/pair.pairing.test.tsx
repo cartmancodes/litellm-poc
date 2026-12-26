@@ -22,7 +22,7 @@ import { dark, light } from "../theme";
 import { hideToast, toastStore } from "../toast";
 import { M, newM } from "../testing/keys";
 import { TOKEN } from "../testing/builders";
-import { keyboardBehavior } from "../testing/ui";
+import { LARGEST_TEXT, keyboardBehavior, setTextScale } from "../testing/ui";
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};
@@ -140,7 +140,9 @@ describe("the Pair screen", () => {
     const style = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as never) as Record<string, unknown>;
     const frame = style(screen.getByTestId("scan-frame"));
     expect(frame.width).toBe(240);
-    expect(frame.height).toBe(240);
+    // At least square: with the camera off, a large text size grows it to hold its words.
+    expect(frame.minHeight).toBe(240);
+    expect(frame.height).toBeUndefined();
     expect(screen.getByTestId("camera")).toBeTruthy();
     const corners = screen.getAllByTestId(/^scan-corner-/);
     expect(corners).toHaveLength(4);
@@ -415,6 +417,18 @@ describe("the Pair screen", () => {
     expect(screen.getByLabelText("Pairing link").props.value).toBe(LINK);
   });
 
+  it("says the link may have expired when the relay has no Mac on its channel, and keeps the link", async () => {
+    // A Mac with no phone paired leaves the relay once its link's 10 minutes are up, so an aged
+    // link finds no hub there: the relay closes with 4404. So does a Mac that is asleep or off.
+    const rig = await open();
+    await paste(LINK);
+    await fireEvent.press(screen.getByRole("button", { name: "Pair" }));
+    rig.sockets.last.drop(4404);
+    expect(await screen.findByText("This link has expired, or your Mac is offline. A link lasts 10 minutes: run octet pair on the Mac for a new one.")).toBeTruthy();
+    expect(screen.queryByText("Can't reach your Mac")).toBeNull();
+    expect(screen.getByLabelText("Pairing link").props.value).toBe(LINK);
+  });
+
   it("shows the hub's words when it refuses", async () => {
     const rig = await open();
     await paste(LINK);
@@ -438,6 +452,14 @@ describe("the Pair screen", () => {
     rig.sockets.last.receive({ type: "refused", req: command?.req, reason: "Pairing code already used or expired", code: "unpaired" });
     expect(await screen.findByText("Pairing code already used or expired")).toBeTruthy();
     expect(screen.getByLabelText("Pairing link").props.value).toBe("");
+  });
+
+  it("widens the frame to the page with the camera off at a large text size, so its words wrap whole", async () => {
+    await open(DENIED);
+    const look = () => StyleSheet.flatten(screen.getByTestId("scan-frame").props.style) as Record<string, unknown>;
+    expect(look().width).toBe(240);
+    await setTextScale(LARGEST_TEXT);
+    expect(look()).toMatchObject({ width: "auto", alignSelf: "stretch" });
   });
 
   it("works with the camera off: the paste field stays usable", async () => {
@@ -611,6 +633,16 @@ describe("pairing another machine", () => {
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
     expect(rig.hub.snapshot().macs.map((m) => m.id)).toEqual([studio?.id, M]);
     expect(await SecureStore.getItemAsync(tokenKeyOf(M))).toBe(TOKEN);
+  });
+
+  it("puts Pair another machine on a line of its own at a large text size, Cancel under it", async () => {
+    await pairedWith("studio-mac");
+    mockParams = { add: "1" };
+    await open();
+    const header = () => StyleSheet.flatten(screen.getByText("Pair another machine").parent!.props.style) as Record<string, unknown>;
+    expect(header().flexDirection).toBe("row");
+    await setTextScale(LARGEST_TEXT);
+    expect(header()).toMatchObject({ flexDirection: "column", alignItems: "flex-start" });
   });
 
   it("Cancel goes back, pairing nothing", async () => {

@@ -955,6 +955,56 @@ async fn audit_records_remote_actions() {
 }
 
 #[tokio::test]
+async fn audit_says_when_a_session_refused_a_command() {
+    let mut env = Env::new();
+    let bridge = env.bridge(5007, 0..1).await;
+    env.start().await;
+    let (mut read, mut write) = bridge.accept().await;
+    let (mut phone, _) = env.phone("Test phone").await;
+    // The vendor not connected yet: the session refuses the prompt, and the phone hears it.
+    send(
+        &mut phone,
+        json!({"v": 1, "req": 1, "type": "prompt", "session": bridge.id, "text": "secret plans"}),
+    )
+    .await;
+    let req = bridge_line(&mut read).await["req"].as_u64().expect("a req");
+    bridge_write(
+        &mut write,
+        refused(
+            req,
+            Code::NotConnected,
+            "Wait for the connection, or /reconnect",
+        ),
+    )
+    .await;
+    assert_eq!(recv_kind(&mut phone, "refused").await["req"], 1);
+    // Sent again once it is connected: taken.
+    send(
+        &mut phone,
+        json!({"v": 1, "req": 2, "type": "prompt", "session": bridge.id, "text": "secret plans"}),
+    )
+    .await;
+    let req = bridge_line(&mut read).await["req"].as_u64().expect("a req");
+    bridge_write(&mut write, ack(req, "queued")).await;
+    assert_eq!(recv_kind(&mut phone, "ack").await["req"], 2);
+    let audit = std::fs::read_to_string(env.root.join("hub-audit.jsonl")).expect("the audit log");
+    let what: Vec<Value> = audit
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
+        .filter(|line| line["what"] != "paired")
+        .map(|line| {
+            assert_eq!(line["device"], "Test phone");
+            assert_eq!(line["session"], bridge.id);
+            line["what"].clone()
+        })
+        .collect();
+    // The prompt is audited as it goes, and its refusal after it; the one taken has no second line.
+    assert_eq!(what, ["prompt", "prompt refused", "prompt"], "{audit}");
+    assert!(!audit.contains("secret plans"));
+    assert!(!audit.contains("reconnect"));
+}
+
+#[tokio::test]
 async fn a_pairing_is_audited_without_its_key_or_secret() {
     let mut env = Env::new();
     env.start().await;
@@ -1768,6 +1818,36 @@ async fn recent_lists_the_journals_sessions() {
         "{refusal}"
     );
     assert_eq!(refusal["code"], "not_allowed");
+}
+
+#[tokio::test]
+async fn recent_offers_the_workspaces_a_phone_may_start_in() {
+    let mut env = Env::new();
+    let canonical = |name: &str| {
+        let path = env.root.join(name);
+        std::fs::create_dir_all(&path).expect("workspace");
+        std::fs::canonicalize(path).expect("canonical workspace")
+    };
+    let configured = canonical("configured");
+    let journaled = canonical("journaled");
+    let missing = env.root.join("not-there");
+    std::fs::write(
+        env.root.join("hub.json"),
+        json!({"workspaces": [configured, missing]}).to_string(),
+    )
+    .expect("hub.json");
+    recorded(&env, 1_000_000_000, &journaled, "s", "hi");
+    env.start().await;
+    let (mut phone, _) = env.phone("Pixel").await;
+    send(&mut phone, json!({"v": 1, "req": 5, "type": "recent"})).await;
+    let recent = recv_kind(&mut phone, "recent").await;
+    // hub.json's, though no session ran there yet, then the journals'; never one that is not a
+    // folder.
+    assert_eq!(
+        recent["workspaces"],
+        json!([configured.to_string_lossy(), journaled.to_string_lossy()]),
+        "{recent}"
+    );
 }
 
 #[tokio::test]

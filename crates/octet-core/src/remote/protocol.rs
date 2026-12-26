@@ -546,8 +546,13 @@ pub static MESSAGES: &[Message] = &[
     message(
         "recent",
         ToPhone,
-        &[req("req", U64), req("items", ObjectList("RecentInfo"))],
-        "Recent sessions that can be resumed, answering the `recent` command `req`.",
+        &[
+            req("req", U64),
+            req("items", ObjectList("RecentInfo")),
+            opt("workspaces", StrList),
+        ],
+        "Recent sessions that can be resumed, answering the `recent` command `req`, and the \
+         workspaces a phone may start a session in (`hub.json`'s and the recent journals').",
     ),
     message(
         "changes",
@@ -1768,9 +1773,13 @@ pub fn state_frame(session: &str, state: &Value) -> Value {
 pub fn catalog_frame(session: &str, catalog: &Value) -> Value {
     frame("catalog", json!({ "session": session, "catalog": catalog }))
 }
-/// The `recent` frame answering the command `req`: each row is a `RecentInfo`.
-pub fn recent_frame(req: u64, items: &[Value]) -> Value {
-    frame("recent", json!({ "req": req, "items": items }))
+/// The `recent` frame answering the command `req`: each row is a `RecentInfo`, and `workspaces`
+/// are the folders a phone may start a session in.
+pub fn recent_frame(req: u64, items: &[Value], workspaces: &[String]) -> Value {
+    frame(
+        "recent",
+        json!({ "req": req, "items": items, "workspaces": workspaces }),
+    )
 }
 /// The `changes` frame answering the command `req`.
 pub fn changes_frame(req: u64, info: &ChangesInfo) -> Value {
@@ -2239,7 +2248,10 @@ mod tests {
             ),
             (state_frame("1-2", &state), Direction::ToPhone),
             (catalog_frame("1-2", &catalog), Direction::ToPhone),
-            (recent_frame(4, &[recent]), Direction::ToPhone),
+            (
+                recent_frame(4, &[recent], &["/w".into()]),
+                Direction::ToPhone,
+            ),
             (ack(1, "Sent"), Direction::ToPhone),
             (
                 refused(1, Code::TurnOpen, "A turn is running"),

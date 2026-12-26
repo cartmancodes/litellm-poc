@@ -221,12 +221,19 @@ export const PR_INTRO = "Run this on the Mac:";
 
 /** The commit message's prefill: the earliest user entry in the session's view as one line, its
  * whitespace collapsed and trimmed, clipped at `PREFILL_CHARS` characters (a surrogate pair kept
- * whole) with any space the clip leaves at the end dropped. Empty with no prompt in view. */
+ * whole) at the last whole word, with any space the clip leaves at the end dropped. A first word
+ * longer than that is clipped where the limit falls. Empty with no prompt in view. */
 export function firstPrompt(entries: readonly Entry[]): string {
   const first = entries.find((e) => e.kind === "user");
   if (first?.kind !== "user") return "";
-  const line = first.text.replace(/\s+/g, " ").trim();
-  return Array.from(line).slice(0, PREFILL_CHARS).join("").trimEnd();
+  const chars = Array.from(first.text.replace(/\s+/g, " ").trim());
+  let clip = chars.slice(0, PREFILL_CHARS);
+  // The clip ends in a word: it goes back to the space before that word, if there is one.
+  if (chars.length > PREFILL_CHARS && chars[PREFILL_CHARS] !== " ") {
+    const space = clip.lastIndexOf(" ");
+    if (space > 0) clip = clip.slice(0, space);
+  }
+  return clip.join("").trimEnd();
 }
 
 /** The toast for a commit's ack, "Committed <hash>": "Committed <hash> on <branch>", or without

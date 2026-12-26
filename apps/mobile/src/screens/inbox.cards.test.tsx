@@ -16,7 +16,7 @@ import { octetStore } from "../store";
 import { k } from "../testing/keys";
 import { hear, launch, pairedStorage } from "../testing/screenRig";
 import { gist, info, waiting } from "../testing/builders";
-import { disabled, flush } from "../testing/ui";
+import { LARGEST_TEXT, disabled, flush, setTextScale } from "../testing/ui";
 import { hideToast } from "../toast";
 import { dark, light } from "../theme";
 import { auth, ROUTES, card, inCard, answers, answered, style, tab, deferAuth } from "../testing/inboxRig";
@@ -49,6 +49,15 @@ describe("the Inbox", () => {
       expect([dark.panel, light.panel]).toContain(style(card("octet")).backgroundColor);
       expect(c.getByRole("button", { name: "Allow once for octet" })).toBeTruthy();
       expect(c.getByRole("button", { name: "Deny for octet" })).toBeTruthy();
+    });
+
+    it("stacks Allow once and Deny at a large text size, so neither label breaks inside its word", async () => {
+      await launch("/", ROUTES, [waiting("a", gist(1))]);
+      const allow = () => inCard("a").getByRole("button", { name: "Allow once for a" });
+      expect(style(allow().parent as never).flexDirection).toBe("row");
+      await setTextScale(LARGEST_TEXT);
+      expect(style(allow().parent as never).flexDirection).toBe("column");
+      expect(style(allow()).flex).toBe(0);
     });
 
     it("Allow once sends allow:true after Face ID and the arm, and never before 400 ms", async () => {

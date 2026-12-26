@@ -22,7 +22,7 @@ import { stubSend } from "../testing/fakes";
 import { applyM, k } from "../testing/keys";
 import { info, journal } from "../testing/builders";
 import { ack as replyAck, lastReq, refuse as replyRefusal, requests } from "../testing/replies";
-import { flush } from "../testing/ui";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
 import { MONO, dark, light, type Theme } from "../theme";
 import { hideToast, toastStore } from "../toast";
 
@@ -40,7 +40,7 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 const tones = (role: keyof Theme) => [dark[role], light[role]];
-type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number };
+type Look = { color?: unknown; backgroundColor?: unknown; borderColor?: unknown; fontWeight?: unknown; fontFamily?: unknown; minHeight?: number; minWidth?: number; textAlign?: unknown; height?: number; flexDirection?: unknown; flex?: number };
 const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Look;
 
 const file = (path: string, add = 3, del = 1, status: FileChange["status"] = "M"): FileChange => ({ path, add, del, binary: false, status });
@@ -129,14 +129,41 @@ describe("the action bar", () => {
       expect(look(button).minWidth).toBeGreaterThanOrEqual(44);
     }
   });
+
+  it("never cuts a label short: past the button's width it wraps, centred, and the button grows", async () => {
+    const rig = await open();
+    await answer(rig);
+    for (const [button, words] of [
+      [commitButton(), "Commit"],
+      [prButton(), "Open PR on the desk"],
+    ] as const) {
+      const label = within(button).getByText(words);
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(look(label).textAlign).toBe("center");
+      expect(look(button).height).toBeUndefined();
+    }
+  });
+});
+
+describe("the action bar at a large text size", () => {
+  it("stacks Commit over Open PR on the desk, each the bar's width; side by side at the default size", async () => {
+    const rig = await open();
+    await answer(rig);
+    const bar = screen.getByTestId("changes-actions");
+    expect(look(bar).flexDirection).toBe("row");
+    await setTextScale(LARGEST_TEXT);
+    expect(look(screen.getByTestId("changes-actions")).flexDirection).toBe("column");
+    for (const button of [commitButton(), prButton()]) expect(look(button).flex ?? 0).toBe(0);
+  });
 });
 
 describe("the commit sheet", () => {
-  it("is prefilled with the session's first prompt as one line of at most 72 characters", async () => {
+  it("is prefilled with the session's first prompt as one line of at most 72 characters, cut at a word", async () => {
     const rig = await open();
     await feed(user(`  Make   the login\nform ${"long ".repeat(20)}`), user("Then the tests"));
     await openSheet(rig);
-    expect(field().props.value).toBe(`Make the login form ${"long ".repeat(20)}`.slice(0, 72).trimEnd());
+    // 72 characters end in "lo" of the eleventh "long": that word goes.
+    expect(field().props.value).toBe(`Make the login form ${"long ".repeat(10).trimEnd()}`);
     expect(field().props.value.length).toBeLessThanOrEqual(72);
     expect(field().props.multiline).toBe(true);
     expect(field().props.maxLength).toBe(2000);
@@ -354,6 +381,9 @@ describe("the commit sheet", () => {
     expect(toastStore.getState().toast).toBeNull();
     // It may have committed: the list says whether it did.
     expect(requests(rig.sockets.last, "changes")).toHaveLength(listings + 1);
+    // The words stay when the link then drops: they are still true.
+    await act(async () => rig.sockets.last.drop());
+    expect(sheet().getByText(LOST)).toBeTruthy();
   });
 
   it("a refusal that is a definite no asks for nothing more", async () => {
@@ -434,6 +464,30 @@ describe("offline and a waiting approval", () => {
     await act(async () => rig.sockets.last.drop());
     expect(confirm().props.accessibilityState).toMatchObject({ disabled: true });
     expect(requests(rig.sockets.last, "commit")).toHaveLength(0);
+  });
+
+  it("drops an earlier refusal when an approval comes: Commit is off for that now", async () => {
+    const rig = await open();
+    await openSheet(rig);
+    await fireEvent.changeText(field(), "Fix it");
+    await press(confirm());
+    await refuse(rig, "Finish or cancel the current turn first", "turn_open");
+    expect(sheet().getByText("Finish or cancel the current turn first")).toBeTruthy();
+    await feed(approval(1));
+    expect(confirm().props.accessibilityState).toMatchObject({ disabled: true });
+    expect(sheet().queryByText("Finish or cancel the current turn first")).toBeNull();
+    expect(field().props.value).toBe("Fix it");
+  });
+
+  it("drops an earlier refusal when the link drops", async () => {
+    const rig = await open();
+    await openSheet(rig);
+    await fireEvent.changeText(field(), "Fix it");
+    await press(confirm());
+    await refuse(rig, "Nothing to commit", "not_allowed");
+    expect(sheet().getByText("Nothing to commit")).toBeTruthy();
+    await act(async () => rig.sockets.last.drop());
+    expect(sheet().queryByText("Nothing to commit")).toBeNull();
   });
 
   it("sends nothing when an approval comes while Face ID is up", async () => {

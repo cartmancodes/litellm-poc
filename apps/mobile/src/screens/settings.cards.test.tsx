@@ -7,7 +7,8 @@ import * as LocalAuthentication from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { Alert, AppState, Platform, type AlertButton } from "react-native";
+import * as ReactNative from "react-native";
+import { Alert, AppState, Platform, StyleSheet, type AlertButton } from "react-native";
 
 import Settings from "../../app/settings";
 import { drawerStore, closeDrawer } from "../drawer";
@@ -18,6 +19,7 @@ import { launch, pairedStorage } from "../testing/screenRig";
 import { M } from "../testing/keys";
 import { info } from "../testing/builders";
 import { flush } from "../testing/ui";
+import { light } from "../theme";
 
 let mockConfig: { version?: string; extra?: { eas?: { projectId?: string } } } | null = { version: "4.5.6" };
 jest.mock("expo-constants", () => ({
@@ -37,16 +39,19 @@ jest.mock("../diagnostics/cryptoBench", () => ({ runCryptoBench: () => mockBench
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const notifications = Notifications as jest.Mocked<typeof Notifications>;
 
-// `npm test` runs this file as iOS and as Android. React Native Testing Library 14 finds a switch by
-// role only as iOS draws it (`RCTSwitch`); Android's (`AndroidSwitch`) it finds by its label, and it
-// holds its state in `on` and `enabled` where iOS's holds `value` and `disabled`. A switch is found
-// and read through these three; `fireEvent(…, "valueChange", …)` flips either.
+// `npm test` runs this file as iOS and as Android. A switch is found by its label on both: iOS's
+// (`RCTSwitch`) carries the role `none`, so that React Native sets no accessibility traits over the
+// native switch's own (which say "switch", and "dimmed" when it is disabled); Android's
+// (`AndroidSwitch`) carries the role `switch`. Android's holds its state in `on` and `enabled` where
+// iOS's holds `value` and `disabled`. A switch is found and read through these three;
+// `fireEvent(…, "valueChange", …)` flips either.
 type Host = ReturnType<typeof screen.getByLabelText>;
-/** The switch named `name`: by role on iOS; on Android by its label, and it must have the role. */
+/** The role each platform's switch carries. */
+const SWITCH_ROLE = Platform.OS === "ios" ? "none" : "switch";
+/** The switch named `name`: by its label, and it must carry its platform's role. */
 const switchNamed = (name: string): Host => {
-  if (Platform.OS === "ios") return screen.getByRole("switch", { name });
   const found = screen.getByLabelText(name);
-  if (found.props.accessibilityRole !== "switch") throw new Error(`"${name}" is not a switch`);
+  if (found.props.accessibilityRole !== SWITCH_ROLE) throw new Error(`"${name}" is not a switch: its role is ${String(found.props.accessibilityRole)}`);
   return found;
 };
 /** Whether a switch is on. */
@@ -155,6 +160,19 @@ describe("Settings", () => {
     expect(screen.getByText("asleep")).toBeTruthy();
   });
 
+  it("wraps a row at a large text size: what is on its right goes under it, and a name keeps at least 160 pt", async () => {
+    await open();
+    const look = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+    const name = screen.getByText("● mac");
+    expect(look(name)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
+    expect(look(name.parent as never)).toMatchObject({ flexDirection: "row", flexWrap: "wrap", alignContent: "center" });
+    // Rename and Unpair, and Save and Cancel, wrap too, never off the card's edge.
+    expect(look(screen.getByRole("button", { name: "Rename mac" }).parent as never)).toMatchObject({ flexWrap: "wrap" });
+    // Encryption speed: the words, then Measure under them once both do not fit.
+    expect(look(screen.getByText("Not measured"))).toMatchObject({ flexBasis: 0, minWidth: 160 });
+    expect(look(screen.getByText("Not measured").parent as never)).toMatchObject({ flexWrap: "wrap", alignContent: "center" });
+  });
+
   it("has three notification switches: approval, a turn finishing and a session error, none with the old note", async () => {
     await open();
     for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
@@ -162,6 +180,33 @@ describe("Settings", () => {
     }
     expect(screen.queryByText("Coming with the next hub update")).toBeNull();
     expect(switchNamed("A turn finishes").props.accessibilityHint).toBeUndefined();
+  });
+
+  it("says a Notify switch is off-limits to a screen reader while the build has no EAS project id", async () => {
+    await open();
+    for (const name of ["An action needs approval", "A turn finishes", "A session hits an error"]) {
+      expect(isDisabled(switchNamed(name))).toBe(true);
+      // A role of its own made React Native set the iOS switch's traits, which then never said
+      // "dimmed"; with `none` the native switch's own traits stand.
+      expect(switchNamed(name).props.accessibilityRole).toBe(SWITCH_ROLE);
+      expect(switchNamed(name).props.accessibilityState).toEqual(expect.objectContaining({ disabled: true, checked: false }));
+    }
+    expect(toggle().props.accessibilityState).toEqual(expect.objectContaining({ disabled: false, checked: true }));
+  });
+
+  it("draws a dimmed switch's off track in the muted ink in light mode, so it shows on the card", async () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("light");
+    await open();
+    /** What shows of the off track: on iOS the switch's background (`ios_backgroundColor`: its
+     * `tintColor` is only an outline the off track shrinks into), on Android `trackColorForFalse`. */
+    const offTrack = (name: string): unknown => {
+      const props = switchNamed(name).props as { style?: unknown; trackColorForFalse?: unknown };
+      if (ReactNative.Platform.OS === "android") return props.trackColorForFalse;
+      return (StyleSheet.flatten(props.style as never) as { backgroundColor?: unknown }).backgroundColor;
+    };
+    expect(offTrack("A turn finishes")).toBe(light.muted);
+    // An enabled switch keeps the system's own off track (iOS) or the edge colour (Android).
+    expect(offTrack(UNLOCK_CARD.title)).toBe(ReactNative.Platform.OS === "android" ? light.edge : undefined);
   });
 
   it("shows each switch from the saved kinds, and all off while notifications are off", async () => {
@@ -567,8 +612,7 @@ describe("Settings", () => {
 });
 
 describe("Settings › Live Activity", () => {
-  const island = () =>
-    Platform.OS === "ios" ? screen.queryByRole("switch", { name: "Live Activity" }) : screen.queryByLabelText("Live Activity");
+  const island = () => screen.queryByLabelText("Live Activity");
 
   async function openWith(api?: FakeLive) {
     const rig = await launch("/", { settings: Settings }, [info("live")], api ? { live: api } : {});
@@ -620,7 +664,7 @@ describe("Settings › Live Activity", () => {
     expect(socket.commandsOf("register_activity")).toEqual([expect.objectContaining({ start_token: "ab12" })]);
     await act(async () => socket.receive({ type: "ack", req: socket.commandsOf("register_activity")[0]?.req, message: "Activity registered" }));
 
-    await fireEvent(screen.getByRole("switch", { name: "Live Activity" }), "valueChange", false);
+    await fireEvent(switchNamed("Live Activity"), "valueChange", false);
     await flush();
     expect(island()?.props.value).toBe(false);
     expect((await loadSettings()).liveActivity).toBe(false);
@@ -628,7 +672,7 @@ describe("Settings › Live Activity", () => {
     expect(api.of("setEntries").at(-1)?.arg).toEqual({});
     expect(socket.commandsOf("clear_activity")).toHaveLength(1);
 
-    await fireEvent(screen.getByRole("switch", { name: "Live Activity" }), "valueChange", true);
+    await fireEvent(switchNamed("Live Activity"), "valueChange", true);
     await flush();
     expect(island()?.props.value).toBe(true);
     expect((await loadSettings()).liveActivity).toBe(true);

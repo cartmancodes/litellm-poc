@@ -24,7 +24,7 @@ import {
   useTurns,
   useUsageRows,
 } from "../src/store";
-import { dim, layout, radius, spacing, themed, type, type Theme } from "../src/theme";
+import { dim, layout, radius, spacing, themed, type, useLargeText, type Theme } from "../src/theme";
 import { Card, ScreenHeader, StatusLine } from "../src/ui";
 import { useInboxWhenUnpaired } from "../src/unpair";
 
@@ -50,19 +50,27 @@ function makeStyles(theme: Theme) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.bg },
     body: { gap: spacing.xl, paddingHorizontal: layout.side, paddingVertical: spacing.lg },
-    row: { flexDirection: "row", gap: spacing.sm },
-    label: { ...type.body, width: 96, color: theme.muted },
-    value: { ...type.body, flex: 1, color: theme.fg },
+    // A key and its value side by side; once a large text size leaves the value less than its
+    // 160 pt beside the key, the value goes under it.
+    row: { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm },
+    label: { ...type.body, minWidth: 96, flexShrink: 0, color: theme.muted },
+    value: { ...type.body, flexBasis: 0, flexGrow: 1, minWidth: 160, color: theme.fg },
     line: { ...type.body, color: theme.fg },
     lineUsage: { ...type.body, color: theme.muted },
     status: { paddingHorizontal: layout.side, paddingTop: spacing.md },
     buttons: { gap: spacing.sm, paddingHorizontal: layout.side, paddingTop: spacing.md },
+    // The actions inside the page's padding, which they bring themselves.
+    inScroll: { marginHorizontal: -layout.side },
+    // At least 52 pt, and as tall as its words: the command goes under the name when both do not fit.
     action: {
-      height: 52,
-      minHeight: 44,
+      minHeight: 52,
       flexDirection: "row",
+      flexWrap: "wrap",
+      alignContent: "center",
       alignItems: "center",
       justifyContent: "space-between",
+      columnGap: spacing.md,
+      paddingVertical: spacing.sm,
       paddingHorizontal: spacing.lg,
       borderWidth: 1,
       borderRadius: radius.card,
@@ -144,6 +152,17 @@ export default function Usage() {
   const live = info !== undefined && !status.ended && status.failed === null;
   const off = hub !== "ready" || !live || busy || asking;
   const journal = journals[journals.length - 1];
+  // At a large text size the two actions take most of the screen: they scroll with the page.
+  const large = useLargeText();
+  const actions = (
+    <>
+      {desk.failed ? <StatusLine text={desk.failed.text} style={s.status} /> : null}
+      <View style={[s.buttons, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
+        <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} />
+        <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} />
+      </View>
+    </>
+  );
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
@@ -152,7 +171,7 @@ export default function Usage() {
         <>
           {/* A deliberate exception to "lists are FlashList": the page is a few cards, and Today holds at
               most 200 rows (the store's cap on listed sessions), each a short memoised line. */}
-          <ScrollView contentContainerStyle={s.body}>
+          <ScrollView testID="usage-scroll" contentContainerStyle={s.body}>
             <Card title="This session" testID="this-session">
               <View style={s.row}>
                 <Text style={s.label}>SESSION</Text>
@@ -192,14 +211,9 @@ export default function Usage() {
                 <UsageLine key={row.id} name={sessionName(row.workspace)} usage={line} />
               ))}
             </Card>
+            {large ? <View style={s.inScroll}>{actions}</View> : null}
           </ScrollView>
-          {desk.failed ? (
-            <StatusLine text={desk.failed.text} style={s.status} />
-          ) : null}
-          <View style={[s.buttons, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}>
-            <ActionRow name="Export journal" command="/export" off={off} onPress={exportJournal} />
-            <ActionRow name="Fresh context" command="/new" off={off} onPress={askFresh} />
-          </View>
+          {large ? null : actions}
           {asking ? <FreshConfirm offline={hub !== "ready"} onStart={startFresh} onCancel={cancelFresh} /> : null}
         </>
       ) : (

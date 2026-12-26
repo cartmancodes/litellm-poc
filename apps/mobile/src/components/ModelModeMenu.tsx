@@ -132,7 +132,7 @@ const ModelRow = memo(function ModelRow({ model, current, asking, pending, held,
         onPress={choose}
         style={[s.row, current ? s.on : null, held && !current ? s.off : null]}
       >
-        <Text numberOfLines={1} style={current ? s.nameOn : s.name}>
+        <Text style={current ? s.nameOn : s.name}>
           {model.name}
         </Text>
         {pending ? <Text style={s.status}>Changing…</Text> : current ? <Text style={s.mark}>✓</Text> : null}

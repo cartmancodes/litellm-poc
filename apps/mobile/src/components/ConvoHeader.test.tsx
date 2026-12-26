@@ -1,7 +1,7 @@
 // The Conversation's header (☰, the session's name ▾, Aa, ⋯) and the Session info sheet. Its model
 // and mode menu is in ConvoHeader.menu.test.tsx.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { act, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { Profiler } from "react";
 import { StyleSheet } from "react-native";
 
@@ -14,8 +14,8 @@ import { applyM } from "../testing/keys";
 import { textSizeStore } from "../textSize";
 import { resetTextSize } from "../testing/textSizeRig";
 import { rig } from "../testing/controlsRig";
-import { flush } from "../testing/ui";
-import { dark, light } from "../theme";
+import { LARGEST_TEXT, flush, setTextScale } from "../testing/ui";
+import { CHROME_SCALE, dark, light } from "../theme";
 import { auth, CATALOG, RAW, SESSION, subject, hear, header, button, press, title, openMenu, openInfo, color } from "../testing/convoHeaderRig";
 
 beforeEach(async () => {
@@ -173,6 +173,19 @@ describe("the conversation header", () => {
       await press("Close");
       expect(screen.queryByTestId("info")).toBeNull();
       expect(covered).toHaveBeenLastCalledWith(false);
+    });
+
+    it("puts Close under its heading at a large text size, where the two no longer fit side by side", async () => {
+      await hear(CATALOG);
+      await render(header(rig()));
+      await openInfo();
+      const head = () => StyleSheet.flatten(within(screen.getByTestId("info")).getByText("Session info").parent!.props.style) as Record<string, unknown>;
+      expect(head()).toMatchObject({ flexDirection: "row", justifyContent: "space-between" });
+      await setTextScale(LARGEST_TEXT);
+      // Only the simulator proves Close is whole on the screen; this pins the column it is in.
+      expect(head()).toMatchObject({ flexDirection: "column", alignItems: "flex-start" });
+      await press("Close");
+      expect(screen.queryByTestId("info")).toBeNull();
     });
 
     it("is modal to a screen reader, whose escape closes it", async () => {
@@ -343,5 +356,21 @@ describe("the conversation header", () => {
       await press("Yes, end it");
       expect(r.send).not.toHaveBeenCalled();
     });
+  });
+
+  it("grows with a large text size: its row is at least 44 pt, ☰ Aa ⋯ are capped, and the menu opens under it", async () => {
+    await hear(CATALOG);
+    await render(header(rig()));
+    await setTextScale(LARGEST_TEXT);
+    const bar = screen.getByTestId("convo-bar");
+    const style = StyleSheet.flatten(bar.props.style);
+    expect(style.height).toBeUndefined();
+    expect(style.minHeight).toBe(44);
+    for (const glyph of ["☰", "Aa", "⋯"]) expect(screen.getByText(glyph).props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+    // The session's name is content: it is never capped.
+    expect(screen.getByText("octet").props.maxFontSizeMultiplier).toBeUndefined();
+    await fireEvent(bar, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 121 } } });
+    await openMenu();
+    expect(StyleSheet.flatten(screen.getByTestId("menu-panel").props.style).marginTop).toBe(121 + 2);
   });
 });

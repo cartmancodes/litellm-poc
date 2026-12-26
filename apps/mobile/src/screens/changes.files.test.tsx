@@ -85,6 +85,18 @@ describe("the files", () => {
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
   });
 
+  it("wraps a row at a large text size: its lines and bar go under the name, never squeeze it to a sliver", async () => {
+    const rig = await open();
+    await answer(rig, [file("src/app.ts", 3, 1)]);
+    const app = within(row("src/app.ts"));
+    expect(look(row("src/app.ts"))).toMatchObject({ flexDirection: "row", flexWrap: "wrap", alignContent: "center" });
+    // The status letter is at least its 9 pt, as wide as a larger letter needs.
+    expect(look(app.getByText("M"))).toMatchObject({ minWidth: 9 });
+    expect(look(app.getByText("M")).width).toBeUndefined();
+    // The name and directory take the room the rest leave, and never less than 160 pt (so a name at a large text size wraps by words, not letters).
+    expect(look(app.getByText("app.ts").parent as never)).toMatchObject({ flexBasis: 0, flexGrow: 1, minWidth: 160 });
+  });
+
   it("counts the files the Mac did not list", async () => {
     const rig = await open();
     await answer(rig, FILES, { more: 3 });
@@ -376,7 +388,14 @@ describe("offline", () => {
     expect(row("src/app.ts").props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(row("src/app.ts"));
     await flush();
-    expect(list().props.refreshControl).toBeUndefined();
+    // The pull stays, and does nothing: taking it away remounts the list's rows on iOS (the scroll
+    // view's children change), and FlashList's scroll anchor then drew them a million points down,
+    // after every trip to the background. The simulator shows the rows; jest pins that it stays.
+    expect(list().props.refreshControl).toBeDefined();
+    const asked = rig.sockets.all.flatMap((socket) => requests(socket, "changes")).length;
+    await pull();
+    expect(rig.sockets.all.flatMap((socket) => requests(socket, "changes"))).toHaveLength(asked);
+    expect(list().props.refreshControl.props.refreshing).toBe(false);
     // The listing on the old link is gone with it: back, the screen asks again before any diff.
     await act(async () => {
       rig.clock.advance(60_000);

@@ -1,5 +1,5 @@
 import { channelOf } from "./testing/fakes";
-import { MAC_ID, cleanMacName, isChannelId, keyFor, keyOf, machineWords, macOfChannel, newMacId, rawOf, splitKey, tapKey } from "./macs";
+import { MAC_ID, cleanMacName, isolateName, isChannelId, keyFor, keyOf, machineWords, macOfChannel, newMacId, rawOf, splitKey, tapKey } from "./macs";
 
 describe("session keys", () => {
   it("round-trip a Mac and a raw id", () => {
@@ -177,5 +177,17 @@ describe("cleanMacName", () => {
     expect(cleanMacName("z".repeat(41))).toBe("z".repeat(40));
     expect(cleanMacName("   ")).toBeNull();
     expect(cleanMacName(5)).toBeNull();
+  });
+});
+
+describe("isolateName", () => {
+  it("sets a right-to-left name apart, so the ● before it stays before it", () => {
+    expect(isolateName("ماك المكتب")).toBe("\u2068ماك المكتب\u2069");
+    expect(isolateName("מק סטודיו")).toBe("\u2068מק סטודיו\u2069");
+    expect(isolateName("Mac ماك")).toBe("\u2068Mac ماك\u2069");
+  });
+
+  it("leaves a name with no right-to-left letters as it is", () => {
+    for (const name of ["studio", "Mac mini", "🐙 Octo 🚀 Mac", "123", ""]) expect(isolateName(name)).toBe(name);
   });
 });

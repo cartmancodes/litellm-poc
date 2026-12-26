@@ -18,9 +18,13 @@ interface ButtonProps {
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** For a glyph that is chrome (a header's ☰ or ‹): how far the system's text size may scale it
+   * (`CHROME_SCALE`), so it stays inside its 44 pt. A label that says what a tap does has no cap. */
+  maxFontSizeMultiplier?: number;
 }
 
-/** A button of at least 44 × 44. Disabled, it is dimmed and does nothing. */
+/** A button of at least 44 × 44. Disabled, it is dimmed and does nothing. Its label wraps, centred,
+ * past the button's width, and the button grows: it is never cut short. */
 export const Button = memo(function Button({
   label,
   onPress,
@@ -30,6 +34,7 @@ export const Button = memo(function Button({
   busy = false,
   style,
   testID,
+  maxFontSizeMultiplier,
 }: ButtonProps) {
   const theme = useTheme();
   const look = useMemo(() => {
@@ -61,7 +66,7 @@ export const Button = memo(function Button({
       onPress={onPress}
       style={[styles.button, look.box, disabled ? styles.off : null, style]}
     >
-      <Text numberOfLines={1} style={[type.body, look.text]}>
+      <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[type.body, styles.label, look.text]}>
         {label}
       </Text>
     </Pressable>
@@ -78,5 +83,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.card,
   },
+  label: { textAlign: "center" },
   off: { opacity: dim.off },
 });

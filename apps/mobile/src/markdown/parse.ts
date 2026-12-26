@@ -221,8 +221,83 @@ function backtickRuns(text: string): Map<number, number[]> {
   return runs;
 }
 
+// A streaming reply's paragraph is parsed again with every chunk, and can be one block of 80 KB.
+// So a long text's spans are kept for a start of it that nothing after can change, and a text
+// that begins with a kept start is parsed only from there. A start can be kept when it ends after
+// a space and closes all it opens: no emphasis left open, no backtick run unmatched, no "[" that
+// what comes after could still make a link.
+
+/** A text this long keeps a start of its spans; a start is kept once it has grown this much. */
+const KEEP_CHARS = 2_048;
+/** Starts kept: the streaming paragraphs on screen, a few at a time. */
+const STARTS_KEPT = 4;
+/** A kept start: its text and spans, and how long the text after it was when a longer start was
+ * last looked for and could not be kept (it is looked for again once that has grown). */
+interface Start {
+  text: string;
+  spans: Span[];
+  tried: number;
+  /** What a text begins with to be this one's: `text`, or for an empty start, the text's head. */
+  key: string;
+}
+const STARTS: Start[] = [];
+
+/** `a` then `b`, with the span where they meet merged when it is of one style, as `spansOf` merges. */
+function join(a: readonly Span[], b: readonly Span[]): Span[] {
+  const last = a[a.length - 1];
+  const first = b[0];
+  if (last === undefined || first === undefined || !mergeable(last, first)) return [...a, ...b];
+  return [...a.slice(0, -1), { ...last, text: last.text + first.text }, ...b.slice(1)];
+}
+
+const mergeable = (prev: Span, span: Span): boolean =>
+  !prev.code && !span.code && prev.url === undefined && span.url === undefined && prev.bold === span.bold && prev.italic === span.italic;
+
 /** `text`'s spans. */
 export function inline(text: string): Span[] {
+  if (text.length < KEEP_CHARS) return tokenize(text).spans;
+  let at = -1;
+  for (let i = 0; i < STARTS.length; i++) {
+    const s = STARTS[i];
+    if (s && text.startsWith(s.key) && (at < 0 || s.text.length > (STARTS[at]?.text.length ?? 0))) at = i;
+  }
+  const kept = at >= 0 ? STARTS.splice(at, 1)[0] : undefined;
+  let start: Start = kept ?? { text: "", spans: [], tried: 0, key: text.slice(0, KEEP_CHARS / 2) };
+  const after = text.length - start.text.length;
+  if (after >= KEEP_CHARS && after >= start.tried + KEEP_CHARS) {
+    // A longer start: up to the last space (in the last `KEEP_CHARS`), if what came since closes
+    // all it opens.
+    const least = Math.max(start.text.length + KEEP_CHARS / 2, text.length - KEEP_CHARS);
+    let cut = text.length;
+    while (cut > least && !SPACE.test(text[cut - 1] ?? "")) cut--;
+    const since = cut > least ? tokenize(text.slice(start.text.length, cut)) : null;
+    if (since && !since.open) {
+      const made = text.slice(0, cut);
+      start = { text: made, spans: join(start.spans, since.spans), tried: 0, key: made };
+    } else {
+      start = { ...start, tried: after };
+    }
+  }
+  STARTS.push(start);
+  if (STARTS.length > STARTS_KEPT) STARTS.shift();
+  return start.text === "" ? tokenize(text).spans : join(start.spans, tokenize(text.slice(start.text.length)).spans);
+}
+
+/** Forgets the kept starts. */
+export function clearStarts(): void {
+  STARTS.length = 0;
+}
+
+/** How much of `text` a kept start covers (tests). */
+export const keptOf = (text: string): number =>
+  Math.max(0, ...STARTS.filter((s) => s.text !== "" && text.startsWith(s.text)).map((s) => s.text.length));
+
+/** `text`'s spans, parsed whole, with no kept start: what `inline` must equal (tests). */
+export const inlineWhole = (text: string): Span[] => tokenize(text).spans;
+
+/** `text`'s spans, and whether it leaves open something that text after it could close. */
+function tokenize(text: string): { spans: Span[]; open: boolean } {
+  let open = false;
   const tokens: Token[] = [];
   let plain = "";
   const push = (token: Token) => {
@@ -260,6 +335,7 @@ export function inline(text: string): Span[] {
       cursor.set(n, k);
       const close = list[k];
       if (close === undefined) {
+        open = true;
         plain += text.slice(i, j);
         i = j;
         continue;
@@ -284,6 +360,10 @@ export function inline(text: string): Span[] {
           continue;
         }
       }
+      // Text after this could still make it a link: no "]" yet, nothing after the "]" yet, or a
+      // "(" with no ")" yet, and no space after it, and room for the URL.
+      if (end < 0 || end + 1 >= text.length) open = true;
+      else if (text[end + 1] === "(" && (closeParen?.[end + 2] ?? -1) < 0 && (spaces?.[end + 2] ?? 0) >= text.length && text.length - end - 2 <= URL_CHARS) open = true;
       plain += c;
       i++;
       continue;
@@ -351,11 +431,12 @@ export function inline(text: string): Span[] {
     if (token.code) span.code = true;
     if (token.url !== undefined) span.url = token.url;
     const prev = spans[spans.length - 1];
-    if (prev && !prev.code && !span.code && prev.url === undefined && span.url === undefined && prev.bold === span.bold && prev.italic === span.italic) {
+    if (prev && mergeable(prev, span)) {
       prev.text += span.text;
     } else {
       spans.push(span);
     }
   }
-  return spans;
+  if (Object.values(stacks).some((stack) => stack.length > 0)) open = true;
+  return { spans, open };
 }

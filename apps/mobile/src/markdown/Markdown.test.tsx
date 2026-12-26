@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 
 import { dark, light } from "../theme";
 import { clearParsed } from "./blocks";
-import { Markdown } from "./Markdown";
+import { earlierBlocks, Markdown } from "./Markdown";
 import * as parser from "./parse";
 
 type Node = { props: Record<string, unknown>; parent: Node | null };
@@ -82,6 +82,15 @@ describe("markdown_is_inert (drawn)", () => {
     expect(screen.queryByText(/earlier blocks/)).toBeNull();
   });
 
+  it("says one earlier block in the singular", async () => {
+    expect(earlierBlocks(1)).toBe("1 earlier block of this reply is on the Mac");
+    expect(earlierBlocks(2)).toBe("2 earlier blocks of this reply are on the Mac");
+    const text = Array.from({ length: 401 }, (_, i) => `para ${i}`).join("\n\n");
+    await render(<Markdown text={text} />);
+    expect(screen.getByText("1 earlier block of this reply is on the Mac")).toBeTruthy();
+    expect(screen.queryByText("para 0")).toBeNull();
+  });
+
   it("draws a reply still streaming as Markdown too", async () => {
     await render(<Markdown text={"Some **strong** words\n\n```sh\nmake"} streaming />);
     expect(style(screen.getByText("strong")).fontWeight).toBe("700");
@@ -124,5 +133,74 @@ describe("markdown_is_inert (drawn)", () => {
     expect(root.type).toBe("View");
     expect(root.children).toHaveLength(2);
     expect(root.children.map((c) => c.type)).toEqual(["Text", "Text"]);
+  });
+});
+
+describe("a long block while it streams", () => {
+  type Host = { type: string; props: Record<string, unknown>; children: (Host | string)[]; parent: Host | null };
+  const textOf = (n: Host | string): string => (typeof n === "string" ? n : n.children.map(textOf).join(""));
+  /** The outermost <Text> nodes: each is one text view on the phone, laid out and drawn whole. */
+  const views = (): Host[] =>
+    (screen.container.queryAll((n) => n.type === "Text") as unknown as Host[]).filter((n) => n.parent?.type !== "Text");
+  /** The characters of the text views that a re-render gave new props (or made): what draws again. */
+  async function drawnAgain(rerender: () => Promise<void>): Promise<number> {
+    const before = new Map(views().map((n) => [n, n.props] as const));
+    await rerender();
+    return views()
+      .filter((n) => before.get(n) !== n.props)
+      .reduce((sum, n) => sum + textOf(n).length, 0);
+  }
+  const chunk = (k: number) => `chunk ${String(k).padStart(6, "0")} ${"streamed text ".repeat(6)}`;
+  /** 900 chunks: a block past 80 KB, the most the phone keeps of a reply. */
+  const CHUNKS = 900;
+
+  it.each([
+    ["one paragraph with no line break", (body: string) => body],
+    ["one paragraph of short lines", (body: string) => body.replace(/ (chunk)/g, "\n$1")],
+    ["one code fence", (body: string) => `\`\`\`text\n${body.replace(/ (chunk)/g, "\n$1")}`],
+    ["one code fence of one line", (body: string) => `\`\`\`\n${body}`],
+  ])("draws again only a bounded part of %s, whatever its length", async (_, shape) => {
+    clearParsed();
+    let body = Array.from({ length: CHUNKS }, (_, k) => chunk(k)).join("");
+    const view = await render(<Markdown text={shape(body)} streaming />);
+    expect(body.length).toBeGreaterThan(80_000);
+    let most = 0;
+    for (let k = CHUNKS; k < CHUNKS + 30; k++) {
+      body += chunk(k);
+      most = Math.max(most, await drawnAgain(() => view.rerender(<Markdown text={shape(body)} streaming />)));
+    }
+    expect(most).toBeLessThanOrEqual(4_096);
+    // Not a character lost, nor one added: the text views hold the block's text, in order.
+    const shown = views().map(textOf).join("\n").replace(/\s+/g, " ").trim();
+    expect(shown).toBe(shape(body).replace(/^```\w*\n/, "").replace(/\s+/g, " ").trim());
+  });
+
+  it("keeps every span's look across the pieces, chunk after chunk", async () => {
+    clearParsed();
+    const marked = (k: number) => (k % 50 === 0 ? `**bold ${k}** and \`code ${k}\` ` : chunk(k));
+    let body = Array.from({ length: CHUNKS }, (_, k) => marked(k)).join("");
+    const view = await render(<Markdown text={body} streaming />);
+    for (let k = CHUNKS; k < CHUNKS + 120; k++) {
+      body += marked(k);
+      await view.rerender(<Markdown text={body} streaming />);
+    }
+    expect(views().length).toBeGreaterThan(10);
+    expect(screen.queryByText(/\*\*|`/)).toBeNull();
+    for (let k = 0; k < CHUNKS + 120; k += 50) {
+      expect(style(screen.getByText(`bold ${k}`)).fontWeight).toBe("700");
+      expect(style(screen.getByText(`code ${k}`)).fontFamily).toBe("Menlo");
+    }
+  });
+
+  it("keeps a code block selectable in every piece, and draws it as one text view once the reply is done", async () => {
+    clearParsed();
+    const text = `\`\`\`\n${Array.from({ length: CHUNKS }, (_, k) => chunk(k)).join("\n")}\n\`\`\``;
+    const view = await render(<Markdown text={text} streaming />);
+    expect(views().length).toBeGreaterThan(10);
+    for (const n of views()) expect(n.props.selectable).toBe(true);
+    await view.rerender(<Markdown text={text} streaming={false} />);
+    expect(views()).toHaveLength(1);
+    expect(views()[0]?.props.selectable).toBe(true);
+    expect(textOf(views()[0] as Host)).toBe(text.slice(4, -4));
   });
 });

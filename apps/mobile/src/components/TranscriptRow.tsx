@@ -54,7 +54,7 @@ export const TranscriptRow = memo(function TranscriptRow({ entry, open, onToggle
       {entry.kind === "tools" ? (
         <ToolRun entry={entry} open={open} onToggle={onToggle} size={size} onView={onView} />
       ) : entry.kind === "reply" ? (
-        <Markdown text={entry.text} streaming={!entry.done} size={size} />
+        <Markdown text={entry.text} streaming={!entry.done} size={size} cut={entry.cut} />
       ) : (
         <Text style={entry.kind === "error" ? s.error : entry.kind === "note" ? s.note : s.text}>{entry.text}</Text>
       )}

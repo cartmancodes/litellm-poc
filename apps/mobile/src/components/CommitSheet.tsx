@@ -1,7 +1,7 @@
 // The Changes screen's two sheets: the commit message, sent behind Face ID, and "Open PR on the
 // desk", which only says what to run at the Mac. The phone commits everything in the session's
 // workspace; it never pushes, opens a pull request or commits part of the changes.
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { UNLOCK_TITLE, confirmBiometric } from "../auth";
@@ -76,7 +76,9 @@ interface CommitSheetProps {
  * `commit`, of everything in the workspace, untracked files too, as the line under the heading
  * says. One at a time: a second tap while Face ID is up or the commit is out does nothing, and
  * the sheet stays until the commit's answer is in, so it is seen and no second sheet can send
- * another. A refusal is shown in the hub's words, and the message stays.
+ * another. A refusal is shown in the hub's words, and the message stays. It is the answer to that
+ * tap: when Commit goes off (the link drops, an approval comes) it goes, so the sheet never shows
+ * an old reason beside a new one. The words for a lost answer stay: they are still true.
  */
 export const CommitSheet = memo(function CommitSheet({ session, initialMessage, send, scope, blocked, onCommitted, onLost, onClose }: CommitSheetProps) {
   const theme = useTheme();
@@ -85,7 +87,7 @@ export const CommitSheet = memo(function CommitSheet({ session, initialMessage, 
   const alive = useAlive();
   // "checking": the Face ID prompt is up. "sending": the commit is out, waiting for its ack.
   const [stage, setStage] = useState<"checking" | "sending" | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ text: string; lost: boolean } | null>(null);
   const out = useRef(false);
   const sending = useRef(false);
   // Read after Face ID, in the commit itself so no frame passes unseen: whether it may still go.
@@ -100,7 +102,7 @@ export const CommitSheet = memo(function CommitSheet({ session, initialMessage, 
     try {
       const checked = await confirmBiometric(COMMIT_REASON);
       if (checked === "unavailable") {
-        if (alive()) setFailed(NO_FACE_ID_COMMIT);
+        if (alive()) setFailed({ text: NO_FACE_ID_COMMIT, lost: false });
         return;
       }
       // Cancelled or no match, the sheet gone, or the Mac out of reach or an approval come
@@ -111,8 +113,9 @@ export const CommitSheet = memo(function CommitSheet({ session, initialMessage, 
       const ack = await send({ type: "commit", session, message: text });
       onCommitted(ack);
     } catch (error) {
-      if (error instanceof Refusal && error.code === "lost") onLost();
-      if (alive()) setFailed(failure(error).text);
+      const lost = error instanceof Refusal && error.code === "lost";
+      if (lost) onLost();
+      if (alive()) setFailed({ text: failure(error).text, lost });
     } finally {
       out.current = false;
       sending.current = false;
@@ -120,6 +123,9 @@ export const CommitSheet = memo(function CommitSheet({ session, initialMessage, 
     }
   }, [message, send, session, alive, onCommitted, onLost, blockedNow]);
   const press = useCallback(() => void commit(), [commit]);
+  useEffect(() => {
+    if (blocked) setFailed((shown) => (shown?.lost ? shown : null));
+  }, [blocked]);
   const close = useCallback(() => {
     if (!sending.current) onClose();
   }, [onClose]);
@@ -144,7 +150,7 @@ export const CommitSheet = memo(function CommitSheet({ session, initialMessage, 
       />
       {failed !== null ? (
         <Text accessibilityLiveRegion="polite" style={s.text}>
-          {failed}
+          {failed.text}
         </Text>
       ) : null}
       <View style={s.buttons}>

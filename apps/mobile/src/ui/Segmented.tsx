@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { dim, radius, type, useTheme, type Theme } from "../theme";
+import { CHROME_SCALE, dim, radius, type, useTheme, type Theme } from "../theme";
 
 export interface SegmentedOption<K extends string> {
   key: K;
@@ -17,7 +17,9 @@ interface SegmentedProps<K extends string> {
   disabled?: boolean;
 }
 
-/** A row of tabs inside one bordered box; the selected one is filled and in accent. */
+/** A row of tabs inside one bordered box; the selected one is filled and in accent. The row cannot
+ * grow wider, so a label may take two lines and the system's text size scales it at most
+ * `CHROME_SCALE` times. */
 function SegmentedImpl<K extends string>({ options, value, onChange, disabled = false }: SegmentedProps<K>) {
   const theme = useTheme();
   return (
@@ -50,7 +52,7 @@ function SegmentImpl<K extends string>({ option, selected, onChange, theme, disa
       onPress={press}
       style={[styles.segment, selected ? { backgroundColor: theme.selected } : null]}
     >
-      <Text numberOfLines={1} style={[type.body, { color: selected ? theme.accent : theme.fg }]}>
+      <Text numberOfLines={2} maxFontSizeMultiplier={CHROME_SCALE} style={[type.body, styles.label, { color: selected ? theme.accent : theme.fg }]}>
         {option.label}
       </Text>
     </Pressable>
@@ -62,5 +64,6 @@ const Segment = memo(SegmentImpl) as typeof SegmentImpl;
 const styles = StyleSheet.create({
   box: { flexDirection: "row", gap: 4, padding: 3, borderWidth: 1, borderRadius: radius.card },
   off: { opacity: dim.off },
+  label: { textAlign: "center" },
   segment: { flex: 1, minHeight: 44, borderRadius: 9, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
 });

@@ -1,6 +1,6 @@
 // What a test does to a rendered screen. Not imported by the app.
 import { act } from "@testing-library/react-native";
-import { KeyboardAvoidingView, type KeyboardAvoidingViewProps } from "react-native";
+import { Dimensions, KeyboardAvoidingView, type KeyboardAvoidingViewProps } from "react-native";
 
 /** Lets effects and promise chains run inside `act`, and moves fake time forward by `ms` (after
  * `jest.useFakeTimers()`). `flush(0)` moves no time, so it also works on real timers. */
@@ -21,6 +21,18 @@ export async function keyboardBehavior(draw: () => Promise<unknown>): Promise<Ke
   } finally {
     render.mockRestore();
   }
+}
+
+/** iOS's largest accessibility text size (AX5), as the system's font scale. */
+export const LARGEST_TEXT = 3.571;
+
+/** The system's text size, as React Native reports it: `scale` times the default (1, which every
+ * test starts at; iOS's sizes run from 0.823 to 3.571). Inside `act`: what reads it draws again. */
+export function setTextScale(scale: number): Promise<void> {
+  return act(async () => {
+    const { window, screen } = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+    Dimensions.set({ window: { ...window, fontScale: scale }, screen: { ...screen, fontScale: scale } });
+  });
 }
 
 /** Whether a control is marked disabled, as a screen reader hears it. */

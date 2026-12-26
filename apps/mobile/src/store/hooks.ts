@@ -9,6 +9,7 @@ import { EMPTY_VIEW, type PendingApproval, type SessionState, type SessionView, 
 import type { Entry } from "../model/transcript";
 import type { CatalogInfo } from "../protocol";
 import type { SessionHead } from "../conversationWords";
+import { forgetDraftsOf } from "../drafts";
 import { hideToastOf } from "../toast";
 import { NO_SENT, createOctetStore, type OctetStore } from "./core";
 import type { ListedSession } from "./rows";
@@ -82,6 +83,8 @@ export function bindHooks(store: OctetStore) {
     useListedMacs: (): ReadonlySet<string> => useStore(store, (s) => s.listed),
     /** A session's draft (its first prompt, not taken by the Mac), or undefined. */
     useDraft: (id: string): string | undefined => useStore(store, (s) => s.drafts.get(id)),
+    /** The first prompt waiting for session `id` to connect, if one is. */
+    useFirst: (id: string): string | undefined => useStore(store, (s) => s.firsts.get(id)),
     /** The texts the Mac took from this phone for a session, newest last; the same array until
      * one more is sent. */
     useSent: (id: string): readonly string[] => useStore(store, (s) => s.sent.get(id) ?? NO_SENT),
@@ -144,6 +147,8 @@ export const octetStore = createOctetStore({
     clearParsed();
     // An approval toast of the Mac (or of any Mac) points at a session that is going.
     hideToastOf(mac);
+    // So do its sessions' drafts, on this phone too.
+    forgetDraftsOf(mac);
   },
 });
 export const {
@@ -158,6 +163,7 @@ export const {
   useTaskOpen,
   useReplying,
   useDraft,
+  useFirst,
   useSent,
   useApprovals,
   useCatalog,

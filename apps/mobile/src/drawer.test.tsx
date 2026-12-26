@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { AccessibilityInfo, Animated, BackHandler, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, StyleSheet, Text } from "react-native";
 
 import Session from "../app/session/[id]";
 import { DRAWER_MS, DRAWER_WIDTH } from "./components/Drawer";
@@ -12,7 +12,7 @@ import { hear, launch, mount, pairedStorage } from "./testing/screenRig";
 import type { SessionInfo } from "./protocol";
 import { hideToast, showToast } from "./toast";
 import { TOKEN_KEY } from "./fleet";
-import { dark, light } from "./theme";
+import { CHROME_SCALE, dark, light } from "./theme";
 import { k, sessionPath } from "./testing/keys";
 import { gist, info, waiting } from "./testing/builders";
 
@@ -166,6 +166,16 @@ describe("the drawer", () => {
       expect(isOpen()).toBe(false);
     });
 
+    it("puts the keyboard away as it opens, so the keyboard covers none of its rows", async () => {
+      await open([info("a")]);
+      const dismiss = jest.spyOn(Keyboard, "dismiss");
+      await openFromStore();
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      await act(async () => closeDrawer());
+      await wait(DRAWER_MS + 20);
+      expect(dismiss).toHaveBeenCalledTimes(1);
+    });
+
     it("is 304 pt wide over a scrim of 0.6 opacity", async () => {
       await open([info("a")]);
       await openFromMenu();
@@ -259,6 +269,17 @@ describe("the drawer", () => {
       expect(within(inbox).getByText("2")).toBeTruthy();
     });
 
+    it("keeps + inside its 44 pt circle at a large text size, and grows the badge to its count", async () => {
+      await open([waiting("a", gist(1))]);
+      await openFromMenu();
+      const plus = inDrawer().getByRole("button", { name: "New session" });
+      expect(within(plus).getByText("+").props.maxFontSizeMultiplier).toBe(CHROME_SCALE);
+      const badge = style(inDrawer().getByTestId("drawer-badge"));
+      expect(badge.height).toBeUndefined();
+      expect(badge.minHeight).toBe(24);
+      expect(within(inDrawer().getByTestId("drawer-badge")).getByText("1").props.maxFontSizeMultiplier).toBeUndefined();
+    });
+
     it("says just how many run, and shows no badge, when nothing needs you", async () => {
       await open([info("c", { phase: "running" })]);
       await openFromMenu();
@@ -290,6 +311,18 @@ describe("the drawer", () => {
       expect([dark.amber, light.amber]).toContain(style(word("ask", "approve")).color);
       expect([dark.accent, light.accent]).toContain(style(word("run", "thinking")).color);
       expect([dark.muted, light.muted]).toContain(style(word("old", "3h")).color);
+    });
+
+    it("never moves its list to keep a row in place: a session that comes on top is drawn at the top", async () => {
+      // FlashList 2's default kept the first visible row in place, so a row that came above it was
+      // scrolled out over the list's top edge (the Mac's header with it). The simulator shows the
+      // rows; jest can pin that the native list is never asked to keep one in place.
+      const rig = await open([info("a")]);
+      await openFromMenu();
+      await hear(rig, [waiting("b", gist(1), { last_activity: 30 }), info("a")]);
+      const lists = drawer().queryAll((node) => node.type === "RCTScrollView");
+      expect(lists).toHaveLength(1);
+      expect(lists[0]?.props.maintainVisibleContentPosition).toBeUndefined();
     });
 
     it("draws a session's name as text and presses as a 44 pt button", async () => {

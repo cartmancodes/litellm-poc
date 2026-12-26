@@ -21,6 +21,7 @@ export {
   useCatalogs,
   useConnecting,
   useDraft,
+  useFirst,
   useEntries,
   useJournals,
   useLinkState,

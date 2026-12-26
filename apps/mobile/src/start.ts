@@ -11,7 +11,7 @@ import { sendTo, useSendTo, type Send } from "./send";
 import { useLinks } from "./fleet";
 import { openSession } from "./navigation";
 import type { RecentInfo } from "./protocol";
-import { recentItems, tmuxOfAck, workspaceChoices } from "./recent";
+import { recentItems, recentWorkspaces, tmuxOfAck, workspaceChoices } from "./recent";
 import { useLinkState, useSessions } from "./store";
 import { showToast } from "./toast";
 
@@ -170,22 +170,22 @@ export interface Workspaces {
   loaded: boolean;
 }
 
-/** The workspaces a new session may start in on Mac `mac`: its live sessions' and its recent
- * items' (asked of it once its connection is ready; if that fails, the live sessions' alone). */
+/** The workspaces a new session may start in on Mac `mac`: its live sessions', its recent items'
+ * and those it says it allows (hub.json's among them), asked of it once its connection is ready;
+ * if that fails, the live sessions' alone. */
 export function useWorkspaceChoices(mac: string | undefined): Workspaces {
   const send = useSendTo(mac);
   const alive = useAlive();
   const hub = useLinkState(mac ?? "");
   const sessions = useSessions();
   // What each Mac answered, kept by Mac: a late answer of a Mac chosen before is that Mac's alone.
-  const [answers, setAnswers] = useState<ReadonlyMap<string | undefined, { items: RecentInfo[] }>>(NO_ANSWERS);
+  const [answers, setAnswers] = useState<ReadonlyMap<string | undefined, Answer>>(NO_ANSWERS);
   useEffect(() => {
     if (hub !== "ready") return;
-    const keep = (items: RecentInfo[] | null) =>
-      setAnswers((all) => new Map(all).set(mac, { items: items ?? all.get(mac)?.items ?? NO_RECENT }));
+    const keep = (answer: Answer | null) => setAnswers((all) => new Map(all).set(mac, answer ?? all.get(mac) ?? NO_ANSWER));
     send({ type: "recent" }).then(
       (frame) => {
-        if (alive()) keep(recentItems(frame));
+        if (alive()) keep({ items: recentItems(frame), allowed: recentWorkspaces(frame) });
       },
       () => {
         if (alive()) keep(null);
@@ -193,11 +193,16 @@ export function useWorkspaceChoices(mac: string | undefined): Workspaces {
     );
   }, [hub, send, alive, mac]);
   const answer = answers.get(mac);
-  const items = answer?.items ?? NO_RECENT;
+  const { items, allowed } = answer ?? NO_ANSWER;
   const own = useMemo(() => (mac === undefined ? sessions : sessions.filter((s) => s.mac === mac)), [sessions, mac]);
-  const choices = useMemo(() => workspaceChoices(own, items), [own, items]);
+  const choices = useMemo(() => workspaceChoices(own, items, allowed), [own, items, allowed]);
   return { choices, loaded: answer !== undefined };
 }
 
-const NO_ANSWERS: ReadonlyMap<string | undefined, { items: RecentInfo[] }> = new Map();
-const NO_RECENT: RecentInfo[] = [];
+/** A Mac's `recent` answer: its items, and the workspaces it allows. */
+interface Answer {
+  items: RecentInfo[];
+  allowed: string[];
+}
+const NO_ANSWERS: ReadonlyMap<string | undefined, Answer> = new Map();
+const NO_ANSWER: Answer = { items: [], allowed: [] };

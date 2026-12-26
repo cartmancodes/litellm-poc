@@ -55,6 +55,11 @@ export interface OctetState {
   setDraft(session: string, text: string): void;
   /** The session's draft, which is then forgotten; "" when it has none. */
   takeDraft(session: string): string;
+  /** The first prompt of a New session that waits for its session to connect, by session: shown
+   * in its conversation, and sent once it can take a turn (src/firstPrompt.ts). */
+  firsts: ReadonlyMap<string, string>;
+  /** `text` waits for `session` to connect; null when it no longer does. */
+  setFirst(session: string, text: string | null): void;
   /** The texts the Mac took from this phone, by session, newest last, for the key bar's ↑. Kept
    * in memory only: at most `MAX_SENT` a session, for at most `MAX_SENT_SESSIONS` sessions. */
   sent: ReadonlyMap<string, readonly string[]>;
@@ -112,7 +117,7 @@ function without<V>(map: ReadonlyMap<string, V>, drop: (key: string) => boolean)
 /** The data of a new store, each map and set its own: what `reset()` puts back. */
 export function initialData(): Pick<
   OctetState,
-  "sessions" | "slices" | "bySession" | "hubs" | "tried" | "listed" | "current" | "taskOpen" | "drafts" | "sent" | "answered" | "replyTo"
+  "sessions" | "slices" | "bySession" | "hubs" | "tried" | "listed" | "current" | "taskOpen" | "drafts" | "firsts" | "sent" | "answered" | "replyTo"
 > {
   return {
     sessions: [],
@@ -124,6 +129,7 @@ export function initialData(): Pick<
     current: NO_LISTED,
     taskOpen: false,
     drafts: new Map(),
+    firsts: new Map(),
     sent: new Map(),
     answered: NO_ANSWERED,
     replyTo: null,
@@ -162,6 +168,7 @@ export function createOctetStore(o?: { onReset?: (mac?: string) => void }): Octe
         listed,
         current,
         drafts: without(st.drafts, mine),
+        firsts: without(st.firsts, mine),
         sent: without(st.sent, mine),
         answered: new Set([...st.answered].filter((id) => !mine(id))),
         replyTo: st.replyTo !== null && mine(st.replyTo) ? null : st.replyTo,
@@ -190,6 +197,15 @@ export function createOctetStore(o?: { onReset?: (mac?: string) => void }): Octe
         drafts.delete(oldest);
       }
       set({ drafts });
+    },
+
+    setFirst(session, text) {
+      const had = get().firsts;
+      if (text === null ? !had.has(session) : had.get(session) === text) return;
+      const firsts = new Map(had);
+      if (text === null) firsts.delete(session);
+      else firsts.set(session, text);
+      set({ firsts });
     },
 
     takeDraft(session) {

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { onMenuRequest } from "../convoMenu";
 import { openDrawer } from "../drawer";
@@ -8,20 +8,20 @@ import { headEngine, headLine } from "../conversationWords";
 import { clipLabel, sessionName } from "../sessionWords";
 import { useCatalog, useSessionHead } from "../store";
 import { cycleTextSize } from "../textSize";
-import { spacing, themed, type, type Theme } from "../theme";
+import { CHROME_SCALE, spacing, themed, type, type Theme } from "../theme";
 import { Button } from "../ui";
 import { ModelModeMenu } from "./ModelModeMenu";
 import { SessionInfoSheet } from "./SessionInfoSheet";
 import { useLatest } from "../hooks/useLatest";
 import type { Send } from "../send";
 
-/** The header's height under the safe area. */
+/** The header's least height under the safe area; a large text size grows it. */
 export const HEADER_HEIGHT = 44;
 
 function makeStyles(theme: Theme) {
   return StyleSheet.create({
-    bar: { height: HEADER_HEIGHT, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
-    title: { flex: 1, height: HEADER_HEIGHT, alignItems: "center", justifyContent: "center" },
+    bar: { minHeight: HEADER_HEIGHT, flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.sm },
+    title: { flex: 1, minHeight: HEADER_HEIGHT, alignItems: "center", justifyContent: "center" },
     name: { ...type.body, color: theme.fg },
     bold: { fontWeight: "700" },
     caret: { color: theme.muted },
@@ -129,11 +129,14 @@ export const ConvoHeader = memo(function ConvoHeader({
   }, []);
 
   const hideInfo = useCallback(() => setInfo(false), []);
+  // The menu opens under the header, which a large text size makes taller than its least.
+  const [barHeight, setBarHeight] = useState(HEADER_HEIGHT);
+  const onBarLayout = useCallback((e: LayoutChangeEvent) => setBarHeight(e.nativeEvent.layout.height), []);
 
   return (
     <View style={{ paddingTop: top }}>
-      <View style={s.bar}>
-        <Button label="☰" accessibilityLabel="Menu" variant="bare" onPress={openDrawer} />
+      <View testID="convo-bar" style={s.bar} onLayout={onBarLayout}>
+        <Button label="☰" accessibilityLabel="Menu" variant="bare" maxFontSizeMultiplier={CHROME_SCALE} onPress={openDrawer} />
         <Pressable
           testID="convo-title"
           accessibilityRole="button"
@@ -153,10 +156,14 @@ export const ConvoHeader = memo(function ConvoHeader({
           </Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Text size" onPress={cycleSize} style={s.glyph}>
-          <Text style={s.aa}>Aa</Text>
+          <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.aa}>
+            Aa
+          </Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Usage" onPress={onUsage} style={s.glyph}>
-          <Text style={s.more}>⋯</Text>
+          <Text maxFontSizeMultiplier={CHROME_SCALE} style={s.more}>
+            ⋯
+          </Text>
         </Pressable>
       </View>
       {live && (menu || toInfo) ? (
@@ -167,7 +174,7 @@ export const ConvoHeader = memo(function ConvoHeader({
           send={send}
           offline={offline}
           approval={approval}
-          top={top + HEADER_HEIGHT}
+          top={top + barHeight}
           visible={menu}
           onDismissed={menuGone}
           onClose={closeMenu}

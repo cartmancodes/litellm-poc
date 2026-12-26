@@ -385,6 +385,24 @@ pub(crate) async fn allowed_workspaces(directory: &Path, configured: &[PathBuf])
     allowed
 }
 
+/// The most workspaces a `recent` answer offers.
+const OFFERED: usize = 32;
+/// The longest workspace path a `recent` answer offers, in bytes: a longer one is left out, since
+/// a clipped path would not be the folder.
+const OFFERED_PATH: usize = 1024;
+
+/// The workspaces a phone may start a session in, as a `recent` answer offers them: the allowed
+/// ones, in order, whose paths are UTF-8 and at most [`OFFERED_PATH`] bytes; at most [`OFFERED`].
+pub(crate) fn offered(allowed: &[PathBuf]) -> Vec<String> {
+    allowed
+        .iter()
+        .filter_map(|path| path.to_str())
+        .filter(|path| path.len() <= OFFERED_PATH)
+        .take(OFFERED)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The `RecentInfo` rows for `workspace`, or for every allowed workspace, newest first.
 ///
 /// # Errors
@@ -476,6 +494,18 @@ mod tests {
                 .collect()
         })
         .map_err(|(_, reason)| reason)
+    }
+
+    #[test]
+    fn a_recent_answer_offers_at_most_32_workspaces_and_no_path_it_would_clip() {
+        let long = PathBuf::from(format!("/{}", "a".repeat(OFFERED_PATH)));
+        let mut allowed = vec![PathBuf::from("/first"), long];
+        allowed.extend((0..40).map(|i| PathBuf::from(format!("/w{i}"))));
+        let offered = offered(&allowed);
+        assert_eq!(offered.len(), OFFERED);
+        assert_eq!(offered[0], "/first");
+        assert_eq!(offered[1], "/w0");
+        assert!(offered.iter().all(|path| path.len() <= OFFERED_PATH));
     }
 
     #[test]

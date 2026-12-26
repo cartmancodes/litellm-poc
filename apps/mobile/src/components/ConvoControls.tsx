@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { View, type LayoutChangeEvent } from "react-native";
+import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
 
 import type { PendingApproval } from "../model/session";
 import type { Engine, Mode, Phase } from "../protocol";
@@ -56,11 +56,13 @@ export const ConvoControls = memo(function ConvoControls({
 }: ConvoControlsProps) {
   // A sheet the prompt line opened (a command's text, the /new ask) covers the approval too.
   const [sheetUp, setSheetUp] = useState(false);
+  // The least the prompt area gives way to on a short screen, as the prompt line measures it.
+  const [floor, setFloor] = useState(0);
   const permission = usePermission(session, approvals, { send, offline, covered: covered || sheetUp });
   return (
     <>
       <PermissionCard permission={permission} />
-      <View testID="prompt-area" onLayout={onPromptLayout}>
+      <View testID="prompt-area" onLayout={onPromptLayout} style={[styles.area, { minHeight: floor }]}>
         <PromptLine
           session={session}
           phase={phase}
@@ -74,8 +76,15 @@ export const ConvoControls = memo(function ConvoControls({
           question={question}
           bottom={bottom}
           onCovered={setSheetUp}
+          onFloor={setFloor}
         />
       </View>
     </>
   );
+});
+
+const styles = StyleSheet.create({
+  // On a short screen (a large text size, the keyboard up) the prompt area may be shorter than what
+  // it holds: its slash menu and its field give way (both scroll), never its notes or key bar.
+  area: { flexShrink: 1 },
 });

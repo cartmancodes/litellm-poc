@@ -9,17 +9,22 @@ function makeStyles(theme: Theme) {
   const code = { fontFamily: MONO, fontSize: 12, lineHeight: 20 };
   const line = { flexDirection: "row" as const, paddingHorizontal: layout.side };
   return StyleSheet.create({
+    // One line at the default size; at a large text size the lines and the bar wrap under the
+    // name, which never gets less than its 160 pt.
     row: {
       minHeight: 56,
       marginHorizontal: layout.side,
       flexDirection: "row",
+      flexWrap: "wrap",
+      alignContent: "center",
       alignItems: "center",
-      gap: spacing.md,
+      columnGap: spacing.md,
+      rowGap: spacing.xs,
       borderBottomWidth: 1,
       borderBottomColor: theme.edge,
     },
-    status: { ...type.body, width: 9, color: theme.muted },
-    names: { flex: 1, minWidth: 0 },
+    status: { ...type.body, minWidth: 9, color: theme.muted },
+    names: { flexBasis: 0, flexGrow: 1, minWidth: 160 },
     name: { ...type.body, color: theme.fg },
     dir: { ...type.label, color: theme.muted },
     lines: { ...type.body, color: theme.muted },

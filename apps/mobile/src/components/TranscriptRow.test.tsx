@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
-import type { Entry } from "../model/transcript";
+import { EMPTY_TRANSCRIPT, applyAll, type Entry } from "../model/transcript";
+import type { KnownJournalEvent } from "../protocol";
 import { dark, light, type Theme } from "../theme";
 import { TranscriptRow } from "./TranscriptRow";
 
@@ -70,6 +71,42 @@ describe("a reply row", () => {
     expect(screen.getByText("the newest words")).toBeTruthy();
     expect(screen.getByText("15601 earlier blocks of this reply are on the Mac")).toBeTruthy();
     expect(screen.container.queryAll((n) => n.type === "Text").length).toBeLessThan(1_000);
+  });
+
+  // Paragraphs of about 40 bytes: 3,000 of them are about twice what the phone keeps of a reply.
+  const para = (i: number) => `paragraph ${String(i).padStart(5, "0")} of the long reply`;
+  const replyOf = (events: KnownJournalEvent[]): Entry => {
+    const entry = applyAll(EMPTY_TRANSCRIPT, events).entries.at(-1);
+    if (entry?.kind !== "reply") throw new Error("no reply");
+    return entry;
+  };
+
+  it("counts, in the earlier-blocks line, the blocks the phone cut from a long reply's start", async () => {
+    const all = Array.from({ length: 3_000 }, (_, i) => para(i));
+    const entry = replyOf([{ type: "text", data: all.join("\n\n") }]);
+    await render(<TranscriptRow entry={entry} open={false} onToggle={noop} />);
+    expect(screen.getByText(para(2_999))).toBeTruthy();
+    expect(screen.getByText(para(2_600))).toBeTruthy();
+    expect(screen.queryByText(para(2_599))).toBeNull();
+    expect(screen.getByText("2600 earlier blocks of this reply are on the Mac")).toBeTruthy();
+  });
+
+  it("counts every block a streamed reply lost as it grew, streaming and finished", async () => {
+    const chunks: KnownJournalEvent[] = Array.from({ length: 6_000 }, (_, i) => ({ type: "text", data: `${para(i)}\n\n` }));
+    const streaming = replyOf(chunks);
+    const view = await render(<TranscriptRow entry={streaming} open={false} onToggle={noop} />);
+    expect(screen.getByText(para(5_999))).toBeTruthy();
+    expect(screen.queryByText(para(5_599))).toBeNull();
+    expect(screen.getByText("5600 earlier blocks of this reply are on the Mac")).toBeTruthy();
+    const done = replyOf([...chunks, { type: "finished", data: "completed" }]);
+    await view.rerender(<TranscriptRow entry={done} open={false} onToggle={noop} />);
+    expect(screen.getByText("5600 earlier blocks of this reply are on the Mac")).toBeTruthy();
+  });
+
+  it("counts no block cut from a reply that is one long paragraph", async () => {
+    const chunks: KnownJournalEvent[] = Array.from({ length: 2_000 }, (_, i) => ({ type: "text", data: `${para(i)} ` }));
+    await render(<TranscriptRow entry={replyOf(chunks)} open={false} onToggle={noop} />);
+    expect(screen.queryByText(/earlier blocks/)).toBeNull();
   });
 
   it("draws a finished reply of 16,000 code fences as at most 400 blocks", async () => {

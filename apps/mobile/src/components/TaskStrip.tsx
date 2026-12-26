@@ -1,9 +1,9 @@
-import { memo, useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import type { SessionState } from "../model/session";
 import { goalTurns, queueWords, queuedCount } from "../conversationWords";
-import { spacing, themed, type, type Theme } from "../theme";
+import { spacing, themed, type, useLargeText, type Theme } from "../theme";
 
 interface TaskStripProps {
   /** The terminal UI's state: goal, NOW and queue. */
@@ -43,7 +43,11 @@ const EXPANDED = { expanded: true } as const;
 const COLLAPSED = { expanded: false } as const;
 
 /** The terminal UI's Task card: the goal and its turns, what is happening now, and the queue.
- * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text. */
+ * A tap on its head folds it to one line (NOW and the queue's count). Hub strings are text.
+ * Folded it is one line at every text size: it sits over every session, and at a large size more
+ * lines took the room an approval and the key bar need with the keyboard up. Unfolded, at a large
+ * size, NOW takes all the lines it needs, and on a short screen the body scrolls so the prompt line
+ * and the key bar stay in sight. Folded, a screen reader hears NOW as the button's value. */
 export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal, open, onOpen }: TaskStripProps) {
   const s = useStyles();
   const toggle = useCallback(() => onOpen(!open), [onOpen, open]);
@@ -51,12 +55,21 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
   const goal = state?.goal ?? null;
   const count = queuedCount(queue.count);
   const label = ["Task", open ? "hide details" : "show details", count].filter((x) => x !== "").join(", ");
+  const large = useLargeText();
+  // Unfolded at a large text size the strip gives way on a short screen (the keyboard up, an
+  // approval and the key bar under it), down to its head, which is measured: its body scrolls.
+  // Yoga shrinks a box past what it holds, so the head's height is its floor.
+  const [head, setHead] = useState(44);
+  const onHead = useCallback((e: LayoutChangeEvent) => setHead(e.nativeEvent.layout.height), []);
+  const gives = open && large;
   return (
-    <View testID="task-strip" style={s.strip}>
+    <View testID="task-strip" style={gives ? [s.strip, styles.gives, { minHeight: head + StyleSheet.hairlineWidth }] : s.strip}>
       <Pressable
+        onLayout={onHead}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={open ? EXPANDED : COLLAPSED}
+        accessibilityValue={open ? undefined : { text: now }}
         onPress={toggle}
         style={s.toggle}
       >
@@ -70,7 +83,7 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
         )}
       </Pressable>
       {open ? (
-        <View style={s.body}>
+        <Body scrolls={gives} style={s.body}>
           <Text style={s.section}>GOAL</Text>
           {goal ? (
             <>
@@ -87,7 +100,7 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
             <Text style={s.muted}>No goal</Text>
           )}
           <Text style={s.section}>NOW</Text>
-          <Text numberOfLines={2} style={s.mono}>
+          <Text numberOfLines={large ? undefined : 2} style={s.mono}>
             {now}
           </Text>
           <Text style={s.section}>QUEUED</Text>
@@ -98,10 +111,21 @@ export const TaskStrip = memo(function TaskStrip({ state, now, goal: listedGoal,
             </Text>
           ))}
           {queue.more > 0 ? <Text style={s.muted}>{`+${queue.more} more`}</Text> : null}
-        </View>
+        </Body>
       ) : null}
     </View>
   );
 });
 
-const styles = StyleSheet.create({ end: { marginLeft: "auto" } });
+/** The unfolded strip's body: a scroll inside the strip that gives way, or as tall as it is. */
+function Body({ scrolls, style, children }: { scrolls: boolean; style: object; children: ReactNode }) {
+  return scrolls ? (
+    <ScrollView testID="task-body" style={styles.scroll} contentContainerStyle={style} alwaysBounceVertical={false}>
+      {children}
+    </ScrollView>
+  ) : (
+    <View style={style}>{children}</View>
+  );
+}
+
+const styles = StyleSheet.create({ end: { marginLeft: "auto" }, gives: { flexShrink: 1 }, scroll: { flexGrow: 0, flexShrink: 1 } });
